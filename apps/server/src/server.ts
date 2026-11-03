@@ -1,3 +1,5 @@
+import * as SelfHostedRelayHost from "./cloud/SelfHostedRelayHost.ts";
+import * as SelfHostedRelay from "./cloud/SelfHostedRelay.ts";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as DatabaseMigrationProgress from "./persistence/DatabaseMigrationProgress.ts";
 import type { RelayManagedEndpointRuntimeConfig } from "@t3tools/contracts/relay";
@@ -1373,6 +1375,7 @@ const layerMakeServer = Layer.unwrap(
     );
 
     return layerServerApplication.pipe(
+      Layer.provide(SelfHostedRelayHost.layer.pipe(Layer.provide(SelfHostedRelay.layer))),
       Layer.provide(CloudLink.layer.pipe(Layer.provideMerge(ConnectReachability.layer))),
       Layer.provideMerge(layerRuntimeServices),
       // One gateway for the sessions that route through it and the /mcp/up route that serves them.
