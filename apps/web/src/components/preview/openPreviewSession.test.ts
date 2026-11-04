@@ -155,9 +155,6 @@ describe("openPreviewSession", () => {
 });
 
 describe("openUrlInPreview from a link", () => {
-<<<<<<< HEAD
-  it.each(["link"] as const)(
-=======
   it.each(["server", undefined] as const)(
     "addresses relay assets for the %s browser runtime",
     async (runtime) => {
@@ -184,8 +181,7 @@ describe("openUrlInPreview from a link", () => {
     },
   );
 
-  it.each(["link", "file"] as const)(
->>>>>>> c6b28729 (fix(relay): preserve signed resource access in PDF previews)
+  it.each(["link"] as const)(
     "opens a side chat's %s in the parent's browser panel after the pane unmounts",
     async (entryPoint) => {
       const sideChatRef = { ...threadRef, threadId: "side-chat" as ScopedThreadRef["threadId"] };
