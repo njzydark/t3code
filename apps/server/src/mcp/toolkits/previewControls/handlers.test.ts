@@ -39,6 +39,7 @@ it.effect("list and close require the preview capability before closing a tab", 
             Layer.provide(NodeServices.layer),
           ),
           NodeCrypto.layer,
+          NodeHttpServer.layerTest,
         ),
       ),
     );
