@@ -45,6 +45,22 @@ export function withoutEnvironmentThemes(config: ServerConfig): ServerConfig {
  * Reuse deep-equal objects so memoized UI can skip unchanged providers, models, and skills.
  */
 export function reuseUnchanged<T>(previous: unknown, next: T): T {
+  const seen = new WeakMap<object, unknown>();
+  const share = <A>(before: unknown, after: A): A => {
+    if (typeof after !== "object" || after === null) return after;
+    if (seen.has(after)) return seen.get(after) as A;
+    const value = reuseUnchangedValue(before, after, share);
+    seen.set(after, value);
+    return value;
+  };
+  return share(previous, next);
+}
+
+function reuseUnchangedValue<T>(
+  previous: unknown,
+  next: T,
+  share: <A>(previous: unknown, next: A) => A,
+): T {
   if (Object.is(previous, next)) return next;
   if (
     typeof previous !== "object" ||
