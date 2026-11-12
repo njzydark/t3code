@@ -1,4 +1,5 @@
 import { installPermissionUpdateNotice } from "./features/connection/permissionUpdateNotice";
+import { installSelfHostedPush } from "./features/selfhosted-push/runtime";
 import { installComposerAttachmentUploads } from "./state/composer-attachment-uploads";
 import { installThreadOutboxDelivery } from "./state/threadOutboxDelivery";
 import * as Linking from "expo-linking";
@@ -231,6 +232,7 @@ const appServiceDisposers = [
   // the first screen read lets the handshakes, several round trips on a slow network, overlap the
   // first render instead of following it.
   appAtomRegistry.mount(environmentCatalog.catalogValueAtom),
+  installSelfHostedPush(),
   installUiRuntimeMemoryWarningGc(),
   installForegroundReturns(),
   subscribeComposerDraftModelReconciliation({
