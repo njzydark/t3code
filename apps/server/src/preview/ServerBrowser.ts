@@ -3695,13 +3695,12 @@ const make = Effect.gen(function* () {
         catch: (cause) => new ServerBrowserLaunchError({ cause }),
       }),
       (session) =>
-        Effect.promise(() =>
-          session
-            .send("Page.stopScreencast")
-            .catch(constVoid)
-            .then(() => session.detach())
-            .catch(constVoid),
-        ),
+        Effect.promise(async () => {
+          viewerClosed = true;
+          // Detaching must not wait on the renderer that stalled the stream.
+          void session.send("Page.stopScreencast").catch(constVoid);
+          await session.detach().catch(constVoid);
+        }),
     );
     const quality = Math.min(100, Math.max(1, Math.round(input.quality)));
     // Chromium may drop the final frame during a burst; send a still when it settles.
@@ -3958,12 +3957,15 @@ const make = Effect.gen(function* () {
     void broadcastViewport(tab).catch(constVoid);
     if (!streamPaused) {
       const generationBeforeStart = liveFrameGeneration;
-      yield* Effect.promise(() => startScreencast(1));
-      // An idle page does not repaint for a new screencast, so the viewer
-      // starts from a still unless a live frame beat it.
-      if (!viewerClosed && !streamPaused && liveFrameGeneration === generationBeforeStart) {
-        yield* Effect.forkScoped(Effect.promise(() => pushStill(false)));
-      }
+      // Renderer replies must not hold up the viewer's WebSocket upgrade.
+      yield* Effect.gen(function* () {
+        yield* Effect.promise(() => startScreencast(1));
+        // An idle page does not repaint for a new screencast, so the viewer
+        // starts from a still unless a live frame beat it.
+        if (!viewerClosed && !streamPaused && liveFrameGeneration === generationBeforeStart) {
+          yield* Effect.promise(() => pushStill(false));
+        }
+      }).pipe(Effect.forkScoped);
     }
     const setPaused: ServerBrowserViewer["setPaused"] = Effect.fn("ServerBrowser.setPaused")(
       (paused: boolean) =>
