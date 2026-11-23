@@ -50,7 +50,7 @@ import { refreshPreviewStreamAccess, usePreviewStreamAccess } from "~/state/prev
 import { observeResize } from "~/lib/observeResize";
 
 export interface ServerBrowserHandle {
-  readonly navigate: (url: string) => void;
+  readonly navigate: (url: string) => boolean;
   readonly history: (delta: -1 | 1) => void;
   readonly reload: (options?: { readonly ignoreCache?: boolean }) => void;
   readonly stopLoading: () => void;
@@ -237,7 +237,9 @@ export function ServerBrowserSurface(props: {
   const controlRef = useRef<PreviewStreamControl | null>(null);
   // Persists across reconnects so an open dialog keeps its draft only for the same instance.
   const dialogIdentityRef = useRef<DialogIdentity | null>(null);
+  const pendingNavigationRef = useRef<string | null>(null);
   const [control, setControl] = useState<PreviewStreamControl | null>(null);
+  const [connectionTimedOut, setConnectionTimedOut] = useState(false);
   const [promptText, setPromptText] = useState("");
   const [password, setPassword] = useState("");
   const [fileChooser, setFileChooser] = useState<PreviewStreamFileChooser | null>(null);
@@ -319,7 +321,7 @@ export function ServerBrowserSurface(props: {
 
   // Keep clearInput stable: a new identity reconnects the stream.
   const send = (input: PreviewStreamInput) => {
-    clientRef.current?.send(input);
+    return clientRef.current?.send(input) ?? false;
   };
 
   const clearInput = () => {
@@ -447,7 +449,13 @@ export function ServerBrowserSurface(props: {
   useImperativeHandle(
     ref,
     () => ({
-      navigate: (url) => send({ type: "navigate", url }),
+      navigate: (url) => {
+        const current = controlRef.current;
+        if (current && (!current.canOperate || current.controller !== "you")) return false;
+        if (send({ type: "navigate", url })) return true;
+        pendingNavigationRef.current = url;
+        return true;
+      },
       history: (delta) => send({ type: "history", delta }),
       reload: (options) =>
         send({ type: "reload", ...(options?.ignoreCache ? { ignoreCache: true } : {}) }),
@@ -457,6 +465,13 @@ export function ServerBrowserSurface(props: {
     }),
     [pdfUrl, send],
   );
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- bounds stream startup, including access lookup and upgrades that never answer
+  useEffect(() => {
+    if (!visible || control || hostSetup || accessDenied || connectionTimedOut) return;
+    const timer = setTimeout(() => setConnectionTimedOut(true), 30_000);
+    return () => clearTimeout(timer);
+  }, [visible, control, hostSetup, accessDenied, connectionTimedOut]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- observes the canvas container's size, sends resizes to the stream and updates the frame cap
   useEffect(() => {
@@ -602,10 +617,16 @@ export function ServerBrowserSurface(props: {
           }
           if (next.controller !== "you") {
             setSelectMenu(null);
+            pendingNavigationRef.current = null;
             clearInput();
-          } else if (previous?.controller !== "you") {
-            const size = sizeRef.current;
-            if (followSize && size) client.send({ type: "resize", ...size });
+          } else {
+            if (previous?.controller !== "you") {
+              const size = sizeRef.current;
+              if (followSize && size) client.send({ type: "resize", ...size });
+            }
+            const pending = pendingNavigationRef.current;
+            if (next.canOperate && pending && client.send({ type: "navigate", url: pending }))
+              pendingNavigationRef.current = null;
           }
         },
         onConnectedChange: (connected) => {
@@ -655,6 +676,7 @@ export function ServerBrowserSurface(props: {
     accessDenied,
     capGeneration,
     clearInput,
+    connectionTimedOut,
     environmentId,
     followSize,
     hostSetup,
@@ -1233,7 +1255,11 @@ export function ServerBrowserSurface(props: {
         // The page can be invisible beneath an empty or unreachable state; reconnect must remain reachable.
         <div className="visible absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 bg-background p-3 text-center">
           <p role="alert" className="text-xs text-muted-foreground">
-            <T>Browser connection was refused.</T>
+            {connectionTimedOut ? (
+              <T>Browser connection timed out.</T>
+            ) : (
+              <T>Browser connection was refused.</T>
+            )}
           </p>
           <Button
             variant="outline"
@@ -1241,6 +1267,7 @@ export function ServerBrowserSurface(props: {
             onClick={() => {
               unauthorizedRef.current = 0;
               setAccessDenied(false);
+              setConnectionTimedOut(false);
               refreshPreviewStreamAccess(environmentId);
             }}
           >

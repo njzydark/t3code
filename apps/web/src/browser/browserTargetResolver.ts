@@ -21,7 +21,15 @@ export { normalizeHostname, isLocalLoopbackHost } from "@t3tools/shared/hostClas
 const readEnvironmentUrl = (environmentId: EnvironmentId): URL => {
   const connection = readPreparedConnection(environmentId);
   if (!connection) throw new Error(`Environment ${environmentId} is not connected.`);
-  return new URL(connection.httpBaseUrl);
+  const url = new URL(connection.httpBaseUrl);
+  if (
+    (url.protocol !== "http:" && url.protocol !== "https:") ||
+    relayRouteFromUrl(url.href) !== null ||
+    connection.target?._tag === "RelayConnectionTarget"
+  ) {
+    throw new Error("This connection does not expose a directly reachable environment host.");
+  }
+  return url;
 };
 
 const resolveEnvironmentPortTarget = (

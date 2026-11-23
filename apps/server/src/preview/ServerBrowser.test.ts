@@ -539,6 +539,7 @@ const openDesktopViewer = Effect.gen(function* () {
 });
 
 beforeEach(() => {
+  viewerCdpGate = null;
   contexts.length = 0;
   encoderPageOverride = undefined;
   realContextOverride = undefined;
