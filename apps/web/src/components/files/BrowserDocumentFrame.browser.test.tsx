@@ -101,14 +101,15 @@ describe("HtmlRenderDocument", () => {
 
     await vi.waitFor(() => expect(onContentHeight).toHaveBeenCalledWith(601));
 
-    // Listeners run in registration order, so once this one sees the message the frame's has too.
-    const delivered = new Promise<void>((resolve) =>
-      window.addEventListener("message", () => resolve(), { once: true }),
-    );
-    window.postMessage(sizeChanged(999), "*");
-    await delivered;
-    expect(onContentHeight).toHaveBeenCalledTimes(1);
-  });
+      // Listeners run in registration order, so once this one sees the message the frame's has too.
+      const delivered = new Promise<void>((resolve) =>
+        window.addEventListener("message", () => resolve(), { once: true }),
+      );
+      window.postMessage(sizeChanged(999), "*");
+      await delivered;
+      expect(onContentHeight).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("opens a clicked issue link beside the thread, as chat Markdown does", async () => {
     const issueUrl = "https://github.com/pingdotgg/t3code/issues/41939";

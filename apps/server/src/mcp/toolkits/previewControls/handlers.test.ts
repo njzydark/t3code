@@ -1,3 +1,4 @@
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
@@ -34,7 +35,7 @@ it.effect("list and close require the preview capability before closing a tab", 
     });
     const manager = yield* Preview.make.pipe(
       Effect.provide(
-        Layer.merge(
+        Layer.mergeAll(
           ServerConfig.layerTest(process.cwd(), { prefix: "t3-preview-controls-" }).pipe(
             Layer.provide(NodeServices.layer),
           ),
