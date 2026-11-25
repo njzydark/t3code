@@ -198,7 +198,10 @@ const peerOrigin = (url: string) => {
       }),
     );
   }
-  return Effect.succeed(parsed.origin);
+  return Effect.succeed(
+    parsed.origin +
+      (relayPublicPrefix(/^\/v1\/environments\/[^/]+/.exec(parsed.pathname)?.[0] ?? "") ?? ""),
+  );
 };
 
 /** The system error under a failed connection, such as ECONNREFUSED or ENOTFOUND. */

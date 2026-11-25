@@ -1,4 +1,5 @@
 import { T, useGT } from "gt-react-native";
+import { SelfHostedRelayDirectory } from "../connection/SelfHostedRelayDirectory";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { useNavigation } from "@react-navigation/native";
 import { useAtomValue } from "@effect/atom-react";
@@ -204,6 +205,7 @@ export function SettingsEnvironmentsRouteScreen() {
               }
             : {})}
         />
+        <SelfHostedRelayDirectory />
         <PullRequestRoutingSettings />
       </ScrollView>
     </SettingsScreen>
