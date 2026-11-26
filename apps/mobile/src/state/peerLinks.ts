@@ -20,8 +20,10 @@ import {
 import { relayEnvironmentDiscovery } from "./relay";
 import { useEnvironmentQuery } from "./query";
 import { useAtomCommand } from "./use-atom-command";
+import { selfHostedRelayClients } from "./selfHostedRelay";
 
 export const peerLinkEnvironment = createPeerLinkEnvironmentAtoms(connectionAtomRuntime);
+const noRelayUrlsAtom = Atom.make<ReadonlyMap<EnvironmentId, string>>(new Map());
 
 const offersLinkedEnvironmentsAtom = Atom.family((environmentId: EnvironmentId) =>
   Atom.make((get) =>
@@ -146,6 +148,9 @@ export function useLinkedEnvironmentNameReader(environmentId: EnvironmentId | nu
  */
 export function useLinkableMachines(environmentId: EnvironmentId, enabled: boolean) {
   const { environments } = useEnvironments();
+  const selfHostedRelayUrls = useAtomValue(
+    enabled ? selfHostedRelayClients.linkUrls : noRelayUrlsAtom,
+  );
   const discovery = useAtomValue(relayEnvironmentDiscovery.stateValueAtom);
   const refreshDiscovery = useAtomCommand(relayEnvironmentDiscovery.refresh, {
     reportFailure: false,
@@ -166,5 +171,6 @@ export function useLinkableMachines(environmentId: EnvironmentId, enabled: boole
     threadEnvironmentId: environmentId,
     links: links.data?.links ?? [],
     connect: discovery.environments,
+    selfHostedRelayUrls,
   });
 }
