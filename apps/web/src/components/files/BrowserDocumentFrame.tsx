@@ -350,7 +350,7 @@ function RelayDocumentFrame({
   const document = useRelayDocument(src);
   if (document.pending) return null;
   if (document.failed)
-    return <p role="alert">{gt("Unable to load {title}", { title: props.title ?? "" })}</p>;
+    return <p role="alert">{gt`Unable to load ${{ title: props.title ?? "" }}`}</p>;
   return <iframe {...props} {...document.source} />;
 }
 
@@ -516,7 +516,7 @@ export function HtmlRenderDocument(props: {
   return (
     <>
       {relayDocument.failed ? (
-        <p role="alert">{gt("Unable to load {title}", { title: props.title })}</p>
+        <p role="alert">{gt`Unable to load ${{ title: props.title }}`}</p>
       ) : null}
       <iframe
         ref={frameRef}

@@ -31,6 +31,7 @@ import {
   DialogTrigger,
 } from "../ui/dialog";
 import { Input } from "../ui/input";
+import { Switch } from "../ui/switch";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
@@ -68,10 +69,15 @@ export function SelfHostedRelaySettings({
   const [open, setOpen] = useState(false);
   const [relayUrl, setRelayUrl] = useState("");
   const [token, setToken] = useState("");
+  const [autoApproveNewDevices, setAutoApproveNewDevices] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const data = query.data;
-  const dirty = relayUrl !== data?.relayUrl || token.length > 0;
+  const approvalPolicyAvailable = data?.autoApproveNewDevices !== undefined;
+  const dirty =
+    relayUrl !== data?.relayUrl ||
+    token.length > 0 ||
+    autoApproveNewDevices !== (data?.autoApproveNewDevices ?? false);
   const canSave =
     canEdit &&
     !busy &&
@@ -83,15 +89,27 @@ export function SelfHostedRelaySettings({
       ? resolveMessage(phaseLabel[data.phase])
       : data.phase === "error"
         ? resolveMessage(phaseLabel.error)
-        : gt("Not configured")
-    : gt("Loading…");
+        : gt`Not configured`
+    : gt`Loading…`;
 
   const handleOpenChange = (next: boolean) => {
     if (busy) return;
     setOpen(next);
     setRelayUrl(data?.relayUrl ?? "");
     setToken("");
+    setAutoApproveNewDevices(data?.autoApproveNewDevices ?? false);
     setError(null);
+  };
+  const changeAutoApproval = async (checked: boolean) => {
+    if (
+      checked &&
+      !(await requestConfirmDialog(
+        gt`Automatically approve new devices? Hosts with the same registration token can grant file, command, and client-management access without confirmation. A stolen token or compromised peer can authorize devices.`,
+        { initialFocus: "cancel" },
+      ))
+    )
+      return;
+    setAutoApproveNewDevices(checked);
   };
   const update = async (enabled: boolean) => {
     setBusy(true);
@@ -101,6 +119,7 @@ export function SelfHostedRelaySettings({
       input: {
         relayUrl: enabled ? relayUrl : (data?.relayUrl ?? relayUrl),
         enabled,
+        ...(enabled && approvalPolicyAvailable ? { autoApproveNewDevices } : {}),
         ...(enabled && token ? { registrationToken: token } : {}),
       },
     });
@@ -113,9 +132,7 @@ export function SelfHostedRelaySettings({
   const clear = async () => {
     if (
       !(await requestConfirmDialog(
-        gt(
-          "Remove the saved relay URL and registration token and disconnect this host? Paired devices are not revoked, and the host identity is kept.",
-        ),
+        gt`Remove the saved relay URL and registration token and disconnect this host? Paired devices are not revoked, and the host identity is kept.`,
       ))
     )
       return;
@@ -139,14 +156,12 @@ export function SelfHostedRelaySettings({
           (data?.hasRegistrationToken
             ? `${status} · ${data.relayUrl}`
             : (data?.error ??
-              gt(
-                "Let other devices reach this host through your own relay. No inbound host port is needed.",
-              )))
+              gt`Let other devices reach this host through your own relay. No inbound host port is needed.`))
         }
         control={
           <Dialog open={open} onOpenChange={handleOpenChange}>
             <DialogTrigger render={<Button size="sm" variant="outline" disabled={!data} />}>
-              {data?.hasRegistrationToken ? gt("Configure") : gt("Set up")}
+              {data?.hasRegistrationToken ? gt`Configure` : gt`Set up`}
             </DialogTrigger>
             <DialogPopup className="max-w-lg">
               <DialogHeader>
@@ -154,10 +169,7 @@ export function SelfHostedRelaySettings({
                   <T>Self-hosted relay</T>
                 </DialogTitle>
                 <DialogDescription>
-                  {gt(
-                    "Connect {environmentLabel} to your own relay. This does not enable LAN access or use T3 Connect. The connector runs with T3 and reconnects on startup.",
-                    { environmentLabel },
-                  )}
+                  {gt`Connect ${{ environmentLabel }} to your own relay. This does not enable LAN access or use T3 Connect. The connector runs with T3 and reconnects on startup.`}
                 </DialogDescription>
               </DialogHeader>
               <DialogPanel>
@@ -171,7 +183,7 @@ export function SelfHostedRelaySettings({
                       <T>Relay URL</T>
                     </span>
                     <Input
-                      aria-label={gt("Self-hosted relay URL")}
+                      aria-label={gt`Self-hosted relay URL`}
                       type="url"
                       value={relayUrl}
                       placeholder="https://relay.example.com"
@@ -187,7 +199,7 @@ export function SelfHostedRelaySettings({
                       <T>Host registration token</T>
                     </span>
                     <Input
-                      aria-label={gt("Relay registration token")}
+                      aria-label={gt`Relay registration token`}
                       type="password"
                       autoComplete="new-password"
                       spellCheck={false}
@@ -195,8 +207,8 @@ export function SelfHostedRelaySettings({
                       maxLength={1024}
                       placeholder={
                         data?.hasRegistrationToken
-                          ? gt("Saved on this host; leave blank to keep")
-                          : gt("At least 32 characters")
+                          ? gt`Saved on this host; leave blank to keep`
+                          : gt`At least 32 characters`
                       }
                       disabled={!canEdit || busy}
                       onChange={(event) => setToken(event.target.value)}
@@ -209,6 +221,30 @@ export function SelfHostedRelaySettings({
                       </T>
                     </span>
                   </label>
+                  <SettingsRow
+                    title={gt`Automatically approve new devices`}
+                    description={
+                      !approvalPolicyAvailable
+                        ? gt`Update this host to manage device approvals.`
+                        : autoApproveNewDevices
+                          ? gt`Automatic device approval is on. Hosts with the same registration token can authorize devices without confirmation.`
+                          : gt`New devices require approval. Existing clients retain access; revoke them in Authorized clients.`
+                    }
+                    control={
+                      <Switch
+                        aria-label={gt`Automatically approve new devices`}
+                        checked={autoApproveNewDevices}
+                        disabled={!canEdit || busy || !approvalPolicyAvailable}
+                        onCheckedChange={(checked) => void changeAutoApproval(checked)}
+                      />
+                    }
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    <T>
+                      This affects new requests only. Pending requests still require manual
+                      approval.
+                    </T>
+                  </p>
                   <p className="text-xs text-muted-foreground">
                     <T>
                       To connect another device, use Create link under Authorized clients and choose
@@ -230,7 +266,7 @@ export function SelfHostedRelaySettings({
                         <Button
                           size="icon-sm"
                           variant="ghost-muted"
-                          aria-label={gt("Relay connection actions")}
+                          aria-label={gt`Relay connection actions`}
                           disabled={!canEdit || busy || !data}
                         />
                       }
@@ -263,10 +299,10 @@ export function SelfHostedRelaySettings({
                       onClick={() => void update(true)}
                     >
                       {busy
-                        ? gt("Saving…")
+                        ? gt`Saving…`
                         : data?.enabled
-                          ? gt("Save and reconnect")
-                          : gt("Save and connect")}
+                          ? gt`Save and reconnect`
+                          : gt`Save and connect`}
                     </Button>
                   </div>
                 </div>
@@ -275,6 +311,14 @@ export function SelfHostedRelaySettings({
           </Dialog>
         }
       />
+      {data?.autoApproveNewDevices ? (
+        <p role="status" className="text-xs text-destructive">
+          <T>
+            Automatic device approval is on. Hosts with the same registration token can authorize
+            devices without confirmation.
+          </T>
+        </p>
+      ) : null}
     </>
   );
 }
