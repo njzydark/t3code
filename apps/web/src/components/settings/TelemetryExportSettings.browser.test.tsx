@@ -75,3 +75,5 @@ it("names diagnostics stat details buttons in the selected language", async () =
   await expect.element(details).toHaveAccessibleName("Arbeitsspeicher details");
   expect(details.element()).toBe(button);
 });
+
+vi.mock("@t3tools/shared/telemetryPolicy", () => ({ telemetryDisabled: false }));

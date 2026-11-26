@@ -1086,3 +1086,5 @@ it.effect("Send refuses while Off and closes the card; When I ask and Automatic 
     }),
   ),
 );
+
+vi.mock("@t3tools/shared/telemetryPolicy", () => ({ telemetryDisabled: false }));

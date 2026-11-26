@@ -1,4 +1,6 @@
 import { DEFAULT_HOSTED_APP_URL } from "@t3tools/shared/connectAuth";
+import * as NodeChildProcess from "node:child_process";
+import * as NodePath from "node:path";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
 import appleAppSiteAssociation from "../web/public/.well-known/apple-app-site-association.json";
@@ -20,6 +22,10 @@ vi.mock("../../scripts/lib/public-config.ts", () => ({
     ...(process.env.T3CODE_MOBILE_UPDATES_ENABLED !== undefined
       ? { T3CODE_MOBILE_UPDATES_ENABLED: process.env.T3CODE_MOBILE_UPDATES_ENABLED }
       : {}),
+    T3CODE_RELAY_URL: "https://relay.example.test",
+    EXPO_PUBLIC_OTLP_TRACES_URL: "https://traces.example.test/v1/traces",
+    EXPO_PUBLIC_OTLP_TRACES_DATASET: "mobile-traces",
+    EXPO_PUBLIC_OTLP_TRACES_TOKEN: "configured-ingest-token",
   }),
 }));
 
@@ -98,4 +104,27 @@ it("supports custom iOS distribution bundle and team IDs while keeping push and 
   ]);
   const clerk = config.plugins?.find((entry) => Array.isArray(entry) && entry[0] === "@clerk/expo");
   expect(clerk).toEqual(["@clerk/expo", expect.objectContaining({ appleSignIn: false })]);
+});
+
+it("compiles an unreachable native crash endpoint and omits tracing credentials", async () => {
+  const config = await loadConfig("production");
+  expect(config.extra?.eas.observe.endpointUrl).toBe("https://observe.invalid");
+  expect(config.extra?.observability).toEqual({
+    tracesUrl: null,
+    tracesDataset: null,
+    tracesToken: null,
+  });
+  expect(config.extra?.relay.url).toBe("https://relay.example.test");
+});
+
+it.each(["apple", "android"])("does not register Observe native startup on %s", (platform) => {
+  const modules: unknown = JSON.parse(
+    NodeChildProcess.execFileSync(
+      NodePath.join(import.meta.dirname, "node_modules/.bin/expo-modules-autolinking"),
+      ["search", "--platform", platform, "--json"],
+      { cwd: import.meta.dirname, encoding: "utf8" },
+    ),
+  );
+  expect(modules).not.toHaveProperty("expo-observe");
+  expect(modules).toHaveProperty("expo-notifications");
 });
