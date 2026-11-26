@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { mFallback, type Msg } from "gt-react";
 
 import {
@@ -192,3 +192,5 @@ describe("searchSettings", () => {
     }
   });
 });
+
+vi.mock("@t3tools/shared/telemetryPolicy", () => ({ telemetryDisabled: false }));

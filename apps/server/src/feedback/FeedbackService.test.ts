@@ -1,3 +1,4 @@
+import { vi } from "vite-plus/test";
 import * as NodeOS from "node:os";
 
 import { expect, it } from "@effect/vitest";
@@ -853,3 +854,5 @@ it.effect("Send refuses while Off and closes the card; When I ask and Automatic 
     }).pipe(Effect.provide(layer));
   }),
 );
+
+vi.mock("@t3tools/shared/telemetryPolicy", () => ({ telemetryDisabled: false }));

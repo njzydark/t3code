@@ -1,3 +1,4 @@
+import { vi } from "vite-plus/test";
 import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
@@ -296,3 +297,5 @@ describe("DesktopObservability", () => {
     );
   });
 });
+
+vi.mock("@t3tools/shared/telemetryPolicy", () => ({ telemetryDisabled: false }));
