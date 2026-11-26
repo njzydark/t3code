@@ -1,7 +1,7 @@
 import {
   AuthEnvironmentMaintainScope,
   AuthRelayReadScope,
-  AuthRelayWriteScope,
+  AuthRelayConfigureScope,
   AuthDiagnosticsReadScope,
   AuthFilesystemReadScope,
   AuthProvidersManageScope,

@@ -9,9 +9,9 @@ export interface ConnectDeviceApprovalPrompt {
 
 export function describeConnectDevice(device: AuthClientMetadata | undefined, m: M): string {
   const { label, browser, os } = device ?? {};
-  if (label) return label;
-  if (browser && os) return m(msg`${{ browser }} on ${{ os }}`);
-  return browser ?? os ?? m(msg("A new device"));
+  if (label) return [...new Set([label, os, browser].filter(Boolean))].join(" · ");
+  if (browser && os) return resolve(msg`${{ browser }} on ${{ os }}`);
+  return browser ?? os ?? fallback ?? resolve(msg("A new device"));
 }
 
 /** Requests waiting on approval that have not been shown yet, oldest first. */
@@ -33,7 +33,7 @@ export function connectDeviceApprovalPrompts(
       (left, right) =>
         left.link.createdAt.epochMilliseconds - right.link.createdAt.epochMilliseconds,
     )
-    .map(({ link, verificationCode, client: device }) => ({
+    .map(({ link, verificationCode, client: device, source }) => ({
       pairingLinkId: link.id,
       title: m(msg("Approve this device?")),
       message: m(
