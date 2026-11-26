@@ -1,3 +1,4 @@
+import { telemetryDisabled } from "./telemetryPolicy.ts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as ConfigProvider from "effect/ConfigProvider";
@@ -242,7 +243,7 @@ export function layer(
   resource: RelayClientTracingResource,
   options?: { readonly consent?: RelayTracingConsent },
 ): Layer.Layer<never, never, HttpClient.HttpClient> {
-  if (config === null) {
+  if (telemetryDisabled || config === null) {
     return Layer.succeed(RelayClientTracer, Option.none());
   }
   const consent = options?.consent ?? { current: () => 0, update: () => {} };

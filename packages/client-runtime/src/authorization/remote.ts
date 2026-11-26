@@ -1,3 +1,4 @@
+import { telemetryDisabled } from "@t3tools/shared/telemetryPolicy";
 import {
   AuthAccessTokenType,
   SELF_HOSTED_RELAY_CANCEL_PATH,
@@ -87,6 +88,7 @@ export const appendClientAnalyticsParams = Effect.fnUntraced(function* (
   clientMetadata: AuthClientPresentationMetadata | undefined,
   connectionMethod?: ClientConnectionMethod,
 ) {
+  if (telemetryDisabled) return;
   const analytics = yield* ClientCapabilities.AnalyticsDevice;
   if (analytics.enabled?.() === false) return;
   const set = (name: (typeof CLIENT_ANALYTICS_PARAMS)[number], value: string) =>
@@ -151,6 +153,7 @@ export const appendClientAnalyticsParams = Effect.fnUntraced(function* (
  * time the URL is built and the time the socket opens.
  */
 export const currentClientAnalyticsParams = Effect.fnUntraced(function* (socketUrl: string) {
+  if (telemetryDisabled) return;
   const analytics = yield* ClientCapabilities.AnalyticsDevice;
   const url = new URL(socketUrl);
   if (analytics.enabled?.() === false) {

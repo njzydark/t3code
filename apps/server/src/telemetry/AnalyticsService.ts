@@ -1,3 +1,4 @@
+import { telemetryDisabled } from "@t3tools/shared/telemetryPolicy";
 // T3 ingest retains events and deduplicates retries by UUID.
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveTelemetryStatus } from "@t3tools/shared/otelEnvironment";
@@ -216,6 +217,19 @@ function serverOsFromNodePlatform(platform: string): ClientOs {
 
 /** @public */
 export const make = Effect.gen(function* () {
+  if (telemetryDisabled) {
+    const status = resolveTelemetryStatus({ env: {}, configuredTier: "off" });
+    return AnalyticsService.of({
+      status: Effect.succeed(status),
+      statusChanges: Stream.make(status),
+      setTier: () => Effect.fail(new TelemetryLockedError({ lockedBy: "environment", lockDetail: "Fork", effectiveTier: "off" })),
+      watchOwners: () => Effect.void,
+      recordError: () => Effect.succeed(false),
+      record: Effect.fn("AnalyticsService.record")(() => Effect.succeed(false)),
+      flush: Effect.void,
+      recordOwners: Effect.fn("AnalyticsService.recordOwners")(() => Effect.void),
+    });
+  }
   const telemetryConfig = yield* TelemetryEnvConfig;
   // Desktop shell discovery updates this record in place, so it is read again for each status.
   const hostEnvironment = yield* HostProcess.Environment;

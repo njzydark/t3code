@@ -207,3 +207,5 @@ describe("searchSettings", () => {
     }
   });
 });
+
+vi.mock("@t3tools/shared/telemetryPolicy", () => ({ telemetryDisabled: false }));
