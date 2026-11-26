@@ -47,25 +47,23 @@ export function SelfHostedPushSettingsSection() {
       async () => (await savePreferences(patch))._tag === "Success",
     ).catch(() => {
       Dialog.alert(
-        gt("Self-hosted notifications unavailable"),
-        gt(
-          "Check notification permissions, the Relay's APNs configuration, and this app's signing identity.",
-        ),
+        gt`Self-hosted notifications unavailable`,
+        gt`Check notification permissions, the Relay's APNs configuration, and this app's signing identity.`,
       );
     });
     setSaving(false);
   };
   return (
-    <SettingsSection title={gt("Self-hosted Relay")}>
+    <SettingsSection title={gt`Self-hosted Relay`}>
       <SettingsRow
         icon="bell.badge"
-        label={gt("Push service")}
+        label={gt`Push service`}
         value={status}
         valuePosition="below"
       />
       <SettingsRow
         icon="bell.badge"
-        label={gt("Allow notifications on this device")}
+        label={gt`Allow notifications on this device`}
         disabled={!value || saving}
         onPress={() => {
           void update({ selfHostedPushEnabled: true });
@@ -73,10 +71,8 @@ export function SelfHostedPushSettingsSection() {
       />
       <SettingsSwitchRow
         icon="bell.badge"
-        label={gt("Use self-hosted push")}
-        subtitle={gt(
-          "Requires push to be enabled on your Relay with credentials matching this app. Independent of T3 Connect.",
-        )}
+        label={gt`Use self-hosted push`}
+        subtitle={gt`Requires push to be enabled on your Relay with credentials matching this app. Independent of T3 Connect.`}
         disabled={!value || saving}
         value={value?.selfHostedPushEnabled !== false}
         onValueChange={(enabled) => {
@@ -85,7 +81,7 @@ export function SelfHostedPushSettingsSection() {
       />
       <SettingsSwitchRow
         icon="bell.badge"
-        label={gt("Self-hosted Live Activities")}
+        label={gt`Self-hosted Live Activities`}
         disabled={!value || saving || value.selfHostedPushEnabled === false}
         value={value?.selfHostedLiveActivitiesEnabled !== false}
         onValueChange={(enabled) => {

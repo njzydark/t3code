@@ -677,6 +677,33 @@ export interface RunMigrationsOptions {
   readonly toMigrationInclusive?: number | undefined;
 }
 
+// Earlier fork releases recorded AuthPairingRequestApproval at ids 120 or 128 before upstream claimed them.
+const reconcileLegacyForkRelayMigration = Effect.fn("reconcileLegacyForkRelayMigration")(
+  function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const tables = yield* sql`
+      SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'effect_sql_migrations'
+    `;
+    if (tables.length === 0) return;
+    const rows = yield* sql<{
+      readonly latestId: number | null;
+      readonly legacyCount: number;
+    }>`
+      SELECT
+        MAX(migration_id) AS latestId,
+        SUM(migration_id IN (120, 128) AND name = 'AuthPairingRequestApproval') AS legacyCount
+      FROM effect_sql_migrations
+    `;
+    const latestId = rows[0]?.latestId;
+    if ((latestId === 120 || latestId === 128) && (rows[0]?.legacyCount ?? 0) > 0) {
+      yield* sql`
+        DELETE FROM effect_sql_migrations
+        WHERE migration_id = ${latestId} AND name = 'AuthPairingRequestApproval'
+      `;
+    }
+  },
+);
+
 export const runMigrations = Effect.fn("runMigrations")(function* ({
   toMigrationInclusive,
 }: RunMigrationsOptions = {}) {

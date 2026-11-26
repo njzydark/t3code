@@ -35,42 +35,42 @@ export function SelfHostedRelayMcpTokenPanel({
     setError(null);
     const result = await issue({
       environmentId,
-      input: { label: label.trim() || gt("MCP client"), access },
+      input: { label: label.trim() || gt`MCP client`, access },
     });
     if (result._tag === "Success") setIssued(result.value);
-    else setError(gt("Could not create MCP token."));
+    else setError(gt`Could not create MCP token.`);
     setBusy(false);
   };
   return (
     <div className="space-y-3">
       <p className="text-sm text-muted-foreground">
-        {gt("Choose what the agent may do. The token is shown only once.")}
+        {gt`Choose what the agent may do. The token is shown only once.`}
       </p>
       {issued ? (
         <>
           <p className="text-sm text-muted-foreground">
-            {gt("Expires: {date}", { date: DateTime.formatIso(issued.expiresAt) })}
+            {gt`Expires: ${{ date: DateTime.formatIso(issued.expiresAt) }}`}
           </p>
-          <Input aria-label={gt("MCP URL")} readOnly value={issued.url} />
-          <Input aria-label={gt("MCP token")} readOnly type="password" value={issued.token} />
+          <Input aria-label={gt`MCP URL`} readOnly value={issued.url} />
+          <Input aria-label={gt`MCP token`} readOnly type="password" value={issued.token} />
           <Button
             onClick={() =>
               void writeTextToClipboard(
                 JSON.stringify({ url: issued.url, token: issued.token }, null, 2),
               ).then(
                 () => setCopied(true),
-                () => setError(gt("Could not copy MCP token.")),
+                () => setError(gt`Could not copy MCP token.`),
               )
             }
           >
-            {copied ? gt("Copied") : gt("Copy URL and token")}
+            {copied ? gt`Copied` : gt`Copy URL and token`}
           </Button>
         </>
       ) : (
         <>
           <Input
-            aria-label={gt("Client label")}
-            placeholder={gt("MCP client")}
+            aria-label={gt`Client label`}
+            placeholder={gt`MCP client`}
             value={label}
             onChange={(e) => setLabel(e.target.value)}
           />
@@ -80,7 +80,7 @@ export function SelfHostedRelayMcpTokenPanel({
               if (value) setAccess(value);
             }}
           >
-            <SelectTrigger aria-label={gt("Access")}>
+            <SelectTrigger aria-label={gt`Access`}>
               <SelectValue />
             </SelectTrigger>
             <SelectPopup>
@@ -92,7 +92,7 @@ export function SelfHostedRelayMcpTokenPanel({
             </SelectPopup>
           </Select>
           <Button disabled={busy || !canIssue} onClick={() => void create()}>
-            {busy ? gt("Creating…") : gt("Create token")}
+            {busy ? gt`Creating…` : gt`Create token`}
           </Button>
         </>
       )}
