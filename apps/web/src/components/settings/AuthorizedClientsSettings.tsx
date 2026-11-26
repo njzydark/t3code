@@ -208,7 +208,7 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
         {
           id: "self-hosted-relay",
           preferenceKey: "self-hosted-relay",
-          label: gt("Self-hosted relay"),
+          label: gt`Self-hosted relay`,
           url: pairingUrl,
           detail: new URL(pairingUrl).origin,
           qrShareable: !isLocalLoopbackHost(new URL(pairingUrl).hostname),
@@ -558,13 +558,22 @@ const ConnectedClientListRow = memo(function ConnectedClientListRow({
     <div className={ITEM_ROW_CLASSNAME}>
       <div className={ITEM_ROW_INNER_CLASSNAME}>
         <div className="min-w-0 flex-1 space-y-1">
-          <div className="flex min-h-5 items-center gap-1.5">
+          <div className="flex min-h-5 flex-wrap items-center gap-1.5">
             <ConnectionStatusDot
               tooltipText={statusTooltip}
               dotClassName={isLive ? "bg-success" : "bg-muted-foreground/30"}
               pingClassName={isLive ? "bg-success/60 duration-2000" : null}
             />
             <h3 className="text-sm font-medium text-foreground">{primaryLabel}</h3>
+            {clientSession.authorizationSource ? (
+              <span className="rounded-md border border-border/50 bg-muted/50 px-1 py-0.5 text-3xs text-muted-foreground/80">
+                {clientSession.authorizationSource === "relay-auto"
+                  ? gt`Automatically approved`
+                  : clientSession.authorizationSource === "relay-approved"
+                    ? gt`Manually approved`
+                    : gt`Pairing link`}
+              </span>
+            ) : null}
             {clientSession.current ? (
               <span className="text-3xs text-muted-foreground/80 rounded-md border border-border/50 bg-muted/50 px-1 py-0.5">
                 <T>This device</T>
@@ -766,8 +775,8 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
                   >
                     <SelectValue>
                       {connectionType === "relay"
-                        ? gt("Self-hosted relay")
-                        : gt("Direct / existing address")}
+                        ? gt`Self-hosted relay`
+                        : gt`Direct / existing address`}
                     </SelectValue>
                   </SelectTrigger>
                   <SelectPopup>
@@ -781,19 +790,13 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
                 </Select>
                 <p className="text-xs text-muted-foreground">
                   {connectionType === "relay"
-                    ? gt("Via {relayUrl}. No direct access to this host is needed.", {
-                        relayUrl: relay.data?.relayUrl ?? gt("your relay"),
-                      })
-                    : gt(
-                        "Use an existing host address, such as LAN, Tailscale or a configured public endpoint.",
-                      )}
+                    ? gt`Via ${{ relayUrl: relay.data?.relayUrl ?? gt`your relay` }}. No direct access to this host is needed.`
+                    : gt`Use an existing host address, such as LAN, Tailscale or a configured public endpoint.`}
                 </p>
                 {relayUnavailable ? (
                   <p role="status" className="text-xs text-warning">
                     {relay.error ??
-                      gt(
-                        "The self-hosted relay is not connected. Connect it in the host settings above, or choose Direct.",
-                      )}
+                      gt`The self-hosted relay is not connected. Connect it in the host settings above, or choose Direct.`}
                   </p>
                 ) : null}
               </div>

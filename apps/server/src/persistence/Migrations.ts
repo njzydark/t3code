@@ -138,6 +138,7 @@ import Migration0124 from "./Migrations/124_PullRequestThreadIndex.ts";
 import Migration0125 from "./Migrations/125_WorkflowRunReferenceLookup.ts";
 import Migration0126 from "./Migrations/126_ScheduledTaskPendingOutcome.ts";
 import Migration0127 from "./Migrations/127_ScheduledRunPromptIndex.ts";
+import Migration0128 from "./Migrations/128_AuthPairingRequestApproval.ts";
 
 const migrationEntries = [
   [1, "OrchestrationEvents", Migration0001],
@@ -268,6 +269,7 @@ const migrationEntries = [
   [125, "WorkflowRunReferenceLookup", Migration0125],
   [126, "ScheduledTaskPendingOutcome", Migration0126],
   [127, "ScheduledRunPromptIndex", Migration0127],
+  [128, "AuthPairingRequestApproval", Migration0128],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
@@ -351,6 +353,32 @@ export interface RunMigrationsOptions {
   readonly toMigrationInclusive?: number | undefined;
 }
 
+// Earlier fork releases recorded AuthPairingRequestApproval at id 120 before upstream claimed 120..127.
+const reconcileLegacyForkRelayMigration = Effect.fn("reconcileLegacyForkRelayMigration")(
+  function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const tables = yield* sql`
+      SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'effect_sql_migrations'
+    `;
+    if (tables.length === 0) return;
+    const rows = yield* sql<{
+      readonly latestId: number | null;
+      readonly legacyCount: number;
+    }>`
+      SELECT
+        MAX(migration_id) AS latestId,
+        SUM(migration_id = 120 AND name = 'AuthPairingRequestApproval') AS legacyCount
+      FROM effect_sql_migrations
+    `;
+    if (rows[0]?.latestId === 120 && (rows[0]?.legacyCount ?? 0) > 0) {
+      yield* sql`
+        DELETE FROM effect_sql_migrations
+        WHERE migration_id = 120 AND name = 'AuthPairingRequestApproval'
+      `;
+    }
+  },
+);
+
 export const runMigrations = Effect.fn("runMigrations")(function* ({
   toMigrationInclusive,
 }: RunMigrationsOptions = {}) {
@@ -362,6 +390,9 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
     toMigrationInclusive === undefined || toMigrationInclusive >= FIRST_V2_MIGRATION_ID;
   // The reconcile takes the write lock; CLI startup must not contend with the server for a no-op.
   const previewMigrations = includesV2 && hasPending ? yield* reconcileV2PreviewMigration() : [];
+  if (includesV2 && hasPending) {
+    yield* reconcileLegacyForkRelayMigration();
+  }
   if (includesV2) {
     yield* assertV2MigrationsCanRun(toMigrationInclusive);
   }

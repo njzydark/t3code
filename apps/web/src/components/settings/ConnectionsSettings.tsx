@@ -1435,7 +1435,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
             <SelfHostedRelaySettings
               key={accessEnvironmentId}
               environmentId={accessEnvironmentId}
-              environmentLabel={accessEnvironment?.label ?? gt("This machine")}
+              environmentLabel={accessEnvironment?.label ?? gt`This machine`}
             />
             {accessEnvironment ? (
               <details className="group px-3 sm:px-4">
