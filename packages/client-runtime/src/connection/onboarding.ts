@@ -64,6 +64,7 @@ import {
 } from "./routes.ts";
 
 export interface PairingConnectionInput {
+  readonly requireDpop?: boolean;
   readonly pairingUrl?: string;
   readonly host?: string;
   readonly pairingCode?: string;
@@ -229,6 +230,12 @@ const preparePairingRegistration = Effect.fn(
           })
           .pipe(Effect.option)
       : Option.none<string>();
+  if (input.requireDpop && Option.isNone(dpopProof)) {
+    return yield* new ConnectionBlockedError({
+      reason: "unsupported",
+      ...translatableDetail(msg("Update this client and the remote T3 Code before connecting.")),
+    });
+  }
   if (Option.isSome(dpopProof)) {
     const access = yield* exchangeRemoteDpopAccessToken({
       httpBaseUrl: target.httpBaseUrl,
