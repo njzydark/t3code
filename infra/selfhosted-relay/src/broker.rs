@@ -1,6 +1,9 @@
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
@@ -12,6 +15,7 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
+use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
@@ -24,9 +28,16 @@ use tokio_util::{sync::CancellationToken, task::TaskTracker};
 const MAX_MESSAGE: usize = 128 * 1024;
 const REGISTRATION_TIMEOUT: Duration = Duration::from_secs(10);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
-const HEARTBEAT: Duration = Duration::from_secs(30);
+const HEARTBEAT: Duration = Duration::from_secs(20);
+const DUPLICATE_PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 const MAX_HOSTS: usize = 128;
 const MAX_CLIENTS: usize = 32;
+const FORWARD_QUEUE: usize = 64;
+
+enum ControlCommand {
+    Message(Message),
+    Probe(oneshot::Sender<bool>),
+}
 
 #[derive(Clone)]
 pub struct Broker {
@@ -46,7 +57,7 @@ struct Registry {
 struct Host {
     group: usize,
     environment: Option<Environment>,
-    control: mpsc::Sender<Message>,
+    control: mpsc::Sender<ControlCommand>,
     clients: Arc<Semaphore>,
     cancelled: CancellationToken,
 }
@@ -223,11 +234,11 @@ impl Broker {
             id: id.clone(),
         };
         host.control
-            .try_send(Message::Text(
+            .try_send(ControlCommand::Message(Message::Text(
                 serde_json::json!({"type":"gateway","id":id,"ticket":ticket})
                     .to_string()
                     .into(),
-            ))
+            )))
             .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
         let mut connected = tokio::select! {
             _ = host.cancelled.cancelled() => return Err(StatusCode::BAD_GATEWAY),
@@ -307,39 +318,82 @@ impl Broker {
             close(&mut socket.socket, 1008).await;
             return;
         }
-        let (control, mut commands) = mpsc::channel(MAX_CLIENTS);
+        let group = group.expect("authenticated group");
+        let (control, mut commands) = mpsc::channel(MAX_CLIENTS + 4);
         let host = Arc::new(Host {
-            group: group.expect("authenticated group"),
-            environment,
+            group,
+            environment: environment.clone(),
             control,
             clients: Arc::new(Semaphore::new(MAX_CLIENTS)),
             cancelled: self.shutdown.child_token(),
         });
-        let accepted = {
-            let mut registry = self.registry.lock().unwrap();
-            if registry.hosts.len() >= MAX_HOSTS
-                || registry.hosts.contains_key(&route)
-                || registry.hosts.values().any(|other| {
-                    other
+        let accepted = loop {
+            let conflicts: Vec<(String, Arc<Host>)> = {
+                let mut registry = self.registry.lock().unwrap();
+                let mut matching = Vec::new();
+                for (existing_route, other) in &registry.hosts {
+                    let same_route = existing_route == &route;
+                    let same_env = other
                         .environment
                         .as_ref()
                         .zip(host.environment.as_ref())
-                        .is_some_and(|(a, b)| a.environment_id == b.environment_id)
-                })
-            {
-                false
-            } else {
-                registry.hosts.insert(route.clone(), host.clone());
-                true
+                        .is_some_and(|(a, b)| a.environment_id == b.environment_id);
+                    if same_route || same_env {
+                        matching.push((existing_route.clone(), other.clone()));
+                    }
+                }
+                if matching.is_empty() {
+                    if registry.hosts.len() >= MAX_HOSTS {
+                        break false;
+                    }
+                    registry.hosts.insert(route.clone(), host.clone());
+                    break true;
+                }
+                matching
+            };
+            // Only probe/evict stale connections belonging to the same token group.
+            if conflicts.iter().any(|(_, other)| other.group != group) {
+                break false;
+            }
+            let mut any_alive = false;
+            for (existing_route, other) in conflicts {
+                if probe_host(&other).await {
+                    any_alive = true;
+                    break;
+                }
+                eprintln!(
+                    "Evicting unresponsive relay host route={} env={}",
+                    &existing_route[..8],
+                    other
+                        .environment
+                        .as_ref()
+                        .map_or("-", |e| e.environment_id.as_str())
+                );
+                other.cancelled.cancel();
+                let mut registry = self.registry.lock().unwrap();
+                if registry
+                    .hosts
+                    .get(&existing_route)
+                    .is_some_and(|current| Arc::ptr_eq(current, &other))
+                {
+                    registry.hosts.remove(&existing_route);
+                }
+            }
+            if any_alive {
+                break false;
             }
         };
         if !accepted {
             close(&mut socket.socket, 1008).await;
             return;
         }
+        let env_label = environment
+            .as_ref()
+            .map_or("-", |e| e.environment_id.as_str());
+        eprintln!("Relay host connected route={} env={env_label}", &route[..8]);
         let _guard = HostGuard {
             broker: self.clone(),
-            route,
+            route: route.clone(),
             host: host.clone(),
         };
         if send(&mut socket.socket, ready()).await.is_err() {
@@ -347,17 +401,40 @@ impl Broker {
         }
         let mut heartbeat = interval_at(Instant::now() + HEARTBEAT, HEARTBEAT);
         let mut alive = true;
+        let mut pending_probes: Vec<oneshot::Sender<bool>> = Vec::new();
         loop {
             tokio::select! {
                 _ = host.cancelled.cancelled() => break,
                 command = commands.recv() => match command {
-                    Some(message) => if send(&mut socket.socket, message).await.is_err() { break; },
+                    Some(ControlCommand::Message(message)) => if send(&mut socket.socket, message).await.is_err() { break; },
+                    Some(ControlCommand::Probe(reply)) => {
+                        pending_probes.push(reply);
+                        if send(&mut socket.socket, Message::Ping(b"t3-probe".to_vec().into())).await.is_err() {
+                            break;
+                        }
+                    }
                     None => break,
                 },
-                message = socket.socket.recv() => if !control_message(&mut socket.socket, message, &mut alive).await { break; },
+                message = socket.socket.recv() => {
+                    if !control_message(&mut socket.socket, message, &mut alive).await {
+                        break;
+                    }
+                    if alive && !pending_probes.is_empty() {
+                        for reply in pending_probes.drain(..) {
+                            let _ = reply.send(true);
+                        }
+                    }
+                },
                 _ = heartbeat.tick() => if !ping(&mut socket.socket, &mut alive).await { break; },
             }
         }
+        for reply in pending_probes {
+            let _ = reply.send(false);
+        }
+        eprintln!(
+            "Relay host disconnected route={} env={env_label}",
+            &route[..8]
+        );
         close(&mut socket.socket, 1012).await;
     }
 
@@ -389,7 +466,7 @@ impl Broker {
             serde_json::json!({ "type": "session", "id": id, "ticket": ticket }).to_string();
         if host
             .control
-            .try_send(Message::Text(notification.into()))
+            .try_send(ControlCommand::Message(Message::Text(notification.into())))
             .is_err()
         {
             close(&mut client.socket, 1013).await;
@@ -412,27 +489,68 @@ impl Broker {
         {
             return;
         }
-        let mut heartbeat = interval_at(Instant::now() + HEARTBEAT, HEARTBEAT);
-        let (mut client_alive, mut session_alive) = (true, true);
-        loop {
-            tokio::select! {
-                _ = host.cancelled.cancelled() => break,
-                message = client.socket.recv() => if !forward(message, &mut client.socket, &mut session.socket, &mut client_alive).await { break; },
-                message = session.socket.recv() => if !forward(message, &mut session.socket, &mut client.socket, &mut session_alive).await { break; },
-                _ = heartbeat.tick() => {
-                    if !ping(&mut client.socket, &mut client_alive).await || !ping(&mut session.socket, &mut session_alive).await { break; }
-                },
-            }
-        }
-        let code = if host.cancelled.is_cancelled() {
-            1012
-        } else {
-            1000
-        };
-        let _ = tokio::join!(
-            close(&mut client.socket, code),
-            close(&mut session.socket, code)
+        // Full-duplex forwarding so backpressure in one direction never stalls the other.
+        let (client_sink, client_stream) = client.socket.split();
+        let (session_sink, session_stream) = session.socket.split();
+        let (client_tx, client_rx) = mpsc::channel::<Message>(FORWARD_QUEUE);
+        let (session_tx, session_rx) = mpsc::channel::<Message>(FORWARD_QUEUE);
+        let done = host.cancelled.child_token();
+        let client_alive = Arc::new(AtomicBool::new(true));
+        let session_alive = Arc::new(AtomicBool::new(true));
+
+        let client_writer =
+            run_writer(client_sink, client_rx, done.clone(), host.cancelled.clone());
+        let session_writer = run_writer(
+            session_sink,
+            session_rx,
+            done.clone(),
+            host.cancelled.clone(),
         );
+        let client_reader = run_reader(
+            client_stream,
+            client_tx.clone(),
+            session_tx.clone(),
+            client_alive.clone(),
+            done.clone(),
+        );
+        let session_reader = run_reader(
+            session_stream,
+            session_tx.clone(),
+            client_tx.clone(),
+            session_alive.clone(),
+            done.clone(),
+        );
+        let heartbeater = async {
+            let mut heartbeat = interval_at(Instant::now() + HEARTBEAT, HEARTBEAT);
+            loop {
+                tokio::select! {
+                    _ = done.cancelled() => break,
+                    _ = heartbeat.tick() => {
+                        if !client_alive.swap(false, Ordering::Relaxed)
+                            || !session_alive.swap(false, Ordering::Relaxed)
+                        {
+                            done.cancel();
+                            break;
+                        }
+                        if client_tx.try_send(Message::Ping(Default::default())).is_err()
+                            || session_tx.try_send(Message::Ping(Default::default())).is_err()
+                        {
+                            done.cancel();
+                            break;
+                        }
+                    }
+                }
+            }
+        };
+
+        let (_, _, client_close, session_close, ()) = tokio::join!(
+            client_writer,
+            session_writer,
+            client_reader,
+            session_reader,
+            heartbeater
+        );
+        let _ = (client_close, session_close);
     }
 }
 
@@ -444,12 +562,14 @@ struct HostGuard {
 impl Drop for HostGuard {
     fn drop(&mut self) {
         self.host.cancelled.cancel();
-        self.broker
-            .registry
-            .lock()
-            .unwrap()
+        let mut registry = self.broker.registry.lock().unwrap();
+        if registry
             .hosts
-            .remove(&self.route);
+            .get(&self.route)
+            .is_some_and(|current| Arc::ptr_eq(current, &self.host))
+        {
+            registry.hosts.remove(&self.route);
+        }
     }
 }
 
@@ -477,7 +597,7 @@ pub async fn upgrade(State(broker): State<Broker>, ws: WebSocketUpgrade) -> Resp
     }
     ws.max_message_size(MAX_MESSAGE)
         .max_frame_size(MAX_MESSAGE)
-        .write_buffer_size(0)
+        .write_buffer_size(16 * 1024)
         .max_write_buffer_size(MAX_MESSAGE * 2)
         .on_upgrade(move |socket| async move {
             let task_broker = broker.clone();
@@ -552,14 +672,145 @@ async fn control_message(
     }
 }
 
-async fn forward(
-    message: Option<Result<Message, axum::Error>>,
-    from: &mut WebSocket,
-    to: &mut WebSocket,
-    alive: &mut bool,
-) -> bool {
-    match message {
-        Some(Ok(Message::Binary(bytes))) => send(to, Message::Binary(bytes)).await.is_ok(),
-        other => control_message(from, other, alive).await,
+async fn probe_host(host: &Host) -> bool {
+    let (tx, rx) = oneshot::channel();
+    if host.control.try_send(ControlCommand::Probe(tx)).is_err() {
+        return false;
     }
+    tokio::select! {
+        _ = host.cancelled.cancelled() => false,
+        res = timeout(DUPLICATE_PROBE_TIMEOUT, rx) => matches!(res, Ok(Ok(true))),
+    }
+}
+
+async fn run_reader(
+    mut stream: futures_util::stream::SplitStream<WebSocket>,
+    self_tx: mpsc::Sender<Message>,
+    peer_tx: mpsc::Sender<Message>,
+    alive: Arc<AtomicBool>,
+    done: CancellationToken,
+) {
+    loop {
+        let message = tokio::select! {
+            _ = done.cancelled() => break,
+            msg = stream.next() => msg,
+        };
+        match message {
+            Some(Ok(Message::Binary(bytes))) => {
+                let sent = tokio::select! {
+                    _ = done.cancelled() => false,
+                    res = peer_tx.send(Message::Binary(bytes)) => res.is_ok(),
+                };
+                if !sent {
+                    done.cancel();
+                    break;
+                }
+            }
+            Some(Ok(Message::Pong(_))) => {
+                alive.store(true, Ordering::Relaxed);
+            }
+            Some(Ok(Message::Ping(bytes))) => {
+                if self_tx.try_send(Message::Pong(bytes)).is_err() {
+                    done.cancel();
+                    break;
+                }
+            }
+            Some(Ok(Message::Text(_))) => {
+                let _ = self_tx.try_send(Message::Close(Some(CloseFrame {
+                    code: 1008,
+                    reason: "Relay connection closed".into(),
+                })));
+                done.cancel();
+                break;
+            }
+            _ => {
+                done.cancel();
+                break;
+            }
+        }
+    }
+}
+
+async fn run_writer(
+    mut sink: futures_util::stream::SplitSink<WebSocket, Message>,
+    mut rx: mpsc::Receiver<Message>,
+    done: CancellationToken,
+    host_cancelled: CancellationToken,
+) {
+    let mut sent_close = false;
+    loop {
+        let first = tokio::select! {
+            _ = done.cancelled() => break,
+            msg = rx.recv() => msg,
+        };
+        let Some(first) = first else {
+            break;
+        };
+        if matches!(first, Message::Close(_)) {
+            sent_close = true;
+        }
+        if timeout(WRITE_TIMEOUT, sink.feed(first))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .is_none()
+        {
+            done.cancel();
+            return;
+        }
+        // Batch any already-queued frames into one flush to reduce syscalls under load.
+        let mut batched = 0usize;
+        while batched < 16 {
+            match rx.try_recv() {
+                Ok(msg) => {
+                    if matches!(msg, Message::Close(_)) {
+                        sent_close = true;
+                    }
+                    if timeout(WRITE_TIMEOUT, sink.feed(msg))
+                        .await
+                        .ok()
+                        .and_then(Result::ok)
+                        .is_none()
+                    {
+                        done.cancel();
+                        return;
+                    }
+                    batched += 1;
+                }
+                Err(_) => break,
+            }
+        }
+        if timeout(WRITE_TIMEOUT, sink.flush())
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .is_none()
+        {
+            done.cancel();
+            return;
+        }
+        if sent_close {
+            return;
+        }
+    }
+    // Drain an explicit Close frame (e.g. 1008 protocol violation) if queued right before cancel.
+    while let Ok(msg) = rx.try_recv() {
+        if matches!(msg, Message::Close(_)) {
+            let _ = timeout(WRITE_TIMEOUT, sink.send(msg)).await;
+            return;
+        }
+    }
+    let code = if host_cancelled.is_cancelled() {
+        1012
+    } else {
+        1000
+    };
+    let _ = timeout(
+        WRITE_TIMEOUT,
+        sink.send(Message::Close(Some(CloseFrame {
+            code,
+            reason: "Relay connection closed".into(),
+        }))),
+    )
+    .await;
 }
