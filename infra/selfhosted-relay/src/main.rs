@@ -14,6 +14,7 @@ use std::{
 use axum::{
     Router, middleware,
     routing::{any, get},
+    serve::ListenerExt,
 };
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
@@ -109,6 +110,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         "T3 self-hosted relay listening on http://{}",
         listener.local_addr()?
     );
+    let listener = listener.tap_io(|tcp_stream| {
+        let _ = tcp_stream.set_nodelay(true);
+    });
     let signal = shutdown.clone();
     let result = axum::serve(listener, app)
         .with_graceful_shutdown(async move {
