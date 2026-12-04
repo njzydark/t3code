@@ -13,6 +13,7 @@ use std::time::Duration;
 use futures_util::{SinkExt, stream};
 
 const TIMEOUT: Duration = Duration::from_secs(30);
+const STREAM_HEARTBEAT: Duration = Duration::from_secs(30);
 const MAX_BODY: usize = 8 * 1024 * 1024;
 
 pub async fn directory(State(broker): State<Broker>, headers: HeaderMap) -> Response {
@@ -58,15 +59,29 @@ struct Head {
 }
 
 async fn receive(lease: &mut GatewayLease) -> Result<Message, StatusCode> {
+    let mut heartbeat = tokio::time::interval_at(
+        tokio::time::Instant::now() + STREAM_HEARTBEAT,
+        STREAM_HEARTBEAT,
+    );
+    let mut alive = true;
     loop {
-        let value = tokio::select! {
+        tokio::select! {
             _ = lease.cancelled.cancelled() => return Err(StatusCode::BAD_GATEWAY),
-            value = lease.socket.recv() => value.ok_or(StatusCode::BAD_GATEWAY)?.map_err(|_| StatusCode::BAD_GATEWAY)?,
-        };
-        match value {
-            Message::Ping(bytes) => send(lease, Message::Pong(bytes)).await?,
-            Message::Pong(_) => {}
-            value => return Ok(value),
+            _ = heartbeat.tick() => {
+                if !alive {
+                    return Err(StatusCode::GATEWAY_TIMEOUT);
+                }
+                alive = false;
+                send(lease, Message::Ping(Default::default())).await?;
+            }
+            value = lease.socket.recv() => {
+                let value = value.ok_or(StatusCode::BAD_GATEWAY)?.map_err(|_| StatusCode::BAD_GATEWAY)?;
+                match value {
+                    Message::Ping(bytes) => send(lease, Message::Pong(bytes)).await?,
+                    Message::Pong(_) => { alive = true; }
+                    value => return Ok(value),
+                }
+            }
         }
     }
 }
@@ -152,6 +167,7 @@ async fn forward(
                 | "content-length"
                 | "keep-alive"
                 | "upgrade"
+                | "cache-control"
         ) {
             response = response.header(name, value);
         }
