@@ -59,29 +59,15 @@ async fn serve_file(root: Option<&Path>, method: Method, uri: Uri) -> Result<Res
         return Err(StatusCode::NOT_FOUND);
     }
     let candidate = root.join(relative);
-    let chosen = if tokio::fs::metadata(&candidate)
-        .await
-        .is_ok_and(|meta| meta.is_file())
-    {
-        candidate
-    } else if relative.extension().is_none() {
-        root.join("index.html")
-    } else {
-        return Err(StatusCode::NOT_FOUND);
+    let (file_path, file, metadata) = match open_regular_under_root(root, &candidate).await {
+        Some(found) => found,
+        None if relative.extension().is_none() => {
+            open_regular_under_root(root, &root.join("index.html"))
+                .await
+                .ok_or(StatusCode::NOT_FOUND)?
+        }
+        None => return Err(StatusCode::NOT_FOUND),
     };
-    let file_path = tokio::fs::canonicalize(chosen)
-        .await
-        .map_err(|_| StatusCode::NOT_FOUND)?;
-    if !file_path.starts_with(root) {
-        return Err(StatusCode::NOT_FOUND);
-    }
-    let file = tokio::fs::File::open(&file_path)
-        .await
-        .map_err(|_| StatusCode::NOT_FOUND)?;
-    let metadata = file.metadata().await.map_err(|_| StatusCode::NOT_FOUND)?;
-    if !metadata.is_file() {
-        return Err(StatusCode::NOT_FOUND);
-    }
     let mime = mime_guess::from_path(&file_path).first_or_octet_stream();
     let body = if method == Method::HEAD {
         Body::empty()
@@ -101,4 +87,20 @@ async fn serve_file(root: Option<&Path>, method: Method, uri: Uri) -> Result<Res
         )
         .body(body)
         .unwrap())
+}
+
+async fn open_regular_under_root(
+    root: &Path,
+    candidate: &Path,
+) -> Option<(PathBuf, tokio::fs::File, std::fs::Metadata)> {
+    let file_path = tokio::fs::canonicalize(candidate).await.ok()?;
+    if !file_path.starts_with(root) {
+        return None;
+    }
+    let file = tokio::fs::File::open(&file_path).await.ok()?;
+    let metadata = file.metadata().await.ok()?;
+    if !metadata.is_file() {
+        return None;
+    }
+    Some((file_path, file, metadata))
 }

@@ -23,6 +23,10 @@ use tokio_util::sync::CancellationToken;
 const MAX_DEVICES: usize = 2048;
 const MAX_ROWS: usize = 8192;
 const MAX_JOBS: i64 = 8192;
+const MIN_LIVE_UPDATE_INTERVAL_SECS: u64 = 15;
+const FRESHLY_ARMED_GRACE_SECS: u64 = 120;
+const IDLE_SWEEP_INTERVAL_SECS: u64 = 30;
+const TERMINAL_DISPLAY_TTL_SECS: u64 = 900;
 
 #[derive(Clone)]
 pub struct Push {
@@ -46,17 +50,17 @@ struct Credentials {
 }
 
 struct Store {
-    db: Connection,
+    db: Arc<std::sync::Mutex<Connection>>,
     data: Data,
 }
 
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 struct Data {
     devices: Vec<Device>,
     rows: HashMap<String, Activity>,
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Device {
     #[serde(default)]
@@ -65,10 +69,16 @@ struct Device {
     session_id: String,
     registration: Registration,
     activity_token: Option<String>,
+    #[serde(default)]
+    activity_armed_at: u64,
+    #[serde(default)]
+    last_live_aggregate: Option<Value>,
+    #[serde(default)]
+    last_live_sent: u64,
     last_seen: u64,
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Registration {
     device_id: String,
@@ -79,7 +89,7 @@ struct Registration {
     preferences: Preferences,
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Preferences {
     notifications_enabled: bool,
@@ -90,7 +100,7 @@ struct Preferences {
     notify_on_failure: bool,
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Activity {
     environment_id: String,
@@ -266,7 +276,7 @@ impl Push {
         credentials: Credentials,
         token: &str,
     ) -> Result<Self, Box<dyn std::error::Error>> {
-        db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
+        db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000;
             CREATE TABLE IF NOT EXISTS state (id INTEGER PRIMARY KEY CHECK(id=1), data TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS jobs (id INTEGER PRIMARY KEY, data TEXT NOT NULL, due INTEGER NOT NULL);")?;
         let data = match db.query_row("SELECT data FROM state WHERE id=1", [], |row| {
@@ -278,7 +288,10 @@ impl Push {
         };
         Ok(Self {
             broker: None,
-            inner: Arc::new(Mutex::new(Store { db, data })),
+            inner: Arc::new(Mutex::new(Store {
+                db: Arc::new(std::sync::Mutex::new(db)),
+                data,
+            })),
             credentials: Arc::new(credentials),
             token_digest: digest(token),
             notify: Arc::new(Notify::new()),
@@ -402,12 +415,19 @@ impl Push {
                     environment_id: input.environment_id.clone(),
                     session_id,
                     registration,
-                    activity_token: previous.and_then(|d| d.activity_token),
+                    activity_token: previous.as_ref().and_then(|d| d.activity_token.clone()),
+                    activity_armed_at: previous.as_ref().map_or(0, |d| d.activity_armed_at),
+                    last_live_aggregate: previous
+                        .as_ref()
+                        .and_then(|d| d.last_live_aggregate.clone()),
+                    last_live_sent: previous.as_ref().map_or(0, |d| d.last_live_sent),
                     last_seen: now,
                 };
                 if !device.registration.preferences.live_activities_enabled
                     && let Some(token) = device.activity_token.take()
                 {
+                    device.last_live_aggregate = None;
+                    device.last_live_sent = 0;
                     jobs.push(live_job(token, None, None, now));
                 }
                 data.devices.push(device);
@@ -428,10 +448,26 @@ impl Push {
                 {
                     return Err(StatusCode::CONFLICT);
                 }
+                let rotated = data.devices[index].activity_token.as_deref()
+                    != Some(activity_push_token.as_str());
                 data.devices[index].activity_token = Some(activity_push_token.clone());
+                if rotated || data.devices[index].activity_armed_at == 0 {
+                    data.devices[index].activity_armed_at = now;
+                }
                 data.devices[index].last_seen = now;
                 let aggregate = aggregate_for(&data, &device_id, now, input.group.as_deref());
-                jobs.push(live_job(activity_push_token, aggregate.as_ref(), None, now));
+                // Preserve a freshly armed card while waiting for the first host publish; otherwise
+                // replay the current state onto the new/rotated token without re-alerting.
+                let grace_elapsed = now.saturating_sub(data.devices[index].activity_armed_at)
+                    >= FRESHLY_ARMED_GRACE_SECS;
+                if (aggregate.is_some() || grace_elapsed)
+                    && (rotated
+                        || data.devices[index].last_live_aggregate.as_ref() != aggregate.as_ref())
+                {
+                    data.devices[index].last_live_aggregate = aggregate.clone();
+                    data.devices[index].last_live_sent = now;
+                    jobs.push(live_job(activity_push_token, aggregate.as_ref(), None, now));
+                }
             }
             Operation::Unregister {
                 session_id,
@@ -491,131 +527,310 @@ impl Push {
                         return Err(StatusCode::SERVICE_UNAVAILABLE);
                     }
                     data.rows.insert(key, state.clone());
-                    let changed = previous
-                        .as_ref()
-                        .is_some_and(|old| phase_transition_alerts(old, &state));
+                    let changed = match previous.as_ref() {
+                        Some(old) => phase_transition_alerts(old, &state),
+                        None => {
+                            matches!(
+                                state.phase.as_str(),
+                                "waiting_for_approval"
+                                    | "waiting_for_input"
+                                    | "completed"
+                                    | "failed"
+                            ) && state.time().is_some_and(|at| now.saturating_sub(at) <= 120)
+                        }
+                    };
                     let mut delivered_devices = std::collections::HashSet::new();
-                    for device in data
+                    let matching_indices: Vec<usize> = data
                         .devices
                         .iter()
-                        .filter(|d| d.environment_id == input.environment_id)
-                    {
-                        if !delivered_devices.insert(&device.registration.device_id) {
+                        .enumerate()
+                        .filter(|(_, d)| d.environment_id == input.environment_id)
+                        .map(|(idx, _)| idx)
+                        .collect();
+                    for idx in matching_indices {
+                        let device_id = data.devices[idx].registration.device_id.clone();
+                        if !delivered_devices.insert(device_id.clone()) {
                             continue;
                         }
-                        let alert =
-                            changed && alert_allowed(&device.registration.preferences, &state, now);
-                        let aggregate = aggregate_for(
-                            &data,
-                            &device.registration.device_id,
-                            now,
-                            device.group.as_deref(),
-                        );
-                        let live = device
+                        let group = data.devices[idx].group.clone();
+                        let alert = changed
+                            && alert_allowed(
+                                &data.devices[idx].registration.preferences,
+                                &state,
+                                now,
+                            );
+                        let aggregate = aggregate_for(&data, &device_id, now, group.as_deref());
+                        let live = data.devices[idx]
                             .registration
                             .preferences
                             .live_activities_enabled
-                            .then_some(device.activity_token.as_ref())
+                            .then_some(data.devices[idx].activity_token.clone())
                             .flatten();
                         if let Some(token) = live {
-                            let mut job = live_job(
-                                token.clone(),
+                            if should_send_live_update(
+                                data.devices[idx].last_live_aggregate.as_ref(),
                                 aggregate.as_ref(),
-                                alert.then_some(&state),
+                                data.devices[idx].last_live_sent,
+                                alert,
                                 now,
-                            );
-                            if alert {
-                                job.fallback =
-                                    device.registration.push_token.as_ref().map(|token| {
-                                        Box::new(notification_job(token.clone(), &state, now))
-                                    });
+                            ) {
+                                let mut job = live_job(
+                                    token,
+                                    aggregate.as_ref(),
+                                    alert.then_some(&state),
+                                    now,
+                                );
+                                if alert {
+                                    job.fallback = data.devices[idx]
+                                        .registration
+                                        .push_token
+                                        .as_ref()
+                                        .map(|token| {
+                                            Box::new(notification_job(token.clone(), &state, now))
+                                        });
+                                }
+                                // Keep every binding of the same device in sync so retries don't duplicate.
+                                for d in data.devices.iter_mut().filter(|d| {
+                                    d.registration.device_id == device_id && d.group == group
+                                }) {
+                                    d.last_live_aggregate = aggregate.clone();
+                                    d.last_live_sent = now;
+                                }
+                                jobs.push(job);
                             }
-                            jobs.push(job);
-                        } else if alert && let Some(token) = device.registration.push_token.as_ref()
+                        } else if alert
+                            && let Some(token) = data.devices[idx].registration.push_token.as_ref()
                         {
                             jobs.push(notification_job(token.clone(), &state, now));
                         }
                     }
                 } else if previous.is_some() {
                     data.rows.remove(&key);
-                    for device in data.devices.iter().filter(|d| {
-                        d.environment_id == input.environment_id
-                            && d.registration.preferences.live_activities_enabled
-                    }) {
-                        if let Some(token) = &device.activity_token {
-                            let aggregate = aggregate_for(
-                                &data,
-                                &device.registration.device_id,
+                    let mut delivered_devices = std::collections::HashSet::new();
+                    let matching_indices: Vec<usize> = data
+                        .devices
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, d)| {
+                            d.environment_id == input.environment_id
+                                && d.registration.preferences.live_activities_enabled
+                                && d.activity_token.is_some()
+                        })
+                        .map(|(idx, _)| idx)
+                        .collect();
+                    for idx in matching_indices {
+                        let device_id = data.devices[idx].registration.device_id.clone();
+                        if !delivered_devices.insert(device_id.clone()) {
+                            continue;
+                        }
+                        let group = data.devices[idx].group.clone();
+                        if let Some(token) = data.devices[idx].activity_token.clone() {
+                            let aggregate = aggregate_for(&data, &device_id, now, group.as_deref());
+                            if should_send_live_update(
+                                data.devices[idx].last_live_aggregate.as_ref(),
+                                aggregate.as_ref(),
+                                data.devices[idx].last_live_sent,
+                                false,
                                 now,
-                                device.group.as_deref(),
-                            );
-                            jobs.push(live_job(token.clone(), aggregate.as_ref(), None, now));
+                            ) {
+                                for d in data.devices.iter_mut().filter(|d| {
+                                    d.registration.device_id == device_id && d.group == group
+                                }) {
+                                    d.last_live_aggregate = aggregate.clone();
+                                    d.last_live_sent = now;
+                                }
+                                jobs.push(live_job(token, aggregate.as_ref(), None, now));
+                            }
                         }
                     }
                 }
             }
         }
-        for job in &mut jobs {
-            let ids: Vec<_> = data
-                .devices
-                .iter()
-                .filter(|d| {
-                    d.group == input.group
-                        && (d.activity_token.as_ref() == Some(&job.token)
-                            || d.registration.push_token.as_ref() == Some(&job.token))
-                })
-                .map(|d| &d.registration.device_id)
-                .collect();
-            job.bindings = data
-                .devices
-                .iter()
-                .filter(|d| d.group == input.group && ids.contains(&&d.registration.device_id))
-                .map(|d| {
-                    (
-                        d.environment_id.clone(),
-                        d.session_id.clone(),
-                        d.registration.device_id.clone(),
-                    )
-                })
-                .collect();
-            if let Some(fallback) = &mut job.fallback {
-                fallback.bindings = job.bindings.clone();
-            }
+        let dirty = !jobs.is_empty() || data != store.data;
+        if !dirty {
+            return Ok(response);
         }
-        let result = (|| -> Result<(), Box<dyn std::error::Error>> {
-            let tx = store.db.transaction()?;
-            let count: i64 = tx.query_row("SELECT count(*) FROM jobs", [], |row| row.get(0))?;
-            if count + jobs.len() as i64 > MAX_JOBS {
+        attach_job_bindings(&mut jobs, &data, &input.group);
+        let state_json =
+            serde_json::to_string(&data).map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        let serialized_jobs: Vec<String> = jobs
+            .iter()
+            .map(serde_json::to_string)
+            .collect::<Result<_, _>>()
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        let db = store.db.clone();
+        let persisted = tokio::task::spawn_blocking(move || -> Result<(), String> {
+            let mut conn = db.lock().map_err(|_| "db poisoned".to_string())?;
+            let tx = conn.transaction().map_err(|e| e.to_string())?;
+            let count: i64 = tx
+                .query_row("SELECT count(*) FROM jobs", [], |row| row.get(0))
+                .map_err(|e| e.to_string())?;
+            if count + serialized_jobs.len() as i64 > MAX_JOBS {
                 return Err("queue full".into());
             }
-            tx.execute("INSERT INTO state(id,data) VALUES(1,?1) ON CONFLICT(id) DO UPDATE SET data=excluded.data", [serde_json::to_string(&data)?])?;
-            for job in jobs {
+            tx.execute(
+                "INSERT INTO state(id,data) VALUES(1,?1) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
+                [&state_json],
+            )
+            .map_err(|e| e.to_string())?;
+            for job_json in &serialized_jobs {
                 tx.execute(
                     "INSERT INTO jobs(data,due) VALUES(?1,?2)",
-                    params![serde_json::to_string(&job)?, now],
-                )?;
+                    params![job_json, now],
+                )
+                .map_err(|e| e.to_string())?;
             }
-            tx.commit()?;
+            tx.commit().map_err(|e| e.to_string())?;
             Ok(())
-        })();
-        result.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        })
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        if let Err(err) = persisted {
+            eprintln!("Self-hosted push persistence failed: {err}");
+            return Err(StatusCode::SERVICE_UNAVAILABLE);
+        }
         store.data = data;
-        self.notify.notify_one();
+        if !jobs.is_empty() {
+            self.notify.notify_one();
+        }
         Ok(response)
     }
 
+    async fn sweep_idle_live_activities(&self, current: u64) {
+        let mut store = self.inner.lock().await;
+        let mut jobs = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        let mut data = store.data.clone();
+        for idx in 0..data.devices.len() {
+            if !data.devices[idx]
+                .registration
+                .preferences
+                .live_activities_enabled
+            {
+                continue;
+            }
+            let Some(token) = data.devices[idx].activity_token.clone() else {
+                continue;
+            };
+            let device_id = data.devices[idx].registration.device_id.clone();
+            let group = data.devices[idx].group.clone();
+            if !seen.insert((group.clone(), device_id.clone())) {
+                continue;
+            }
+            if data.devices[idx].activity_armed_at > 0
+                && current.saturating_sub(data.devices[idx].activity_armed_at)
+                    < FRESHLY_ARMED_GRACE_SECS
+            {
+                continue;
+            }
+            if aggregate_for(&data, &device_id, current, group.as_deref()).is_some() {
+                continue;
+            }
+            if data.devices[idx].last_live_aggregate.is_none()
+                && data.devices[idx].last_live_sent > 0
+                && current.saturating_sub(data.devices[idx].last_live_sent)
+                    < IDLE_SWEEP_INTERVAL_SECS
+            {
+                continue;
+            }
+            let mut job = live_job(token, None, None, current);
+            attach_job_bindings(std::slice::from_mut(&mut job), &data, &group);
+            for d in data
+                .devices
+                .iter_mut()
+                .filter(|d| d.registration.device_id == device_id && d.group == group)
+            {
+                d.last_live_aggregate = None;
+                d.last_live_sent = current;
+            }
+            jobs.push(job);
+        }
+        if jobs.is_empty() {
+            return;
+        }
+        let Ok(state_json) = serde_json::to_string(&data) else {
+            return;
+        };
+        let Ok(serialized_jobs) = jobs
+            .iter()
+            .map(serde_json::to_string)
+            .collect::<Result<Vec<_>, _>>()
+        else {
+            return;
+        };
+        let db = store.db.clone();
+        let persisted = tokio::task::spawn_blocking(move || -> Result<(), String> {
+            let mut conn = db.lock().map_err(|_| "db poisoned".to_string())?;
+            let tx = conn.transaction().map_err(|e| e.to_string())?;
+            let count: i64 = tx
+                .query_row("SELECT count(*) FROM jobs", [], |row| row.get(0))
+                .map_err(|e| e.to_string())?;
+            if count + serialized_jobs.len() as i64 > MAX_JOBS {
+                return Err("queue full".into());
+            }
+            tx.execute(
+                "INSERT INTO state(id,data) VALUES(1,?1) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
+                [&state_json],
+            )
+            .map_err(|e| e.to_string())?;
+            for job_json in &serialized_jobs {
+                tx.execute(
+                    "INSERT INTO jobs(data,due) VALUES(?1,?2)",
+                    params![job_json, current],
+                )
+                .map_err(|e| e.to_string())?;
+            }
+            tx.commit().map_err(|e| e.to_string())?;
+            Ok(())
+        })
+        .await;
+        if let Ok(Ok(())) = persisted {
+            store.data = data;
+            self.notify.notify_one();
+        }
+    }
+
     pub async fn run(self, shutdown: CancellationToken) {
+        let mut last_idle_sweep = 0u64;
         loop {
-            let job = {
+            let current = now();
+            if current.saturating_sub(last_idle_sweep) >= IDLE_SWEEP_INTERVAL_SECS {
+                last_idle_sweep = current;
+                self.sweep_idle_live_activities(current).await;
+            }
+            let (job, next_due, has_active_live) = {
                 let store = self.inner.lock().await;
-                store
-                    .db
-                    .query_row(
-                        "SELECT id,data FROM jobs WHERE due<=?1 ORDER BY id LIMIT 1",
-                        [now()],
-                        |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
-                    )
-                    .ok()
+                let has_active_live = store
+                    .data
+                    .devices
+                    .iter()
+                    .any(|d| d.activity_token.is_some());
+                let db = store.db.clone();
+                let query = tokio::task::spawn_blocking(move || {
+                    let conn = db.lock().ok()?;
+                    let due_job = conn
+                        .query_row(
+                            "SELECT id,data FROM jobs WHERE due<=?1 ORDER BY id LIMIT 1",
+                            [current],
+                            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
+                        )
+                        .ok();
+                    let next = if due_job.is_none() {
+                        conn.query_row("SELECT min(due) FROM jobs", [], |row| {
+                            row.get::<_, Option<u64>>(0)
+                        })
+                        .ok()
+                        .flatten()
+                    } else {
+                        None
+                    };
+                    Some((due_job, next))
+                })
+                .await
+                .ok()
+                .flatten()
+                .unwrap_or((None, None));
+                (query.0, query.1, has_active_live)
             };
             if let Some((id, text)) = job {
                 if let Ok(job) = serde_json::from_str::<Job>(&text) {
@@ -630,19 +845,55 @@ impl Push {
                         Ok((false, None))
                     };
                     let mut store = self.inner.lock().await;
+                    let db = store.db.clone();
                     match result {
-                        Ok((true, _)) | Err(_) if job.attempts < 5 && job.expires > now() => {
+                        Ok((true, ref reason)) if job.attempts < 5 && job.expires > now() => {
                             let mut retry = job.clone();
                             retry.attempts += 1;
+                            eprintln!(
+                                "APNs transient rejection (attempt {}): {}",
+                                retry.attempts,
+                                reason.as_deref().unwrap_or("429/5xx")
+                            );
                             if let Ok(text) = serde_json::to_string(&retry) {
-                                let _ = store.db.execute(
-                                    "UPDATE jobs SET data=?1,due=?2 WHERE id=?3",
-                                    params![text, now() + (1 << retry.attempts), id],
-                                );
+                                let due = now() + (1 << retry.attempts);
+                                let _ = tokio::task::spawn_blocking(move || {
+                                    if let Ok(conn) = db.lock() {
+                                        let _ = conn.execute(
+                                            "UPDATE jobs SET data=?1,due=?2 WHERE id=?3",
+                                            params![text, due, id],
+                                        );
+                                    }
+                                })
+                                .await;
+                            }
+                        }
+                        Err(err) if job.attempts < 5 && job.expires > now() => {
+                            let mut retry = job.clone();
+                            retry.attempts += 1;
+                            eprintln!("APNs delivery error (attempt {}): {err}", retry.attempts);
+                            if let Ok(text) = serde_json::to_string(&retry) {
+                                let due = now() + (1 << retry.attempts);
+                                let _ = tokio::task::spawn_blocking(move || {
+                                    if let Ok(conn) = db.lock() {
+                                        let _ = conn.execute(
+                                            "UPDATE jobs SET data=?1,due=?2 WHERE id=?3",
+                                            params![text, due, id],
+                                        );
+                                    }
+                                })
+                                .await;
                             }
                         }
                         result => {
-                            let _ = store.db.execute("DELETE FROM jobs WHERE id=?1", [id]);
+                            if let Err(err) = &result {
+                                eprintln!(
+                                    "APNs delivery permanently failed after {} attempts: {err}",
+                                    job.attempts + 1
+                                );
+                            }
+                            let mut state_update: Option<String> = None;
+                            let mut fallback_json: Option<String> = None;
                             if sent
                                 && matches!(&result, Ok((false, None)))
                                 && job.live
@@ -651,13 +902,12 @@ impl Push {
                                 for device in &mut store.data.devices {
                                     if device.activity_token.as_ref() == Some(&job.token) {
                                         device.activity_token = None;
+                                        device.activity_armed_at = 0;
+                                        device.last_live_aggregate = None;
+                                        device.last_live_sent = 0;
                                     }
                                 }
-                                if let Ok(text) = serde_json::to_string(&store.data) {
-                                    let _ = store
-                                        .db
-                                        .execute("UPDATE state SET data=?1 WHERE id=1", [text]);
-                                }
+                                state_update = serde_json::to_string(&store.data).ok();
                             }
                             if let Ok((_, Some(reason))) = result {
                                 if matches!(
@@ -665,28 +915,24 @@ impl Push {
                                     "Unregistered" | "BadDeviceToken" | "DeviceTokenNotForTopic"
                                 ) {
                                     for device in &mut store.data.devices {
-                                        let token = if job.live {
-                                            &mut device.activity_token
-                                        } else {
-                                            &mut device.registration.push_token
-                                        };
-                                        if token.as_ref() == Some(&job.token) {
-                                            *token = None;
+                                        if job.live {
+                                            if device.activity_token.as_ref() == Some(&job.token) {
+                                                device.activity_token = None;
+                                                device.activity_armed_at = 0;
+                                                device.last_live_aggregate = None;
+                                                device.last_live_sent = 0;
+                                            }
+                                        } else if device.registration.push_token.as_ref()
+                                            == Some(&job.token)
+                                        {
+                                            device.registration.push_token = None;
                                         }
                                     }
-                                    if let Ok(text) = serde_json::to_string(&store.data) {
-                                        let _ = store
-                                            .db
-                                            .execute("UPDATE state SET data=?1 WHERE id=1", [text]);
-                                    }
+                                    state_update = serde_json::to_string(&store.data).ok();
                                     if let Some(fallback) =
                                         job.fallback.filter(|job| job.expires > now())
-                                        && let Ok(text) = serde_json::to_string(&fallback)
                                     {
-                                        let _ = store.db.execute(
-                                            "INSERT INTO jobs(data,due) VALUES(?1,?2)",
-                                            params![text, now()],
-                                        );
+                                        fallback_json = serde_json::to_string(&fallback).ok();
                                     }
                                 }
                                 eprintln!(
@@ -694,29 +940,53 @@ impl Push {
                                     bounded_text(&reason, 80)
                                 );
                             }
+                            let due_now = now();
+                            let _ = tokio::task::spawn_blocking(move || {
+                                if let Ok(conn) = db.lock() {
+                                    let _ = conn.execute("DELETE FROM jobs WHERE id=?1", [id]);
+                                    if let Some(text) = state_update {
+                                        let _ = conn
+                                            .execute("UPDATE state SET data=?1 WHERE id=1", [text]);
+                                    }
+                                    if let Some(text) = fallback_json {
+                                        let _ = conn.execute(
+                                            "INSERT INTO jobs(data,due) VALUES(?1,?2)",
+                                            params![text, due_now],
+                                        );
+                                    }
+                                }
+                            })
+                            .await;
                         }
                     }
                 } else {
-                    let _ = self
-                        .inner
-                        .lock()
-                        .await
-                        .db
-                        .execute("DELETE FROM jobs WHERE id=?1", [id]);
+                    let db = self.inner.lock().await.db.clone();
+                    let _ = tokio::task::spawn_blocking(move || {
+                        if let Ok(conn) = db.lock() {
+                            let _ = conn.execute("DELETE FROM jobs WHERE id=?1", [id]);
+                        }
+                    })
+                    .await;
                 }
                 if shutdown.is_cancelled() {
                     return;
                 }
                 continue;
             }
-            tokio::select! { _ = shutdown.cancelled() => return, _ = self.notify.notified() => {}, _ = tokio::time::sleep(Duration::from_secs(1)) => {} }
+            let sleep_secs = match next_due {
+                Some(due) => due.saturating_sub(now()).clamp(1, IDLE_SWEEP_INTERVAL_SECS),
+                None if has_active_live => IDLE_SWEEP_INTERVAL_SECS,
+                None => 60,
+            };
+            tokio::select! {
+                _ = shutdown.cancelled() => return,
+                _ = self.notify.notified() => {},
+                _ = tokio::time::sleep(Duration::from_secs(sleep_secs)) => {},
+            }
         }
     }
 
-    async fn send(
-        &self,
-        job: &Job,
-    ) -> Result<(bool, Option<String>), Box<dyn std::error::Error + Send + Sync>> {
+    async fn send(&self, job: &Job) -> Result<(bool, Option<String>), String> {
         let c = &self.credentials;
         let jwt = {
             let mut cached = c.jwt.lock().await;
@@ -729,7 +999,8 @@ impl Push {
                 header.kid = Some(c.key_id.clone());
                 *cached = Some((
                     issued,
-                    encode(&header, &json!({"iss": c.team, "iat": issued}), &c.key)?,
+                    encode(&header, &json!({"iss": c.team, "iat": issued}), &c.key)
+                        .map_err(|e| format!("jwt encode failed: {e}"))?,
                 ));
             }
             cached.as_ref().expect("cached provider token").1.clone()
@@ -774,7 +1045,9 @@ impl Push {
             .header("apns-expiration", job.expires.to_string())
             .json(&job.payload)
             .send()
-            .await?;
+            .await
+            // Strip the URL so device tokens never appear in logs.
+            .map_err(|e| e.without_url().to_string())?;
         let status = response.status();
         let body: Value = response.json().await.unwrap_or(Value::Null);
         Ok((
@@ -877,8 +1150,87 @@ fn alert_allowed(p: &Preferences, state: &Activity, now: u64) -> bool {
         }
 }
 
-fn alert(state: &Activity) -> Value {
+fn attach_job_bindings(jobs: &mut [Job], data: &Data, group: &Option<String>) {
+    for job in jobs {
+        let ids: Vec<_> = data
+            .devices
+            .iter()
+            .filter(|d| {
+                &d.group == group
+                    && (d.activity_token.as_ref() == Some(&job.token)
+                        || d.registration.push_token.as_ref() == Some(&job.token))
+            })
+            .map(|d| &d.registration.device_id)
+            .collect();
+        job.bindings = data
+            .devices
+            .iter()
+            .filter(|d| &d.group == group && ids.contains(&&d.registration.device_id))
+            .map(|d| {
+                (
+                    d.environment_id.clone(),
+                    d.session_id.clone(),
+                    d.registration.device_id.clone(),
+                )
+            })
+            .collect();
+        if let Some(fallback) = &mut job.fallback {
+            fallback.bindings = job.bindings.clone();
+        }
+    }
+}
+
+fn aggregate_row_phases(aggregate: &Value) -> Vec<(String, String, String)> {
+    aggregate["activities"]
+        .as_array()
+        .map(|rows| {
+            rows.iter()
+                .map(|r| {
+                    (
+                        r["environmentId"].as_str().unwrap_or("").to_string(),
+                        r["threadId"].as_str().unwrap_or("").to_string(),
+                        r["phase"].as_str().unwrap_or("").to_string(),
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn should_send_live_update(
+    previous: Option<&Value>,
+    next: Option<&Value>,
+    last_sent: u64,
+    alert: bool,
+    now: u64,
+) -> bool {
+    if alert {
+        return true;
+    }
+    match (previous, next) {
+        (None, None) => last_sent == 0,
+        (Some(_), None) | (None, Some(_)) => true,
+        (Some(prev), Some(curr)) => {
+            if prev == curr {
+                return false;
+            }
+            if prev["activeCount"] != curr["activeCount"] {
+                return true;
+            }
+            if aggregate_row_phases(prev) != aggregate_row_phases(curr) {
+                return true;
+            }
+            now.saturating_sub(last_sent) >= MIN_LIVE_UPDATE_INTERVAL_SECS
+        }
+    }
+}
+
+fn live_alert(state: &Activity) -> Value {
     json!({"title": state.thread_title, "body": format!("{}: {}", state.status(), state.project_title), "sound": "default"})
+}
+
+fn notification_alert(state: &Activity) -> Value {
+    json!({"title": state.thread_title, "body": format!("{}: {}", state.status(), state.project_title)})
 }
 
 fn notification_job(token: String, state: &Activity, now: u64) -> Job {
@@ -889,7 +1241,7 @@ fn notification_job(token: String, state: &Activity, now: u64) -> Job {
         expires: now + 120,
         fallback: None,
         bindings: Vec::new(),
-        payload: json!({"aps": {"alert": alert(state), "sound": "default", "thread-id": format!("{}/{}", state.environment_id, state.thread_id)}, "body": {"environmentId": state.environment_id, "threadId": state.thread_id, "deepLink": state.deep_link}}),
+        payload: json!({"aps": {"alert": notification_alert(state), "sound": "default", "thread-id": format!("{}/{}", state.environment_id, state.thread_id)}, "body": {"environmentId": state.environment_id, "threadId": state.thread_id, "deepLink": state.deep_link}}),
     }
 }
 
@@ -899,7 +1251,12 @@ fn live_job(
     alert_state: Option<&Activity>,
     now: u64,
 ) -> Job {
-    let ending = aggregate.is_none_or(|state| state["activeCount"] == 0);
+    // Keep completed tasks visible on the Lock Screen and Dynamic Island via "update"
+    // until all terminal rows expire (aggregate becomes None), matching official T3 Connect.
+    let ending = aggregate.is_none();
+    let active_count = aggregate
+        .and_then(|state| state["activeCount"].as_u64())
+        .unwrap_or(0);
     let mut payload =
         json!({"aps": {"event": if ending {"end"} else {"update"}, "timestamp": now}});
     payload["aps"][if ending {
@@ -908,13 +1265,15 @@ fn live_job(
         "stale-date"
     }] = json!(
         now + if ending {
-            if aggregate.is_some() { 300 } else { 15 }
-        } else {
+            15
+        } else if active_count > 0 {
             600
+        } else {
+            TERMINAL_DISPLAY_TTL_SECS
         }
     );
-    if let Some(state) = alert_state {
-        payload["aps"]["alert"] = alert(state);
+    if !ending && let Some(state) = alert_state {
+        payload["aps"]["alert"] = live_alert(state);
     }
     if let Some(state) = aggregate {
         let mut state = state.clone();
@@ -1038,10 +1397,8 @@ mod tests {
     }
     async fn jobs(push: &Push) -> Vec<Job> {
         let store = push.inner.lock().await;
-        let mut statement = store
-            .db
-            .prepare("SELECT data FROM jobs ORDER BY id")
-            .unwrap();
+        let conn = store.db.lock().unwrap();
+        let mut statement = conn.prepare("SELECT data FROM jobs ORDER BY id").unwrap();
         statement
             .query_map([], |row| row.get::<_, String>(0))
             .unwrap()
@@ -1092,23 +1449,51 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn replays_rotated_activity_tokens_without_alerting_and_ends_with_final_state() {
+    async fn replays_rotated_activity_tokens_and_keeps_completed_card_alive_until_idle() {
         let push = fixture();
         push.apply(input(registration())).await.unwrap();
         publish(&push, "running").await;
         push.apply(input(json!({"operation":"activity","sessionId":"session","deviceId":"device","activityPushToken":"b".repeat(64)}))).await.unwrap();
         push.apply(input(json!({"operation":"activity","sessionId":"session","deviceId":"device","activityPushToken":"c".repeat(64)}))).await.unwrap();
         publish(&push, "completed").await;
+        // Re-publishing the identical completed state (e.g. 60s host reconciliation) must not enqueue duplicate jobs.
+        publish(&push, "completed").await;
         let delivered = jobs(&push).await;
         assert_eq!(delivered.len(), 3);
         assert!(delivered[0].payload["aps"]["alert"].is_null());
         assert_eq!(delivered[2].token, "c".repeat(64));
-        assert_eq!(delivered[2].payload["aps"]["event"], "end");
+        assert_eq!(delivered[2].payload["aps"]["event"], "update");
+        assert!(!delivered[2].payload["aps"]["alert"].is_null());
         assert_eq!(
             delivered[2].payload["aps"]["content-state"]["name"],
             "SelfHostedAgentActivity"
         );
         assert!(delivered[2].fallback.is_some());
+
+        // Sweeping before the 15-minute terminal display TTL keeps the Live Activity alive.
+        push.sweep_idle_live_activities(now() + 60).await;
+        assert_eq!(jobs(&push).await.len(), 3);
+
+        // Once the terminal display TTL elapses, idle sweep sends event="end".
+        push.sweep_idle_live_activities(now() + TERMINAL_DISPLAY_TTL_SECS + 10)
+            .await;
+        let delivered = jobs(&push).await;
+        assert_eq!(delivered.len(), 4);
+        assert_eq!(delivered[3].payload["aps"]["event"], "end");
+        assert!(delivered[3].payload["aps"]["alert"].is_null());
+        assert!(!delivered[3].bindings.is_empty());
+    }
+
+    #[tokio::test]
+    async fn alerts_for_unobserved_fast_completion_with_clean_aps_alert() {
+        let push = fixture();
+        push.apply(input(registration())).await.unwrap();
+        publish(&push, "completed").await;
+        let delivered = jobs(&push).await;
+        assert_eq!(delivered.len(), 1);
+        assert!(!delivered[0].live);
+        assert_eq!(delivered[0].payload["aps"]["sound"], "default");
+        assert!(delivered[0].payload["aps"]["alert"]["sound"].is_null());
     }
 
     #[tokio::test]
@@ -1144,10 +1529,11 @@ mod tests {
         push.apply(input(registration())).await.unwrap();
         publish(&push, "running").await;
         publish(&push, "failed").await;
-        let db = std::mem::replace(
-            &mut push.inner.lock().await.db,
-            Connection::open_in_memory().unwrap(),
-        );
+        let db = {
+            let store = push.inner.lock().await;
+            let mut conn = store.db.lock().unwrap();
+            std::mem::replace(&mut *conn, Connection::open_in_memory().unwrap())
+        };
         let restarted = Push::open(db, credentials(), &"secret".repeat(8)).unwrap();
         assert_eq!(restarted.inner.lock().await.data.devices.len(), 1);
         assert_eq!(jobs(&restarted).await.len(), 1);
@@ -1224,6 +1610,9 @@ mod tests {
                 session_id: "session".into(),
                 registration: registration.clone(),
                 activity_token: None,
+                activity_armed_at: 0,
+                last_live_aggregate: None,
+                last_live_sent: 0,
                 last_seen: now(),
             });
             let mut row = state("running");
@@ -1246,6 +1635,9 @@ mod tests {
             session_id: "session".into(),
             registration: device,
             activity_token: None,
+            activity_armed_at: 0,
+            last_live_aggregate: None,
+            last_live_sent: 0,
             last_seen: now(),
         });
         for index in 0..10 {
