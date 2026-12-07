@@ -13,6 +13,15 @@ export function readCodexSetupMode(config: unknown): "managed" | "existing" {
     : "existing";
 }
 
+export function readCodexAllowCustomEndpointNativeUsage(config: unknown): boolean {
+  return (
+    config !== null &&
+    typeof config === "object" &&
+    "allowCustomEndpointNativeUsage" in config &&
+    config.allowCustomEndpointNativeUsage === true
+  );
+}
+
 const RUNNING_INSTALL_PHASES = new Set(["downloading", "extracting", "verifying"]);
 
 /**
