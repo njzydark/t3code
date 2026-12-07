@@ -7608,7 +7608,6 @@
   ],
   "941b1f45b9de79b4": "Проверить",
   "c9ae01efe6a2940b": ["Устройство хочет подключиться к ", ["environmentLabel"]],
-  "ea9f59d3a7aa3392": [["device"], ". Подтверждайте, только если на нём код ", ["code"], "."],
   "24cb27df6ff1c9fc": "Подтвердить",
   "72291148e8383f9f": "Не удалось подтвердить устройство",
   "1b724aa461039271": "Отклонить",
@@ -9284,7 +9283,11 @@
           [
             "term",
             "select",
-            { "cr": "запроса на изменение", "mr": "мерж-реквеста", "other": "пул-реквеста" }
+            {
+              "cr": "запроса на изменение",
+              "mr": "мерж-реквеста",
+              "other": "пул-реквеста"
+            }
           ]
         ],
         "many": [
@@ -9293,7 +9296,11 @@
           [
             "term",
             "select",
-            { "cr": "запросов на изменение", "mr": "мерж-реквестов", "other": "пул-реквестов" }
+            {
+              "cr": "запросов на изменение",
+              "mr": "мерж-реквестов",
+              "other": "пул-реквестов"
+            }
           ]
         ],
         "one": [
@@ -9302,7 +9309,11 @@
           [
             "term",
             "select",
-            { "cr": "запрос на изменение", "mr": "мерж-реквест", "other": "пул-реквест" }
+            {
+              "cr": "запрос на изменение",
+              "mr": "мерж-реквест",
+              "other": "пул-реквест"
+            }
           ]
         ],
         "other": [
@@ -9311,7 +9322,11 @@
           [
             "term",
             "select",
-            { "cr": "запроса на изменение", "mr": "мерж-реквеста", "other": "пул-реквеста" }
+            {
+              "cr": "запроса на изменение",
+              "mr": "мерж-реквеста",
+              "other": "пул-реквеста"
+            }
           ]
         ]
       }
@@ -14767,7 +14782,17 @@
   "ec4bf0bce12d6b9c": "Привязка...",
   "3e42814d5a07cf27": "Привязать",
   "2fa87a620c5db1e0": "Привязать пул-реквест",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " хочет слить в ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " хочет слить в ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Не удалось сохранить доступ для мейнтейнеров",
   "0132728080519974": [
     [
@@ -16560,7 +16585,14 @@
   "90084d8fffa782d8": "Привязан вами",
   "d7ed527e069220cf": "Создан из этого треда",
   "8f6d43742110dd63": "Привязан агентом",
-  "a3d03da7c8b9912e": ["привязан", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "привязан",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Найден в стеке",
   "edd5611a96a67013": "Скрыт",
   "3d6039f3e56f6448": "Ожидание состояния хоста",
@@ -17295,7 +17327,12 @@
     [
       "count",
       "plural",
-      { "few": "секунды", "many": "секунд", "one": "секунда", "other": "секунды" }
+      {
+        "few": "секунды",
+        "many": "секунд",
+        "one": "секунда",
+        "other": "секунды"
+      }
     ]
   ],
   "ec045fc4902f8611": "Интервал проверки провайдеров",
@@ -17757,7 +17794,6 @@
   "c4e68ca143d1cb28": "Сменить аккаунт",
   "d356add77d113720": "Отключить",
   "ad6392ce4488c5dc": "Использовать существующий CLI",
-  "a7c971fa72a5be93": "Устройства T3 Connect",
   "9cadf972da80c2d7": ["Отозвать ", ["name"], "?"],
   "495adccdce09ec07": "Не удалось отозвать устройство",
   "485d8d60c22f0aaa": [
@@ -25394,8 +25430,21 @@
   "a0a40e4f3b7652dd": [["label"], ": записи"],
   "6bfbb7478e35f0f6": "словарь",
   "08af79b31299d04c": [
-    { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": [" через ", { "i": 3, "v": "v" }] }
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " через ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
   ],
   "1d39176684bf17b3": "Не удалось вставить инструкции навыка. Выберите полный локальный файл навыка, доступный для чтения.",
   "c626556267b04869": "Продиктованный текст не отправлен. Сохраните ключи из исходного черновика в защищённом виде или удалите их и повторите отправку.",
@@ -25419,11 +25468,21 @@
     " в настройках контроля версий."
   ],
   "a21254b9f28477f8": ["Аккаунт ", ["label"], " для ", ["repository"]],
-  "ee6b90e6f14ca6b5": ["По умолчанию (", { "t": "RedactedLogin", "i": 1 }, ")"],
+  "ee6b90e6f14ca6b5": [
+    "По умолчанию (",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    ")"
+  ],
   "affaa9baf4210546": "По умолчанию",
   "9074ac3bf0bf490a": [
     "Этот вход больше не активен, поэтому ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " использует аккаунт по умолчанию."
   ],
   "4e1b110c75783939": "Сбросить переопределение",
@@ -25568,5 +25627,85 @@
   "c92bbabf1eecd3d7": "Запросы на подключение к T3 Connect",
   "af82430ae1f4707a": "Показывать уведомление, когда машина запрашивает подключение. Если закрыть уведомление или отклонить запрос, новые уведомления не будут появляться в течение 24 часов.",
   "01a419e11bbdf6df": "Добавить машину",
-  "db97f5806fa2df30": "Заявленное имя"
+  "db97f5806fa2df30": "Заявленное имя",
+  "6617389cf73f6aab": "Update this client and the remote T3 Code before connecting.",
+  "5c31e4dd26561ecd": "The connection request was denied or expired. Start Connect again.",
+  "9fc778a80f86bacb": "Self-hosted relay",
+  "2af1ea6622286a1f": "Self-hosted relay environment",
+  "6783496b614f4cc3": "Browser connection timed out.",
+  "12722adffeecd01a": [
+    ["device"],
+    " wants to connect through ",
+    ["product"],
+    ". Approve only if it shows code ",
+    ["code"],
+    ". Requested access: ",
+    ["scopes"]
+  ],
+  "09b199345ed2da1b": ["Unable to load ", ["title"]],
+  "60adb9ac8a8e147c": "Connection method",
+  "94ae9a4ba12d1397": "Automatically approved",
+  "b2bceaead05dc93b": "Manually approved",
+  "d16e21c85bfc41c1": "Direct / existing address",
+  "8abfe62d243d37f1": ["Via ", ["relayUrl"], ". No direct access to this host is needed."],
+  "222ca77f98ed6635": "your relay",
+  "9f95bdd775340238": "Use an existing host address, such as LAN, Tailscale or a configured public endpoint.",
+  "a8aa9d7edb37286a": "The self-hosted relay is not connected. Connect it in the host settings above, or choose Direct.",
+  "122fd78af7b68139": "Connection type",
+  "2b4adc7233a3fbb4": "Direct / existing address",
+  "bcfe2e0877306bb3": "Self-hosted relay",
+  "763813a58bd4b28c": "Device approvals",
+  "c19584a0d9d093de": ["Requested ", ["date"]],
+  "74c6c079ba74fbe6": ["Requested access: ", ["scopes"]],
+  "8668eeffe8bbcc8d": [
+    "Waiting for approval on ",
+    ["host"],
+    ". Compare code ",
+    ["code"],
+    " on both devices."
+  ],
+  "349dcf1a87c80a62": "Could not connect. Check that both machines are online and running the latest T3 Code.",
+  "2c0f0aa52285c4c0": "MCP client",
+  "9acee6be392be755": "Could not create MCP token.",
+  "4ba7a140f8a77036": "Choose what the agent may do. The token is shown only once.",
+  "e1fef0da34f6ea99": ["Expires: ", ["date"]],
+  "47fe7f308d5c6c26": "MCP token",
+  "3191a2717a59fdb5": "Could not copy MCP token.",
+  "9dbbdb02023a5ee2": "Copy URL and token",
+  "4dfac52bf8607bf8": "Client label",
+  "0010f5e691c73936": "Access",
+  "23670db7bbe1323a": "Create token",
+  "b67f1e5c8606c195": "The relay operation failed.",
+  "c4955b010c0c6a0a": "Disconnected",
+  "2db84795640c7099": "Connection error",
+  "e8e47aa47f3ed89f": "Not configured",
+  "bd678cc598cb61f2": "Automatically approve new devices? Hosts with the same registration token can grant file, command, and client-management access without confirmation. A stolen token or compromised peer can authorize devices.",
+  "c748f6a08f055b5d": "Remove the saved relay URL and registration token and disconnect this host? Paired devices are not revoked, and the host identity is kept.",
+  "8beedf080754ec85": "Let other devices reach this host through your own relay. No inbound host port is needed.",
+  "6f447a14db9e862b": [
+    "Connect ",
+    ["environmentLabel"],
+    " to your own relay. This does not enable LAN access or use T3 Connect. The connector runs with T3 and reconnects on startup."
+  ],
+  "3c9835e5030232b6": "Self-hosted relay URL",
+  "60c0a36cbcc74b3c": "Relay registration token",
+  "55c8c66960f85f59": "Saved on this host; leave blank to keep",
+  "2a26df693c656e60": "At least 32 characters",
+  "324f2f5626db5728": "Automatically approve new devices",
+  "5a6b44b34c988fe3": "Update this host to manage device approvals.",
+  "d081e86d983b5814": "Automatic device approval is on. Hosts with the same registration token can authorize devices without confirmation.",
+  "df0aa60989e53af0": "New devices require approval. Existing clients retain access; revoke them in Authorized clients.",
+  "836483ad9b7dc0f7": "Relay connection actions",
+  "d582fc1100a9a01a": "Save and reconnect",
+  "0811c01752b820b4": "Save and connect",
+  "f1c8f9cc222a29f7": "Relay URL",
+  "f1735a1816ec727b": "Use an HTTPS origin. HTTP is allowed only for loopback testing.",
+  "07775b794325d398": "Host registration token",
+  "f17b91afaa124ac4": "Required. Must match T3_RELAY_REGISTRATION_TOKEN on your relay server. This admits hosts to the relay; devices use pairing links instead. Stored privately on this host.",
+  "bd77612a8ddae5f4": "This affects new requests only. Pending requests still require manual approval.",
+  "926a3be446e6dee3": "To connect another device, use Create link under Authorized clients and choose Self-hosted relay.",
+  "b51626264716da05": "Disconnect relay",
+  "d2b9db94d774cc6f": "Remove relay configuration",
+  "3be73c72482e6ab4": "Automatic device approval is on. Hosts with the same registration token can authorize devices without confirmation.",
+  "1fca36f8043789fc": "relay vps host encrypted registration token connect pairing self hosted"
 }

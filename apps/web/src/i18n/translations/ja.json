@@ -6576,12 +6576,6 @@
   ],
   "941b1f45b9de79b4": "確認",
   "c9ae01efe6a2940b": ["デバイスが ", ["environmentLabel"], " への接続を求めています"],
-  "ea9f59d3a7aa3392": [
-    ["device"],
-    "。コード ",
-    ["code"],
-    " が表示されている場合のみ承認してください。"
-  ],
   "24cb27df6ff1c9fc": "承認",
   "72291148e8383f9f": "デバイスを承認できませんでした",
   "1b724aa461039271": "拒否",
@@ -13139,9 +13133,15 @@
   "3e42814d5a07cf27": "リンク",
   "2fa87a620c5db1e0": "プルリクエストをリンク",
   "d623762e04508b76": [
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " が ",
-    { "i": 2, "v": "v" },
+    {
+      "i": 2,
+      "v": "v"
+    },
     " へのマージを希望しています"
   ],
   "0c29d9cc83d6b7a4": "メンテナーのアクセス設定を保存できませんでした",
@@ -14611,7 +14611,14 @@
   "90084d8fffa782d8": "あなたがリンク",
   "d7ed527e069220cf": "このスレッドから作成",
   "8f6d43742110dd63": "エージェントがリンク",
-  "a3d03da7c8b9912e": [{ "i": 1, "v": "v" }, " ", "にリンク"],
+  "a3d03da7c8b9912e": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    "にリンク"
+  ],
   "3b86a20ad2f01d95": "スタックで検出",
   "edd5611a96a67013": "除外済み",
   "3d6039f3e56f6448": "ホストの状態を待っています",
@@ -14643,8 +14650,24 @@
   "4b45e056cfaefaf6": "スレッドから除外",
   "5f029a6440de2840": "リンクされた項目を利用できません",
   "f4c3f09d10b451b3": "スレッドの環境を利用できません。",
-  "d2645d42c8609ac7": [["count", "plural", { "other": [["count"], " 件リンク済み"] }]],
-  "5b244ccb8a5d771e": [["count", "plural", { "other": [["count"], " 件オープン"] }]],
+  "d2645d42c8609ac7": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 件リンク済み"]
+      }
+    ]
+  ],
+  "5b244ccb8a5d771e": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 件オープン"]
+      }
+    ]
+  ],
   "106c1bf3308a8c33": "監視中: チェックの完了、コメントの追加、ブランチの競合が発生するとエージェントが起動します",
   "15a560968264b0ed": "開く",
   "a4e0e1e0bad3dcd8": "リンクされたプルリクエストはありません",
@@ -15298,7 +15321,15 @@
   "e05df18a60c4310e": "共有ポリシー",
   "1a242d5421628927": "購読した間隔が経過した後に、バックグラウンド作業を実行してよいかを制御します。",
   "77fdf9a4e5c0285d": "リモートブランチの状態をバックグラウンドで更新します。",
-  "f611fca39aa67e8f": [["count", "plural", { "other": "秒" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "other": "秒"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "プロバイダーの状態確認の間隔",
   "bae66b38e31db722": "プロバイダーの利用可否、バージョン、認証状態を更新します。モデルカタログの更新はプロバイダーの更新確認に従います。",
   "4105164e21ea3baf": "ホストの電源モニター",
@@ -15715,7 +15746,6 @@
   "c4e68ca143d1cb28": "アカウントを変更",
   "d356add77d113720": "切断",
   "ad6392ce4488c5dc": "既存の CLI を使用",
-  "a7c971fa72a5be93": "T3 Connect のデバイス",
   "9cadf972da80c2d7": [["name"], " を取り消しますか？"],
   "495adccdce09ec07": "デバイスを取り消せませんでした",
   "485d8d60c22f0aaa": [
@@ -22662,10 +22692,22 @@
   "99787fcc8906b220": "絵文字",
   "9f218771174cc38d": "モノグラム",
   "d181b3bad4079daa": [
-    ["count", "plural", { "other": [["count"], " 件の T3 フィードバックを作成しました"] }]
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 件の T3 フィードバックを作成しました"]
+      }
+    ]
   ],
   "e7c9da1231bedb7a": [
-    ["count", "plural", { "other": [["count"], " 件の T3 フィードバックの作成を試みました"] }]
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 件の T3 フィードバックの作成を試みました"]
+      }
+    ]
   ],
   "99d5c1ebf7b55fa5": [
     [
@@ -22682,10 +22724,22 @@
     ]
   ],
   "7691b8f075264bbf": [
-    ["count", "plural", { "other": ["T3 ツールを ", ["count"], " 回検索しました"] }]
+    [
+      "count",
+      "plural",
+      {
+        "other": ["T3 ツールを ", ["count"], " 回検索しました"]
+      }
+    ]
   ],
   "8da6d26f2524bdc3": [
-    ["count", "plural", { "other": ["T3 ツールの検索を ", ["count"], " 回試みました"] }]
+    [
+      "count",
+      "plural",
+      {
+        "other": ["T3 ツールの検索を ", ["count"], " 回試みました"]
+      }
+    ]
   ],
   "0bbbf11cb77ddc50": [
     [
@@ -22760,8 +22814,22 @@
   "a0a40e4f3b7652dd": [["label"], "の項目"],
   "6bfbb7478e35f0f6": "辞書",
   "08af79b31299d04c": [
-    { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": [" (", { "i": 3, "v": "v" }, " 経由)"] }
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " (",
+        {
+          "i": 3,
+          "v": "v"
+        },
+        " 経由)"
+      ]
+    }
   ],
   "1d39176684bf17b3": "スキルの指示を挿入できませんでした。読み取り可能な完全なローカルスキルファイルを選択してください。",
   "c626556267b04869": "音声入力は送信されませんでした。元の下書きのキーを安全に保存するか削除してから、もう一度送信してください。",
@@ -22784,11 +22852,21 @@
     " オーナーの設定に従います。"
   ],
   "a21254b9f28477f8": [["repository"], " の ", ["label"], " アカウント"],
-  "ee6b90e6f14ca6b5": ["デフォルト（", { "t": "RedactedLogin", "i": 1 }, "）"],
+  "ee6b90e6f14ca6b5": [
+    "デフォルト（",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    "）"
+  ],
   "affaa9baf4210546": "デフォルト",
   "9074ac3bf0bf490a": [
     "このログインはサインインしていないため、",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " はデフォルトのアカウントを使用します。"
   ],
   "4e1b110c75783939": "上書きを解除",
@@ -22929,5 +23007,85 @@
   "c92bbabf1eecd3d7": "T3 Connect への参加リクエスト",
   "af82430ae1f4707a": "マシンから参加リクエストが届いたときに通知します。通知を閉じるかリクエストを拒否すると、24 時間は新しい通知が表示されません。",
   "01a419e11bbdf6df": "マシンを追加",
-  "db97f5806fa2df30": "自己申告の名前"
+  "db97f5806fa2df30": "自己申告の名前",
+  "6617389cf73f6aab": "接続する前に、このクライアントとリモートの T3 Code を更新してください。",
+  "5c31e4dd26561ecd": "The connection request was denied or expired. Start Connect again.",
+  "9fc778a80f86bacb": "Self-hosted relay",
+  "2af1ea6622286a1f": "Self-hosted relay environment",
+  "6783496b614f4cc3": "Browser connection timed out.",
+  "12722adffeecd01a": [
+    ["device"],
+    " wants to connect through ",
+    ["product"],
+    ". Approve only if it shows code ",
+    ["code"],
+    ". Requested access: ",
+    ["scopes"]
+  ],
+  "09b199345ed2da1b": ["Unable to load ", ["title"]],
+  "60adb9ac8a8e147c": "接続方法",
+  "94ae9a4ba12d1397": "Automatically approved",
+  "b2bceaead05dc93b": "Manually approved",
+  "d16e21c85bfc41c1": "Direct / existing address",
+  "8abfe62d243d37f1": ["Via ", ["relayUrl"], ". No direct access to this host is needed."],
+  "222ca77f98ed6635": "your relay",
+  "9f95bdd775340238": "Use an existing host address, such as LAN, Tailscale or a configured public endpoint.",
+  "a8aa9d7edb37286a": "The self-hosted relay is not connected. Connect it in the host settings above, or choose Direct.",
+  "122fd78af7b68139": "Connection type",
+  "2b4adc7233a3fbb4": "Direct / existing address",
+  "bcfe2e0877306bb3": "Self-hosted relay",
+  "763813a58bd4b28c": "Device approvals",
+  "c19584a0d9d093de": ["Requested ", ["date"]],
+  "74c6c079ba74fbe6": ["Requested access: ", ["scopes"]],
+  "8668eeffe8bbcc8d": [
+    "Waiting for approval on ",
+    ["host"],
+    ". Compare code ",
+    ["code"],
+    " on both devices."
+  ],
+  "349dcf1a87c80a62": "接続できませんでした。両方のマシンがオンラインで、最新の T3 Code を実行しているか確認してください。",
+  "2c0f0aa52285c4c0": "MCP クライアント",
+  "9acee6be392be755": "MCP トークンを作成できませんでした。",
+  "4ba7a140f8a77036": "エージェントの権限を選択してください。トークンは一度だけ表示されます。",
+  "e1fef0da34f6ea99": ["Expires: ", ["date"]],
+  "47fe7f308d5c6c26": "MCP トークン",
+  "3191a2717a59fdb5": "MCP トークンをコピーできませんでした。",
+  "9dbbdb02023a5ee2": "URL とトークンをコピー",
+  "4dfac52bf8607bf8": "クライアント名",
+  "0010f5e691c73936": "アクセス",
+  "23670db7bbe1323a": "トークンを作成",
+  "b67f1e5c8606c195": "The relay operation failed.",
+  "c4955b010c0c6a0a": "Disconnected",
+  "2db84795640c7099": "Connection error",
+  "e8e47aa47f3ed89f": "Not configured",
+  "bd678cc598cb61f2": "Automatically approve new devices? Hosts with the same registration token can grant file, command, and client-management access without confirmation. A stolen token or compromised peer can authorize devices.",
+  "c748f6a08f055b5d": "Remove the saved relay URL and registration token and disconnect this host? Paired devices are not revoked, and the host identity is kept.",
+  "8beedf080754ec85": "Let other devices reach this host through your own relay. No inbound host port is needed.",
+  "6f447a14db9e862b": [
+    "Connect ",
+    ["environmentLabel"],
+    " to your own relay. This does not enable LAN access or use T3 Connect. The connector runs with T3 and reconnects on startup."
+  ],
+  "3c9835e5030232b6": "Self-hosted relay URL",
+  "60c0a36cbcc74b3c": "Relay registration token",
+  "55c8c66960f85f59": "Saved on this host; leave blank to keep",
+  "2a26df693c656e60": "At least 32 characters",
+  "324f2f5626db5728": "Automatically approve new devices",
+  "5a6b44b34c988fe3": "Update this host to manage device approvals.",
+  "d081e86d983b5814": "Automatic device approval is on. Hosts with the same registration token can authorize devices without confirmation.",
+  "df0aa60989e53af0": "New devices require approval. Existing clients retain access; revoke them in Authorized clients.",
+  "836483ad9b7dc0f7": "Relay connection actions",
+  "d582fc1100a9a01a": "Save and reconnect",
+  "0811c01752b820b4": "Save and connect",
+  "f1c8f9cc222a29f7": "Relay URL",
+  "f1735a1816ec727b": "Use an HTTPS origin. HTTP is allowed only for loopback testing.",
+  "07775b794325d398": "Host registration token",
+  "f17b91afaa124ac4": "Required. Must match T3_RELAY_REGISTRATION_TOKEN on your relay server. This admits hosts to the relay; devices use pairing links instead. Stored privately on this host.",
+  "bd77612a8ddae5f4": "This affects new requests only. Pending requests still require manual approval.",
+  "926a3be446e6dee3": "To connect another device, use Create link under Authorized clients and choose Self-hosted relay.",
+  "b51626264716da05": "Disconnect relay",
+  "d2b9db94d774cc6f": "Remove relay configuration",
+  "3be73c72482e6ab4": "Automatic device approval is on. Hosts with the same registration token can authorize devices without confirmation.",
+  "1fca36f8043789fc": "relay vps host encrypted registration token connect pairing self hosted"
 }

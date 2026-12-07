@@ -6868,7 +6868,6 @@
   ],
   "941b1f45b9de79b4": "Granska",
   "c9ae01efe6a2940b": ["En enhet vill ansluta till ", ["environmentLabel"]],
-  "ea9f59d3a7aa3392": [["device"], ". Godkänn bara om den visar koden ", ["code"], "."],
   "24cb27df6ff1c9fc": "Godkänn",
   "72291148e8383f9f": "Kunde inte godkänna enheten",
   "1b724aa461039271": "Neka",
@@ -8395,7 +8394,11 @@
           [
             "term",
             "select",
-            { "cr": "ändringsbegäran", "mr": "merge request", "other": "pull request" }
+            {
+              "cr": "ändringsbegäran",
+              "mr": "merge request",
+              "other": "pull request"
+            }
           ]
         ],
         "other": [
@@ -8404,7 +8407,11 @@
           [
             "term",
             "select",
-            { "cr": "ändringsbegäranden", "mr": "merge requests", "other": "pull requests" }
+            {
+              "cr": "ändringsbegäranden",
+              "mr": "merge requests",
+              "other": "pull requests"
+            }
           ]
         ]
       }
@@ -13642,7 +13649,17 @@
   "ec4bf0bce12d6b9c": "Länkar...",
   "3e42814d5a07cf27": "Länka",
   "2fa87a620c5db1e0": "Länka pull request",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " vill merga in i ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " vill merga in i ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Kunde inte spara underhållaråtkomst",
   "0132728080519974": [
     "Kunde inte kopiera länken till ",
@@ -15310,7 +15327,14 @@
   "90084d8fffa782d8": "Länkad av dig",
   "d7ed527e069220cf": "Skapad från den här tråden",
   "8f6d43742110dd63": "Länkad av agenten",
-  "a3d03da7c8b9912e": ["länkad", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "länkad",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Hittad i stacken",
   "edd5611a96a67013": "Avfärdad",
   "3d6039f3e56f6448": "Väntar på värdens status",
@@ -15342,10 +15366,24 @@
   "5f029a6440de2840": "Länkade objekt är inte tillgängliga",
   "f4c3f09d10b451b3": "Trådens miljö är inte tillgänglig.",
   "d2645d42c8609ac7": [
-    ["count", "plural", { "one": [["count"], " länkad"], "other": [["count"], " länkade"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " länkad"],
+        "other": [["count"], " länkade"]
+      }
+    ]
   ],
   "5b244ccb8a5d771e": [
-    ["count", "plural", { "one": [["count"], " öppen"], "other": [["count"], " öppna"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " öppen"],
+        "other": [["count"], " öppna"]
+      }
+    ]
   ],
   "106c1bf3308a8c33": "Bevakar: agenten vaknar när kontrollerna är klara, någon kommenterar eller grenen får konflikter",
   "15a560968264b0ed": "Öppna",
@@ -16027,7 +16065,16 @@
   "e05df18a60c4310e": "Delad policy",
   "1a242d5421628927": "Styr om bakgrundsarbete får köras efter att ett prenumererat intervall har utlösts.",
   "77fdf9a4e5c0285d": "Uppdatera status för fjärrgrenar i bakgrunden.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "sekund", "other": "sekunder" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "sekund",
+        "other": "sekunder"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Intervall för leverantörshälsa",
   "bae66b38e31db722": "Uppdatera leverantörernas tillgänglighet, versioner och autentiseringsstatus. Uppdateringar av modellkatalogen följer leverantörens uppdateringskontroller.",
   "4105164e21ea3baf": "Strömövervakning av värd",
@@ -16455,7 +16502,6 @@
   "c4e68ca143d1cb28": "Byt konto",
   "d356add77d113720": "Koppla från",
   "ad6392ce4488c5dc": "Använd befintligt CLI",
-  "a7c971fa72a5be93": "T3 Connect-enheter",
   "9cadf972da80c2d7": ["Återkalla ", ["name"], "?"],
   "495adccdce09ec07": "Kunde inte återkalla enheten",
   "485d8d60c22f0aaa": [
@@ -23666,8 +23712,21 @@
   "a0a40e4f3b7652dd": ["Poster i ", ["label"]],
   "6bfbb7478e35f0f6": "ordlistan",
   "08af79b31299d04c": [
-    { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": [" via ", { "i": 3, "v": "v" }] }
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " via ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
   ],
   "1d39176684bf17b3": "Det gick inte att infoga färdighetens instruktioner. Välj en fullständig, läsbar lokal färdighetsfil.",
   "c626556267b04869": "Dikteringen skickades inte. Spara nycklarna säkert eller ta bort dem från det ursprungliga utkastet och skicka igen.",
@@ -23691,11 +23750,21 @@
     " i inställningarna för versionshantering."
   ],
   "a21254b9f28477f8": [["label"], "-konto för ", ["repository"]],
-  "ee6b90e6f14ca6b5": ["Standard (", { "t": "RedactedLogin", "i": 1 }, ")"],
+  "ee6b90e6f14ca6b5": [
+    "Standard (",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    ")"
+  ],
   "affaa9baf4210546": "Standard",
   "9074ac3bf0bf490a": [
     "Den här inloggningen är inte längre inloggad, så ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " använder standardkontot."
   ],
   "4e1b110c75783939": "Ta bort åsidosättning",
@@ -23841,5 +23910,85 @@
   "c92bbabf1eecd3d7": "Förfrågningar om att gå med i T3 Connect",
   "af82430ae1f4707a": "Visa en avisering när en maskin vill ansluta. Om du stänger aviseringen eller avslår förfrågan tystas nya aviseringar i 24 timmar.",
   "01a419e11bbdf6df": "Lägg till maskin",
-  "db97f5806fa2df30": "Rapporterat namn"
+  "db97f5806fa2df30": "Rapporterat namn",
+  "6617389cf73f6aab": "Uppdatera den här klienten och fjärrdatorns T3 Code innan du ansluter.",
+  "5c31e4dd26561ecd": "The connection request was denied or expired. Start Connect again.",
+  "9fc778a80f86bacb": "Self-hosted relay",
+  "2af1ea6622286a1f": "Self-hosted relay environment",
+  "6783496b614f4cc3": "Browser connection timed out.",
+  "12722adffeecd01a": [
+    ["device"],
+    " wants to connect through ",
+    ["product"],
+    ". Approve only if it shows code ",
+    ["code"],
+    ". Requested access: ",
+    ["scopes"]
+  ],
+  "09b199345ed2da1b": ["Unable to load ", ["title"]],
+  "60adb9ac8a8e147c": "Anslutningsmetod",
+  "94ae9a4ba12d1397": "Automatically approved",
+  "b2bceaead05dc93b": "Manually approved",
+  "d16e21c85bfc41c1": "Direct / existing address",
+  "8abfe62d243d37f1": ["Via ", ["relayUrl"], ". No direct access to this host is needed."],
+  "222ca77f98ed6635": "your relay",
+  "9f95bdd775340238": "Use an existing host address, such as LAN, Tailscale or a configured public endpoint.",
+  "a8aa9d7edb37286a": "The self-hosted relay is not connected. Connect it in the host settings above, or choose Direct.",
+  "122fd78af7b68139": "Connection type",
+  "2b4adc7233a3fbb4": "Direct / existing address",
+  "bcfe2e0877306bb3": "Self-hosted relay",
+  "763813a58bd4b28c": "Device approvals",
+  "c19584a0d9d093de": ["Requested ", ["date"]],
+  "74c6c079ba74fbe6": ["Requested access: ", ["scopes"]],
+  "8668eeffe8bbcc8d": [
+    "Waiting for approval on ",
+    ["host"],
+    ". Compare code ",
+    ["code"],
+    " on both devices."
+  ],
+  "349dcf1a87c80a62": "Kunde inte ansluta. Kontrollera att båda datorerna är online och kör den senaste versionen av T3 Code.",
+  "2c0f0aa52285c4c0": "MCP-klient",
+  "9acee6be392be755": "Kunde inte skapa MCP-token.",
+  "4ba7a140f8a77036": "Välj agentens behörigheter. Token visas bara en gång.",
+  "e1fef0da34f6ea99": ["Expires: ", ["date"]],
+  "47fe7f308d5c6c26": "MCP-token",
+  "3191a2717a59fdb5": "Kunde inte kopiera MCP-token.",
+  "9dbbdb02023a5ee2": "Kopiera URL och token",
+  "4dfac52bf8607bf8": "Klientnamn",
+  "0010f5e691c73936": "Åtkomst",
+  "23670db7bbe1323a": "Skapa token",
+  "b67f1e5c8606c195": "The relay operation failed.",
+  "c4955b010c0c6a0a": "Disconnected",
+  "2db84795640c7099": "Connection error",
+  "e8e47aa47f3ed89f": "Not configured",
+  "bd678cc598cb61f2": "Automatically approve new devices? Hosts with the same registration token can grant file, command, and client-management access without confirmation. A stolen token or compromised peer can authorize devices.",
+  "c748f6a08f055b5d": "Remove the saved relay URL and registration token and disconnect this host? Paired devices are not revoked, and the host identity is kept.",
+  "8beedf080754ec85": "Let other devices reach this host through your own relay. No inbound host port is needed.",
+  "6f447a14db9e862b": [
+    "Connect ",
+    ["environmentLabel"],
+    " to your own relay. This does not enable LAN access or use T3 Connect. The connector runs with T3 and reconnects on startup."
+  ],
+  "3c9835e5030232b6": "Self-hosted relay URL",
+  "60c0a36cbcc74b3c": "Relay registration token",
+  "55c8c66960f85f59": "Saved on this host; leave blank to keep",
+  "2a26df693c656e60": "At least 32 characters",
+  "324f2f5626db5728": "Automatically approve new devices",
+  "5a6b44b34c988fe3": "Update this host to manage device approvals.",
+  "d081e86d983b5814": "Automatic device approval is on. Hosts with the same registration token can authorize devices without confirmation.",
+  "df0aa60989e53af0": "New devices require approval. Existing clients retain access; revoke them in Authorized clients.",
+  "836483ad9b7dc0f7": "Relay connection actions",
+  "d582fc1100a9a01a": "Save and reconnect",
+  "0811c01752b820b4": "Save and connect",
+  "f1c8f9cc222a29f7": "Relay URL",
+  "f1735a1816ec727b": "Use an HTTPS origin. HTTP is allowed only for loopback testing.",
+  "07775b794325d398": "Host registration token",
+  "f17b91afaa124ac4": "Required. Must match T3_RELAY_REGISTRATION_TOKEN on your relay server. This admits hosts to the relay; devices use pairing links instead. Stored privately on this host.",
+  "bd77612a8ddae5f4": "This affects new requests only. Pending requests still require manual approval.",
+  "926a3be446e6dee3": "To connect another device, use Create link under Authorized clients and choose Self-hosted relay.",
+  "b51626264716da05": "Disconnect relay",
+  "d2b9db94d774cc6f": "Remove relay configuration",
+  "3be73c72482e6ab4": "Automatic device approval is on. Hosts with the same registration token can authorize devices without confirmation.",
+  "1fca36f8043789fc": "relay vps host encrypted registration token connect pairing self hosted"
 }

@@ -6296,7 +6296,6 @@
   ],
   "941b1f45b9de79b4": "查看",
   "c9ae01efe6a2940b": ["有设备想要连接到 ", ["environmentLabel"]],
-  "ea9f59d3a7aa3392": [["device"], "。仅当设备上显示的验证码为 ", ["code"], " 时才批准。"],
   "24cb27df6ff1c9fc": "批准",
   "72291148e8383f9f": "无法批准设备",
   "1b724aa461039271": "拒绝",
@@ -7720,7 +7719,11 @@
           [
             "term",
             "select",
-            { "cr": "change request", "mr": "merge request", "other": "pull request" }
+            {
+              "cr": "change request",
+              "mr": "merge request",
+              "other": "pull request"
+            }
           ]
         ]
       }
@@ -12697,7 +12700,17 @@
   "ec4bf0bce12d6b9c": "正在关联…",
   "3e42814d5a07cf27": "关联",
   "2fa87a620c5db1e0": "关联 PR",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " 想要合并到 ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " 想要合并到 ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "无法保存维护者权限",
   "0132728080519974": [
     "复制 ",
@@ -14261,7 +14274,14 @@
   "90084d8fffa782d8": "由你关联",
   "d7ed527e069220cf": "从本会话创建",
   "8f6d43742110dd63": "由智能体关联",
-  "a3d03da7c8b9912e": ["关联于", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "关联于",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "在堆叠中发现",
   "edd5611a96a67013": "已忽略",
   "3d6039f3e56f6448": "等待托管平台状态",
@@ -14287,8 +14307,24 @@
   "4b45e056cfaefaf6": "从会话中忽略",
   "5f029a6440de2840": "已关联项不可用",
   "f4c3f09d10b451b3": "此会话的环境不可用。",
-  "d2645d42c8609ac7": [["count", "plural", { "other": ["已关联 ", ["count"], " 个"] }]],
-  "5b244ccb8a5d771e": [["count", "plural", { "other": [["count"], " 个开放"] }]],
+  "d2645d42c8609ac7": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["已关联 ", ["count"], " 个"]
+      }
+    ]
+  ],
+  "5b244ccb8a5d771e": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 个开放"]
+      }
+    ]
+  ],
   "106c1bf3308a8c33": "关注中：检查完成、有人评论或分支出现冲突时，智能体会被唤醒",
   "15a560968264b0ed": "打开",
   "a4e0e1e0bad3dcd8": "没有已关联的 PR",
@@ -14932,7 +14968,15 @@
   "e05df18a60c4310e": "共享策略",
   "1a242d5421628927": "控制后台任务达到设定间隔后是否允许运行。",
   "77fdf9a4e5c0285d": "在后台刷新远程分支状态。",
-  "f611fca39aa67e8f": [["count", "plural", { "other": "秒" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "other": "秒"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "提供方状态检查间隔",
   "bae66b38e31db722": "刷新提供方的可用状态、版本和认证状态。模型目录是否更新取决于“提供方更新检查”设置。",
   "4105164e21ea3baf": "主机电源监测",
@@ -15347,7 +15391,6 @@
   "c4e68ca143d1cb28": "切换账户",
   "d356add77d113720": "断开连接",
   "ad6392ce4488c5dc": "使用现有 CLI",
-  "a7c971fa72a5be93": "T3 Connect 设备",
   "9cadf972da80c2d7": ["撤销 ", ["name"], "？"],
   "495adccdce09ec07": "无法撤销设备",
   "485d8d60c22f0aaa": [
@@ -22101,8 +22144,24 @@
   "f98a3eced4876b0c": "娱乐与生活",
   "99787fcc8906b220": "表情",
   "9f218771174cc38d": "字母图标",
-  "d181b3bad4079daa": [["count", "plural", { "other": ["已撰写 ", ["count"], " 份 T3 反馈"] }]],
-  "e7c9da1231bedb7a": [["count", "plural", { "other": ["尝试撰写 ", ["count"], " 份 T3 反馈"] }]],
+  "d181b3bad4079daa": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["已撰写 ", ["count"], " 份 T3 反馈"]
+      }
+    ]
+  ],
+  "e7c9da1231bedb7a": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["尝试撰写 ", ["count"], " 份 T3 反馈"]
+      }
+    ]
+  ],
   "99d5c1ebf7b55fa5": [
     [
       "status",
@@ -22117,8 +22176,24 @@
       }
     ]
   ],
-  "7691b8f075264bbf": [["count", "plural", { "other": ["已搜索 T3 工具 ", ["count"], " 次"] }]],
-  "8da6d26f2524bdc3": [["count", "plural", { "other": ["尝试搜索 T3 工具 ", ["count"], " 次"] }]],
+  "7691b8f075264bbf": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["已搜索 T3 工具 ", ["count"], " 次"]
+      }
+    ]
+  ],
+  "8da6d26f2524bdc3": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["尝试搜索 T3 工具 ", ["count"], " 次"]
+      }
+    ]
+  ],
   "0bbbf11cb77ddc50": [
     [
       "status",
@@ -22192,8 +22267,22 @@
   "a0a40e4f3b7652dd": [["label"], "条目"],
   "6bfbb7478e35f0f6": "词典",
   "08af79b31299d04c": [
-    { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": ["（经由 ", { "i": 3, "v": "v" }, "）"] }
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        "（经由 ",
+        {
+          "i": 3,
+          "v": "v"
+        },
+        "）"
+      ]
+    }
   ],
   "1d39176684bf17b3": "无法插入技能说明。请选择完整且可读的本地技能文件。",
   "c626556267b04869": "听写内容未发送。请先安全保存或移除原草稿中的密钥，然后重新发送。",
@@ -22217,9 +22306,23 @@
     " 所有者的设置。"
   ],
   "a21254b9f28477f8": [["repository"], " 使用的 ", ["label"], " 账户"],
-  "ee6b90e6f14ca6b5": ["默认（", { "t": "RedactedLogin", "i": 1 }, "）"],
+  "ee6b90e6f14ca6b5": [
+    "默认（",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    "）"
+  ],
   "affaa9baf4210546": "默认",
-  "9074ac3bf0bf490a": ["此登录账户已不再登录，因此 ", { "i": 1, "v": "v" }, " 使用默认账户。"],
+  "9074ac3bf0bf490a": [
+    "此登录账户已不再登录，因此 ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " 使用默认账户。"
+  ],
   "4e1b110c75783939": "清除覆盖",
   "8c55d525001ecbb6": "仓库所有者",
   "4e15e440ba9dc3f5": "仓库",
@@ -22355,5 +22458,85 @@
   "c92bbabf1eecd3d7": "T3 Connect 加入请求",
   "af82430ae1f4707a": "当计算机请求加入时显示通知。关闭通知或拒绝请求后，24 小时内不再显示新通知。",
   "01a419e11bbdf6df": "添加计算机",
-  "db97f5806fa2df30": "设备自报名称"
+  "db97f5806fa2df30": "设备自报名称",
+  "6617389cf73f6aab": "请先更新当前客户端和远程机器上的 T3 Code，再连接。",
+  "5c31e4dd26561ecd": "连接请求已被拒绝或已过期。请重新发起连接。",
+  "9fc778a80f86bacb": "Self-hosted relay",
+  "2af1ea6622286a1f": "Self-hosted relay environment",
+  "6783496b614f4cc3": "Browser connection timed out.",
+  "12722adffeecd01a": [
+    ["device"],
+    " wants to connect through ",
+    ["product"],
+    ". Approve only if it shows code ",
+    ["code"],
+    ". Requested access: ",
+    ["scopes"]
+  ],
+  "09b199345ed2da1b": ["Unable to load ", ["title"]],
+  "60adb9ac8a8e147c": "连接方式",
+  "94ae9a4ba12d1397": "自动批准",
+  "b2bceaead05dc93b": "手动批准",
+  "d16e21c85bfc41c1": "Direct / existing address",
+  "8abfe62d243d37f1": ["Via ", ["relayUrl"], ". No direct access to this host is needed."],
+  "222ca77f98ed6635": "your relay",
+  "9f95bdd775340238": "Use an existing host address, such as LAN, Tailscale or a configured public endpoint.",
+  "a8aa9d7edb37286a": "The self-hosted relay is not connected. Connect it in the host settings above, or choose Direct.",
+  "122fd78af7b68139": "Connection type",
+  "2b4adc7233a3fbb4": "Direct / existing address",
+  "bcfe2e0877306bb3": "Self-hosted relay",
+  "763813a58bd4b28c": "设备审批",
+  "c19584a0d9d093de": ["Requested ", ["date"]],
+  "74c6c079ba74fbe6": ["Requested access: ", ["scopes"]],
+  "8668eeffe8bbcc8d": [
+    "Waiting for approval on ",
+    ["host"],
+    ". Compare code ",
+    ["code"],
+    " on both devices."
+  ],
+  "349dcf1a87c80a62": "无法连接。请检查两台机器均已在线，并运行最新版本的 T3 Code。",
+  "2c0f0aa52285c4c0": "MCP 客户端",
+  "9acee6be392be755": "无法创建 MCP 令牌。",
+  "4ba7a140f8a77036": "选择智能体的权限。令牌仅显示一次。",
+  "e1fef0da34f6ea99": ["Expires: ", ["date"]],
+  "47fe7f308d5c6c26": "MCP 令牌",
+  "3191a2717a59fdb5": "无法复制 MCP 令牌。",
+  "9dbbdb02023a5ee2": "复制地址和令牌",
+  "4dfac52bf8607bf8": "客户端名称",
+  "0010f5e691c73936": "访问权限",
+  "23670db7bbe1323a": "创建令牌",
+  "b67f1e5c8606c195": "The relay operation failed.",
+  "c4955b010c0c6a0a": "Disconnected",
+  "2db84795640c7099": "Connection error",
+  "e8e47aa47f3ed89f": "Not configured",
+  "bd678cc598cb61f2": "自动批准新设备？使用相同注册令牌的主机可直接授予文件、命令和客户端管理权限，无需确认。令牌被盗或其他主机被入侵时，攻击者可能授权设备访问。",
+  "c748f6a08f055b5d": "Remove the saved relay URL and registration token and disconnect this host? Paired devices are not revoked, and the host identity is kept.",
+  "8beedf080754ec85": "Let other devices reach this host through your own relay. No inbound host port is needed.",
+  "6f447a14db9e862b": [
+    "Connect ",
+    ["environmentLabel"],
+    " to your own relay. This does not enable LAN access or use T3 Connect. The connector runs with T3 and reconnects on startup."
+  ],
+  "3c9835e5030232b6": "Self-hosted relay URL",
+  "60c0a36cbcc74b3c": "Relay registration token",
+  "55c8c66960f85f59": "Saved on this host; leave blank to keep",
+  "2a26df693c656e60": "At least 32 characters",
+  "324f2f5626db5728": "自动批准新设备",
+  "5a6b44b34c988fe3": "请更新此主机，以管理设备审批。",
+  "d081e86d983b5814": "已开启设备自动批准。使用相同注册令牌的主机可直接授权设备，无需确认。",
+  "df0aa60989e53af0": "新设备需要审批。已有客户端仍保留访问权限；请在“已授权客户端”中撤销。",
+  "836483ad9b7dc0f7": "Relay connection actions",
+  "d582fc1100a9a01a": "Save and reconnect",
+  "0811c01752b820b4": "Save and connect",
+  "f1c8f9cc222a29f7": "Relay URL",
+  "f1735a1816ec727b": "Use an HTTPS origin. HTTP is allowed only for loopback testing.",
+  "07775b794325d398": "Host registration token",
+  "f17b91afaa124ac4": "Required. Must match T3_RELAY_REGISTRATION_TOKEN on your relay server. This admits hosts to the relay; devices use pairing links instead. Stored privately on this host.",
+  "bd77612a8ddae5f4": "仅影响新请求。待审批请求仍需手动批准。",
+  "926a3be446e6dee3": "To connect another device, use Create link under Authorized clients and choose Self-hosted relay.",
+  "b51626264716da05": "Disconnect relay",
+  "d2b9db94d774cc6f": "Remove relay configuration",
+  "3be73c72482e6ab4": "已开启设备自动批准。使用相同注册令牌的主机可直接授权设备，无需确认。",
+  "1fca36f8043789fc": "relay vps host encrypted registration token connect pairing self hosted"
 }
