@@ -306,6 +306,36 @@ it("reports native quota only for an OpenAI login on a native route", () => {
       name,
     );
   }
+  assert.strictEqual(
+    codexRoutesSpendNativeQuota(
+      { account: chatgpt, requiresOpenaiAuth: true },
+      { openai_base_url: "http://127.0.0.1:3425/backend-api/codex" },
+      { allowCustomEndpoint: true },
+    ),
+    true,
+    "allowCustomEndpoint permits proxy openai_base_url",
+  );
+  assert.strictEqual(
+    codexRoutesSpendNativeQuota({ account: chatgpt, requiresOpenaiAuth: true }, hub, {
+      allowCustomEndpoint: true,
+    }),
+    true,
+    "allowCustomEndpoint permits custom model_provider",
+  );
+  assert.strictEqual(
+    codexRoutesSpendNativeQuota({ account: { type: "apiKey" }, requiresOpenaiAuth: true }, hub, {
+      allowCustomEndpoint: true,
+    }),
+    false,
+    "allowCustomEndpoint still rejects apiKey accounts",
+  );
+  assert.strictEqual(
+    codexRoutesSpendNativeQuota({ account: chatgpt, requiresOpenaiAuth: false }, hub, {
+      allowCustomEndpoint: true,
+    }),
+    false,
+    "allowCustomEndpoint still requires OpenAI auth",
+  );
   // The custom endpoint is what a usage-limit hub is matched against.
   assert.strictEqual(codexCustomEndpoint(hub), "https://hub.example.com");
   assert.strictEqual(

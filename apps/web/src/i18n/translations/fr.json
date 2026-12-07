@@ -18304,6 +18304,12 @@
   "502e1de56ce98af5": "Libellé de l’instance",
   "9cd256a649ccf009": "Accès à l'utilisation",
   "8b47a54db7cec7b7": ["Accès à l'utilisation pour ", ["provider"]],
+  "e78ebb84df8c5226": "Utilisation du compte avec point de terminaison personnalisé",
+  "a509718392e648ed": "Lire les limites du compte ChatGPT même lorsque openai_base_url ou un fournisseur de modèles personnalisé pointe vers un proxy.",
+  "7be427b5719379ff": [
+    "Utilisation du compte avec point de terminaison personnalisé pour ",
+    ["provider"]
+  ],
   "35ec87449559ba42": "Configuration",
   "7785b9c923092c58": "Environnement d’exécution",
   "245c4473a9c5c88f": "Modèles",

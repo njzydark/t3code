@@ -71,7 +71,10 @@ import { UsageAccessReads } from "../usage/UsageAccessReads";
 import { SettingResetButton, SettingsRow, SettingsSection } from "./settingsLayout";
 import { AcpSessionManagementSection } from "./AcpSessionManagementSection";
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
-import { readCodexSetupMode } from "./CodexSetupSection.logic";
+import {
+  readCodexAllowCustomEndpointNativeUsage,
+  readCodexSetupMode,
+} from "./CodexSetupSection.logic";
 import {
   type CustomModelSave,
   customModelsKey,
@@ -1011,6 +1014,21 @@ export function ProviderInstanceCard({
     );
   };
 
+  const updateCodexCustomEndpointNativeUsage = (allowed: boolean) => {
+    const base =
+      instance.config !== null &&
+      typeof instance.config === "object" &&
+      !Array.isArray(instance.config)
+        ? { ...(instance.config as Record<string, unknown>) }
+        : {};
+    if (allowed) {
+      base.allowCustomEndpointNativeUsage = true;
+    } else {
+      delete base.allowCustomEndpointNativeUsage;
+    }
+    updateConfig(Object.keys(base).length > 0 ? base : undefined);
+  };
+
   const updateEnvironment = (environment: ReadonlyArray<ProviderInstanceEnvironmentVariable>) => {
     const cleaned = environment.filter((variable) => variable.name.trim().length > 0);
     const { environment: _omit, ...rest } = instance;
@@ -1457,6 +1475,22 @@ export function ProviderInstanceCard({
                 disabled={readOnly}
                 onCheckedChange={(checked) => updateUsageAccess(Boolean(checked))}
                 aria-label={gt`Usage access for ${{ provider: displayName }}`}
+              />
+            }
+          />
+        ) : null}
+        {instance.driver === "codex" ? (
+          <SettingsRow
+            title={gt`Account usage with custom endpoint`}
+            description={gt`Read ChatGPT account rate limits even when openai_base_url or a custom model provider points to a proxy.`}
+            control={
+              <Switch
+                checked={readCodexAllowCustomEndpointNativeUsage(instance.config)}
+                disabled={readOnly}
+                onCheckedChange={(checked) =>
+                  updateCodexCustomEndpointNativeUsage(Boolean(checked))
+                }
+                aria-label={gt`Account usage with custom endpoint for ${{ provider: displayName }}`}
               />
             }
           />
