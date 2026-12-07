@@ -71,3 +71,5 @@ it("names diagnostics stat details buttons in the selected language", async () =
     .element(page.getByRole("button", { name: /Arbeitsspeicher/ }))
     .toHaveAccessibleName("Details zu Arbeitsspeicher");
 });
+
+vi.mock("@t3tools/shared/telemetryPolicy", () => ({ telemetryDisabled: false }));
