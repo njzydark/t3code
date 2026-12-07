@@ -141,6 +141,7 @@ const WEB_PROBE_CONCURRENCY = 16;
 const NAVIGATION_REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const PS_TIMEOUT_MS = 5_000;
 const PS_MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
+const AGENT_ANCESTOR_LIMIT = 32;
 const STOP_GRACE_MS = 3_000;
 const STOP_POLL_INTERVAL = Duration.millis(250);
 
@@ -464,6 +465,7 @@ const parseProcStat = (raw: string): { readonly parent: number; readonly group: 
 };
 
 interface PsEnvironmentRow {
+  readonly devTools: boolean;
   readonly parent: number;
   readonly group: number;
   readonly threadId: ThreadId | null;
@@ -483,7 +485,8 @@ const parsePsEnvironmentRows = (raw: string): ReadonlyMap<number, PsEnvironmentR
     rows.set(Number(match[1]), {
       parent: Number(match[2]),
       group: Number(match[3]),
-      threadId: value && !DEVTOOLS_PORT_ARGUMENT.test(match[4]!) ? ThreadId.make(value) : null,
+      devTools: DEVTOOLS_PORT_ARGUMENT.test(match[4]!),
+      threadId: value ? ThreadId.make(value) : null,
       mcpServer: AGENT_MCP_SERVER_ASSIGNMENT.test(match[4]!),
     });
   }
@@ -726,10 +729,45 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
           timeout: Duration.millis(PS_TIMEOUT_MS),
           maxOutputBytes: PS_MAX_OUTPUT_BYTES,
         });
-      const rows = parsePsEnvironmentRows(
-        (yield* ps(["-E", "-ww", "-o", "pid=,ppid=,pgid=,command=", "-p", unread.join(",")]))
-          .stdout,
-      );
+      const readRows = (ids: readonly number[]) =>
+        ps(["-E", "-ww", "-o", "pid=,ppid=,pgid=,command=", "-p", ids.join(",")]).pipe(
+          Effect.map((result) => parsePsEnvironmentRows(result.stdout)),
+        );
+      const rows = new Map(yield* readRows(unread));
+      // On macOS process.title can hide the environment. Only inherit the marker,
+      // keeping the listener's own process group and the upstream CLI exclusions.
+      const ancestors = new Map(rows);
+      let pending = [...rows.values()];
+      for (let depth = 1; depth < AGENT_ANCESTOR_LIMIT; depth++) {
+        const parents = new Set<number>();
+        for (const row of pending) {
+          if (
+            !row.devTools &&
+            row.threadId === null &&
+            row.parent > 1 &&
+            row.parent !== process.pid &&
+            row.parent !== launcherPid &&
+            !ancestors.has(row.parent)
+          )
+            parents.add(row.parent);
+        }
+        if (parents.size === 0) break;
+        const batch = yield* readRows([...parents]);
+        for (const [id, row] of batch) ancestors.set(id, row);
+        pending = [...batch.values()];
+      }
+      for (const [pid, listener] of rows) {
+        let row: PsEnvironmentRow | undefined = listener;
+        for (
+          let depth = 1;
+          row && !row.devTools && row.threadId === null && depth < AGENT_ANCESTOR_LIMIT;
+          depth++
+        ) {
+          if (row.parent === process.pid || row.parent === launcherPid) break;
+          row = ancestors.get(row.parent);
+        }
+        rows.set(pid, { ...listener, threadId: row && !row.devTools ? row.threadId : null });
+      }
       const readParents = (pids: ReadonlyArray<number>) =>
         pids.length === 0
           ? Effect.succeed(new Map<number, number>())
