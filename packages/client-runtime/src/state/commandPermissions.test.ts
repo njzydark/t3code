@@ -8,6 +8,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 import {
   AuthAccessReadScope,
+  AuthRelayConfigureScope,
   AuthRelayWriteScope,
   AuthAccessWriteScope,
   AuthEnvironmentMaintainScope,
@@ -104,21 +105,25 @@ describe("command permissions", () => {
     Effect.scoped(
       Effect.gen(function* () {
         const registry = yield* setup;
-        for (const [tag, scope] of [
-          [WS_METHODS.selfHostedRelayUpdate, AuthRelayWriteScope],
-          [WS_METHODS.selfHostedRelayForget, AuthRelayWriteScope],
-          [WS_METHODS.selfHostedRelayPair, AuthAccessWriteScope],
-          [WS_METHODS.selfHostedRelayPush, AuthOrchestrationReadScope],
+        for (const [tag, permission, scope] of [
+          [WS_METHODS.selfHostedRelayUpdate, AuthRelayConfigureScope, AuthRelayWriteScope],
+          [WS_METHODS.selfHostedRelayForget, AuthRelayConfigureScope, AuthRelayWriteScope],
+          [WS_METHODS.selfHostedRelayPair, AuthAccessWriteScope, AuthAccessWriteScope],
+          [WS_METHODS.selfHostedRelayPush, AuthOrchestrationReadScope, AuthOrchestrationReadScope],
         ] as const) {
           const command = createCommandPermissions(runtime, tag);
           registry.set(sessions(env), AsyncResult.success(grant(true)));
           expect(registry.get(command.permissionAtom(env))).toBe(false);
-          expect((yield* command.authorize(registry, env).pipe(Effect.flip)).requiredScope).toBe(
-            scope,
-          );
+          const denied = yield* command.authorize(registry, env).pipe(Effect.flip);
+          expect(denied.requiredPermission).toBe(permission);
+          expect(denied.requiredScope).toBe(scope);
           registry.set(
             sessions(env),
-            AsyncResult.success({ ...grant(false), scopes: [scope], permissions: [scope] }),
+            AsyncResult.success({
+              ...grant(false),
+              scopes: [scope],
+              permissions: [permission],
+            }),
           );
           expect(registry.get(command.permissionAtom(env))).toBe(true);
           yield* command.authorize(registry, env);
