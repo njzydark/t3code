@@ -6,7 +6,21 @@ import assetLinks from "../web/public/.well-known/assetlinks.json";
 
 // Keep config parsing independent of local env files and build credentials.
 vi.mock("../../scripts/lib/public-config.ts", () => ({
-  loadRepoEnv: () => ({ APP_VARIANT: process.env.APP_VARIANT }),
+  loadRepoEnv: () => ({
+    ...(process.env.APP_VARIANT !== undefined ? { APP_VARIANT: process.env.APP_VARIANT } : {}),
+    ...(process.env.T3CODE_IOS_BUNDLE_ID !== undefined
+      ? { T3CODE_IOS_BUNDLE_ID: process.env.T3CODE_IOS_BUNDLE_ID }
+      : {}),
+    ...(process.env.T3CODE_IOS_TEAM_ID !== undefined
+      ? { T3CODE_IOS_TEAM_ID: process.env.T3CODE_IOS_TEAM_ID }
+      : {}),
+    ...(process.env.T3CODE_IOS_BUILD_NUMBER !== undefined
+      ? { T3CODE_IOS_BUILD_NUMBER: process.env.T3CODE_IOS_BUILD_NUMBER }
+      : {}),
+    ...(process.env.T3CODE_MOBILE_UPDATES_ENABLED !== undefined
+      ? { T3CODE_MOBILE_UPDATES_ENABLED: process.env.T3CODE_MOBILE_UPDATES_ENABLED }
+      : {}),
+  }),
 }));
 
 afterEach(() => {
@@ -42,4 +56,46 @@ it.each([
     { scheme: "https", host, pathPrefix: "/threads/" },
   ]);
   expect(assetLinks.map((link) => link.target.package_name)).toContain(identifier);
+});
+it("supports custom iOS distribution bundle and team IDs while keeping push and widgets", async () => {
+  vi.stubEnv("T3CODE_IOS_BUNDLE_ID", "com.example.t3code");
+  vi.stubEnv("T3CODE_IOS_TEAM_ID", "QNA45M2ZL8");
+  vi.stubEnv("T3CODE_IOS_BUILD_NUMBER", "2612.4.1");
+  vi.stubEnv("T3CODE_MOBILE_UPDATES_ENABLED", "0");
+  const config = await loadConfig("production");
+  expect(config.ios?.bundleIdentifier).toBe("com.example.t3code");
+  expect(config.ios?.appleTeamId).toBe("QNA45M2ZL8");
+  expect(config.ios?.buildNumber).toBe("2612.4.1");
+  expect(config.ios?.associatedDomains).toBeUndefined();
+  expect(config.ios?.entitlements?.["keychain-access-groups"]).toEqual([
+    "$(AppIdentifierPrefix)com.example.t3code",
+  ]);
+  expect(config.updates?.enabled).toBe(false);
+  const widgets = config.plugins?.find(
+    (entry) => Array.isArray(entry) && entry[0] === "expo-widgets",
+  );
+  expect(widgets).toEqual([
+    "expo-widgets",
+    expect.objectContaining({
+      bundleIdentifier: "com.example.t3code.widgets",
+      groupIdentifier: "group.com.example.t3code",
+      enablePushNotifications: true,
+      frequentUpdates: true,
+    }),
+  ]);
+  const sharing = config.plugins?.find(
+    (entry) => Array.isArray(entry) && entry[0] === "expo-sharing",
+  );
+  expect(sharing).toEqual([
+    "expo-sharing",
+    expect.objectContaining({
+      ios: expect.objectContaining({
+        enabled: true,
+        extensionBundleIdentifier: "com.example.t3code.sharing",
+        appGroupId: "group.com.example.t3code",
+      }),
+    }),
+  ]);
+  const clerk = config.plugins?.find((entry) => Array.isArray(entry) && entry[0] === "@clerk/expo");
+  expect(clerk).toEqual(["@clerk/expo", expect.objectContaining({ appleSignIn: false })]);
 });
