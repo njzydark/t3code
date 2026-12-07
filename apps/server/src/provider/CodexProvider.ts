@@ -133,8 +133,11 @@ export function codexCustomEndpoint(config: unknown): string | undefined {
 export const codexRoutesSpendNativeQuota = (
   account: CodexSchema.V2GetAccountResponse,
   config: unknown,
+  options?: { readonly allowCustomEndpoint?: boolean | undefined },
 ): boolean =>
-  account.requiresOpenaiAuth && account.account?.type !== "apiKey" && routesToNativeOpenai(config);
+  account.requiresOpenaiAuth &&
+  account.account?.type !== "apiKey" &&
+  (options?.allowCustomEndpoint === true || routesToNativeOpenai(config));
 
 const CODEX_APP_SERVER_PROBE_FORCE_KILL_AFTER = "2 seconds" as const;
 const CODEX_CATALOG_REFRESH_TIMEOUT_MS = 3_000;
@@ -737,6 +740,7 @@ const probeCodexAppServerProvider = Effect.fn("probeCodexAppServerProvider")(fun
   readonly cwd: string;
   readonly environment?: NodeJS.ProcessEnv;
   readonly skipNativeUsage?: boolean;
+  readonly allowCustomEndpointNativeUsage?: boolean;
 }) {
   const spawnedAtMs = DateTime.toEpochMillis(yield* DateTime.now);
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -794,7 +798,9 @@ const probeCodexAppServerProvider = Effect.fn("probeCodexAppServerProvider")(fun
           const nativeUsage =
             !input.skipNativeUsage &&
             config !== undefined &&
-            codexRoutesSpendNativeQuota(accountResponse, config.config);
+            codexRoutesSpendNativeQuota(accountResponse, config.config, {
+              allowCustomEndpoint: input.allowCustomEndpointNativeUsage,
+            });
           const readUsage: Effect.Effect<CodexRateLimitsProbe | undefined> = nativeUsage
             ? readCodexRateLimits(client, deadlineMs)
             : Effect.undefined;
@@ -1018,7 +1024,11 @@ export const probeCodexUsageLimits = Effect.fn("probeCodexUsageLimits")(function
             ...(baseAuth ? { auth: baseAuth } : {}),
           };
         }
-        if (!codexRoutesSpendNativeQuota(accountResponse, configResponse.config)) {
+        if (
+          !codexRoutesSpendNativeQuota(accountResponse, configResponse.config, {
+            allowCustomEndpoint: input.codexSettings.allowCustomEndpointNativeUsage,
+          })
+        ) {
           return {
             usageLimits: makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" }),
             ...(baseAuth ? { auth: baseAuth } : {}),
@@ -1169,6 +1179,7 @@ export const checkCodexProviderStatus = Effect.fn("checkCodexProviderStatus")(fu
     readonly cwd: string;
     readonly environment?: NodeJS.ProcessEnv;
     readonly skipNativeUsage?: boolean;
+    readonly allowCustomEndpointNativeUsage?: boolean;
   }) => Effect.Effect<
     CodexAppServerProviderSnapshot,
     CodexErrors.CodexAppServerError,
@@ -1214,6 +1225,9 @@ export const checkCodexProviderStatus = Effect.fn("checkCodexProviderStatus")(fu
     launchArgs: resolveCodexLaunchArgs(codexSettings.launchArgs, resolvedEnvironment),
     cwd: process.cwd(),
     environment: resolvedEnvironment,
+    ...(codexSettings.allowCustomEndpointNativeUsage
+      ? { allowCustomEndpointNativeUsage: true }
+      : {}),
     ...(managedAuth ? { skipNativeUsage: true } : {}),
   }).pipe(
     // Process teardown can outlast the work budget without discarding a completed snapshot.
