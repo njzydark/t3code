@@ -21247,7 +21247,6 @@
   "5d79960ab601b701": "Elegir atajo",
   "2fbd421139ce3c29": "Atrás",
   "c4828c33d09ed09c": "Adelante",
-  "18600b36873c0a35": "Inicio de T3 Code",
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -23026,5 +23025,358 @@
   "15cf1e5f6faf65ee": "Ninguna voz coincide.",
   "466fedece1f482ae": "Modelo",
   "b04d07a7e53f477b": "El modelo de OpenRouter que transcribe tu dictado.",
-  "e7099a2abf7a2773": "tts texto a voz hablar leer en voz alta voz reproducción Grok OpenRouter ElevenLabs"
+  "e7099a2abf7a2773": "tts texto a voz hablar leer en voz alta voz reproducción Grok OpenRouter ElevenLabs",
+  "05bc71b3eee7a171": "Switch sidebar to T3 Code",
+  "32521f536391388e": "Switch sidebar to T3 Bot",
+  "7303b338d28708e9": ["Bot ", ["label"]],
+  "96ac26b81736a376": "Open bot",
+  "f25471213ca96994": "Bot configuration",
+  "5d41a28f73d0aa04": "Configure bot",
+  "a0d15a596fa4acb4": "Manage bot channels",
+  "2be4791c4a74efb8": ["Mirror replies to ", ["channel"]],
+  "7700393d622812ed": ["Unbind ", ["channel"]],
+  "e45b4d9ca9e7f6bf": "Dispatched tasks",
+  "a400c4040bb2a105": "Approval",
+  "6d2537bcb225589c": "Conversations",
+  "1103690bb29e22be": "Bot conversations",
+  "a2be1b2b273dc571": "New topic",
+  "79bf832715a9b6f2": "Synced with IM channel",
+  "5e4ba6ce03a0548c": "Group",
+  "769bbf449ffebcad": "Collab",
+  "82a3df936f84a7e2": "Workspace files",
+  "89257a5d2d21ec89": "Schedules",
+  "891b5a9ab2a457fa": "Auto-accept",
+  "efee392ab0f7d524": "Configure bot model, thinking effort & dispatch policy",
+  "8e370537f1c28370": "App only",
+  "4f368c7c0fc07437": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "/",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " online"
+  ],
+  "21e5decb8e64ab36": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "/",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " channels connected"
+  ],
+  "cee5d8fdce6f258e": "Manage channel plugins or permissions in Bot settings",
+  "a0d6f6b98a8bdd1f": [
+    "Mirror to ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "cacecce216f663de": "Unbind channel from this chat",
+  "e5e51879f9ab517f": "The next message from IM will rebind cleanly",
+  "1358200b05e40fd9": "Dispatched tasks",
+  "60d0b30642b6a0bc": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " waiting"
+  ],
+  "75f16d657263dc00": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " running"
+  ],
+  "7170c793cb046733": "No coding tasks dispatched yet.",
+  "313ef22fca4bbc83": [
+    "Bot collaboration · ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ·",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "4ad86aa036c00b7d": [
+    "Subagent · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "873aadf648e66268": "Click to inspect side by side",
+  "8ede93b4b85b5676": "Conversations",
+  "c6067013fe092442": "New topic",
+  "f1d73d0752d427dd": "Start a side chat",
+  "d5a000be3f95b665": "Shares this bot's memory without changing IM Home Chat",
+  "9f54c48b845bc07e": "Workspace files",
+  "650f79d2ed2d4b82": "Schedules",
+  "9f90d63bcad3e2a7": "Manage",
+  "5e14c37f0c40a790": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "/",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " ",
+    "active"
+  ],
+  "03027d58fe8e299a": "Bots",
+  "6abb4d66d16cb132": "Pick a bot to chat",
+  "fead2da31d774527": "No bots yet",
+  "5c598748a74560a1": "Select a bot or group from the sidebar, or create a new one.",
+  "540f002722b4dc19": "Create a bot with its own memory and workspace, then connect Feishu or Telegram.",
+  "15803be23a4fc975": "New bot",
+  "16ffdfec60df751d": "Create bot",
+  "f890146a188a88d1": "New group",
+  "4bfd3bf7360147ba": "Bots & channels",
+  "b2c2df232fc690b2": "Parent bot",
+  "f3eb63a40aa555df": ["Open parent bot: ", ["name"]],
+  "2f1a4d8fb2cd6bd3": "Bot collaboration request · Click to return to caller",
+  "450b3642f8e7497a": "Dispatched by this bot · Click to open parent bot",
+  "426df1de18b74783": "Could not save bot",
+  "b0b94b3c193ed2e9": "Bot updated",
+  "c0dc0dc0400d3330": "Bot created",
+  "33c1c64b13b7c2ba": "Edit bot",
+  "22bce906cfb793b2": "New bot",
+  "3225cee4e14e0c49": "Customize bot avatar",
+  "3dbbd9963e03c6a3": "Randomize avatar",
+  "0080f8361e0dba82": "Default palette",
+  "924fa9135680abd4": "e.g. Oncall Assistant",
+  "38825c732f38b796": "Synced immediately to active chats",
+  "6dd260b8eb053dba": "Model & thinking effort",
+  "02500a14e0269413": "Permission ceiling",
+  "5cf52d04c7719d6e": "Target machine",
+  "4a105e260319a8b0": "Coding worker model mode",
+  "2768a511e9d50e90": "Optional · Also reads SOUL.md & MEMORY.md",
+  "75c31febdd7180d7": "Extra instructions",
+  "e8939001f3c5776a": "Optional role-specific instructions appended to this bot's workspace guide.",
+  "6fbb816eb0f0944c": "Save bot",
+  "8866d9e772241d4d": "Create bot",
+  "003808e1ba6b0160": "Blocks",
+  "88444a47ed743c5b": "Doodles",
+  "8b3732b19225bb15": "Bloom",
+  "c1686e1830394685": "Profiles",
+  "626bb49b99ec3ab9": "Circle",
+  "1854323b0bc2245b": "Squircle",
+  "d24a1fc5120a3502": "Square",
+  "27164853a02e45f0": "Approval required",
+  "07a32ce4396e4397": "Configure the bot's identity, chat model, thinking effort, and how it dispatches coding tasks.",
+  "f11d8c9f4a9ee220": "Avatar",
+  "2a865d3338a13120": "Shuffle",
+  "35d88199b7dd7f43": "Style",
+  "16de39446c4d4f20": "Character",
+  "4e3097059c78ff40": "Shape",
+  "eb47c378bb8311fd": "Palette",
+  "affaa9baf4210546": "Default",
+  "8baf8bea22ea7642": "Approval required",
+  "b6b3688b79ff5a5f": "Auto-accept edits",
+  "5574c20e473ddb5b": "Full access",
+  "6848ee5c4ba6c5a9": "Dispatched coding tasks",
+  "5a9d5eba8361cd7d": "When this bot launches work in a code repository, it uses this machine and model.",
+  "3428bd37b3428473": "Coding worker model",
+  "f33c9ef945005320": "Same as bot",
+  "abf6d9a639f0797a": "Custom model",
+  "a09e056266fafc85": "Could not save room",
+  "4a493e5fa8a66b50": "Room updated",
+  "7cf761139392a912": "Room created",
+  "24c640222cbda0f4": "Edit group room",
+  "97914ecf7ce60793": "New group room",
+  "01bd63ff4f324cb5": "Room name",
+  "5d05dd84c50a8f84": "e.g. Incident War Room",
+  "7e804a3906657b31": "Select at least 1 bot",
+  "98ede0f36a09cb04": "Member bots",
+  "b4a94f153a54a6a8": "When no @mention",
+  "bb925f29fdeecec0": "Default responder",
+  "3ef8bda00bb43fbe": "Bot-to-bot @mentions",
+  "719b0c2acaaa2653": "Max auto-relay hops",
+  "4ed26aadf86dac90": "0 (Manual only)",
+  "2efd41fc5a8206a3": "Optional shared room rules",
+  "6bc1111e24338d8a": "Group rules (GROUP_SOUL)",
+  "3ad91d910f59c8f8": "e.g. Coordinator summarizes first, then asks @Reviewer to audit before concluding.",
+  "1ffabb22dbd93b96": "Save room",
+  "765cff869ed51b4e": "Create room",
+  "61af4ddcba1d1326": "Bring multiple bots into one shared conversation. Mention @BotName to route in parallel or let bots hand off to each other.",
+  "68e0659cf15860dd": "Could not send message",
+  "06b05ee387a8419e": ["Delete room \"", ["name"], "\"?"],
+  "3e3f1452b0a1290e": "Room history will be removed. Individual bot workspaces stay intact.",
+  "992b4806dd69152a": "Group room",
+  "11119f783bf35035": "Edit room",
+  "12f84c5082d21f34": "Delete room",
+  "fc2e8e2e667b0493": "Message this room… Use @BotName to address specific bots",
+  "9957b557a1d24758": "Group room not found",
+  "ded63faf92c25ef3": "This group may have been deleted or its environment is disconnected.",
+  "181bb62686f932c9": "Back to bots",
+  "3305867774a300d2": "Mention one or more bots with @Name to run them in parallel, or send a message directly to the default responder.",
+  "b506051a16983f66": [
+    "Relay #",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "76c7db717571ae61": "Thinking…",
+  "1168d0b54232a485": "Failed",
+  "9e6cc970d693dbd5": "Inspect thread",
+  "698df94cfb830a1c": "Search bots",
+  "7396d44bd1e6a2d7": "Clear search",
+  "c90b580124708145": "Create bot or group",
+  "60969cdbdd3d0399": "Approve pairing",
+  "35ae25bc6d1c99aa": "Reject pairing",
+  "96341a8125fa4375": "Bots & channels settings",
+  "9326a52bb3fdeb86": "Pending pairing requests",
+  "c8e7114581bb7d31": [
+    "Code ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "cf6c5b2311f8b587": "Pending task authorizations",
+  "7f87c9c0f051be86": "No bots configured on connected environments yet.",
+  "f05da3f95ff274ad": "Set up your first bot",
+  "9188f0608a8ebb58": "No matching bots",
+  "4ded69266072369e": "Working…",
+  "8a2e151cb9d41617": "Needs input",
+  "ab4347886f19c4cf": "Could not open bot chat",
+  "bbe0206d49272e4b": ["Delete \"", ["name"], "\"?"],
+  "9bde6407dffb803c": "Its channels will be disconnected and its workspace will be removed.",
+  "897448fff5f2b568": "Could not delete bot",
+  "6e7b06c34989f02a": ["Disconnect \"", ["name"], "\"?"],
+  "8cd5acfc085443f3": "Stored channel credentials will be removed.",
+  "a8252064cb8fbfe7": "Could not remove channel",
+  "36dcca17d8bd00f2": "Connection verified",
+  "d31228d4fc7f1fb6": "Connection test failed",
+  "43296edb24538b97": "Create a bot to start chatting in T3 Bot or connect messaging channel plugins.",
+  "7548c32017003410": "No bots yet",
+  "5991e35fd9760729": "Same model",
+  "263a68303cccdf1c": ["Actions for ", ["name"]],
+  "c60de310b3db4c73": "Channels",
+  "6d523f31139ac966": "Your bots work inside T3 Bot without any external channel. Add a channel plugin whenever you want to chat from IM.",
+  "5eb3c38dc88865ab": "No external channels connected",
+  "28a6f12ccddf0941": "Pending approvals",
+  "32a98881a4f5af2f": ["Pairing code ", ["code"], " via ", ["channel"]],
+  "1cd6832bb4d6c7e7": "Persistent assistants with their own workspace (SOUL.md, IDENTITY.md, MEMORY.md) that chat directly in T3 Bot or over IM channels and dispatch coding work across machines.",
+  "c45458479459e3f9": "Chat",
+  "d90ba5c1e07608e0": "Add channel",
+  "aba29e77e52bca46": "Delete",
+  "e718eeb96bd9bc3e": [
+    "Dispatches to ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " (",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ")"
+  ],
+  "e011a44bb508c2fa": "Connect external messaging platforms through channel plugins.",
+  "b99e9f6eabb92275": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " active chats"
+  ],
+  "25a6b69df06bbf7f": "Could not save channel",
+  "9e65839c7aece410": "Channel updated",
+  "5fee85632b147be1": "Channel connected",
+  "14cc2ee03832b07a": "Edit channel",
+  "ecc6bd61b660e279": "Add channel",
+  "fdb07d6509f37d90": "Bot",
+  "d27b5e66940917fd": "Channel plugin",
+  "3102db7bb1c12a63": "Save channel",
+  "9c17738a6e3d2e21": "Connect channel",
+  "edd607ff0f3db59d": "Connect an external messaging channel plugin to this bot.",
+  "8600024cb69094eb": "Switch workspace mode (T3 Bot)",
+  "d41556b5b443cc2c": "Switch workspace mode (T3 Code)",
+  "c07446ba3a19fb30": [
+    "Requested by ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "bf46e8fef8b70c52": [
+    "From room ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "aa0beb480fc975a6": [
+    "Sent via ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "e4768b1549301dab": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " via ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "1965e4a5e94432e2": "Bots & channels",
+  "b21b1e0ba989ba79": "bot feishu lark channel pairing allowlist avatar long connection oncall assistant",
+  "bf22bdba7a344153": "Feishu / Lark",
+  "c2e2337c8269aec5": "Long Connection WebSocket (no public webhook or port forwarding required)",
+  "919a41ec52e9da4a": "Channel name",
+  "4bee2013efaedba8": "e.g. Engineering Feishu",
+  "f192f7e4f4668515": "Leave blank to keep",
+  "8f95ab7d2499770f": "App Secret",
+  "4b7cb4af9d067cb2": "Stored encrypted",
+  "1da99fb9dab8c684": "Platform",
+  "ca441e3a3d9d1111": "Direct messages",
+  "298f5402ce9cb7d3": "Lark (International)",
+  "618c5ec1e36b5fde": "Feishu (China)",
+  "c96e019b22b8ce38": "Allowlist only",
+  "4fa8185d68804f61": "Pairing approval",
+  "c9e6cde3eac01132": "Feishu (China)",
+  "ab9948d843bc7efb": "Lark (International)",
+  "7864dab65202344e": "Pairing approval",
+  "01af3976adca51e0": "Allowlist only",
+  "20fdf6ce94f378bc": "Require @mention in groups",
+  "bc48cff4dfd23ebb": "Only reply in group chats when explicitly mentioned.",
+  "ebe623df77d4fc44": "Telegram",
+  "668a4e3925941a9e": "Uses Telegram Bot API long polling (no public webhook URL required).",
+  "8c156b6dee413a9e": "e.g. Personal Telegram",
+  "cff321791cd4c41e": "From @BotFather",
+  "d81cf5193abf0a3a": "Bot token",
+  "ddcc7cc82926ea81": "Optional · Auto-detected",
+  "fcd1ceb74fd13723": "Bot username",
+  "53ee5205686a8828": "Optional · Custom Bot API proxy",
+  "43f1e517b0d8f644": "API base URL",
+  "74fe03928baab5e6": "Only respond in group chats when the bot is explicitly mentioned or replied to."
 }

@@ -242,6 +242,15 @@
   ],
   "packageOverrides": [
     {
+      "name": "@winkfold/avatars",
+      "version": "2.0.0",
+      "sourceUrl": "https://github.com/adityakodez/winkfold",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2026 Aditya"]
+      }
+    },
+    {
       "name": "entities",
       "version": "8.1.0",
       "license": "BSD-2-Clause",

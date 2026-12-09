@@ -64,6 +64,7 @@ import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import {
   ArrowLeftIcon,
+  BotIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
   CheckIcon,
@@ -107,6 +108,7 @@ import { useAtomValue } from "@effect/atom-react";
 
 import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
+import { useSidebarWorkspaceModeStore } from "../state/bots";
 import { useDesktopLocalBootstraps } from "../connection/useDesktopLocalBootstraps";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useOpenPanelPullRequestUrl } from "../hooks/useOpenPanelPullRequestUrl";
@@ -547,6 +549,8 @@ function OpenCommandPaletteDialog(props: {
     reportFailure: false,
   });
   const desktopLocalBootstraps = useDesktopLocalBootstraps();
+  const sidebarWorkspaceMode = useSidebarWorkspaceModeStore((s) => s.mode);
+  const setSidebarWorkspaceMode = useSidebarWorkspaceModeStore((s) => s.setMode);
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const settingsSearchItems = useCommandPaletteSettingsItems(deferredQuery.trim().length > 0);
   const { activeDraftThread, activeThread, defaultProjectRef, handleNewThread } =
@@ -1962,6 +1966,18 @@ function OpenCommandPaletteDialog(props: {
       },
     });
   }
+
+  actionItems.push({
+    kind: "action",
+    value: "action:toggle-bot-workspace",
+    searchTerms: ["bot", "bots", "feishu", "channel", "workspace", "t3 bot", "t3 code"],
+    title:
+      sidebarWorkspaceMode === "bot" ? gt`Switch sidebar to T3 Code` : gt`Switch sidebar to T3 Bot`,
+    icon: <BotIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      setSidebarWorkspaceMode(sidebarWorkspaceMode === "bot" ? "code" : "bot");
+    },
+  });
 
   actionItems.push({
     kind: "action",

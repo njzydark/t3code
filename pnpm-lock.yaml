@@ -687,6 +687,9 @@ importers:
       '@tabler/icons-react-native':
         specifier: ^3.44.0
         version: 3.44.0(react-native-svg@15.16.1(patch_hash=97176e038999aa0812084a77d377c1608f734b186a50529b6b7abec74eff49d8)(react-native@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(react@19.3.0)
+      '@winkfold/avatars':
+        specifier: ^2.0.0
+        version: 2.0.0(react@19.3.0)
       clsx:
         specifier: ^2.1.1
         version: 2.1.1
@@ -1440,6 +1443,9 @@ importers:
       '@tiptap/starter-kit':
         specifier: ^3.31.3
         version: 3.31.3
+      '@winkfold/avatars':
+        specifier: ^2.0.0
+        version: 2.0.0(react@19.3.0)
       canvas-confetti:
         specifier: 1.9.4
         version: 1.9.4
@@ -8810,6 +8816,15 @@ packages:
 
   '@webgpu/types@0.1.74':
     resolution: {integrity: sha512-lgiI4hbuLcI9unnm2cL/tvCaQU45dp0xcLWJh5uB/9MBGvIA4F8XIk7nSiBeg+K4xWGYwgZKn80LmERI5CxoTA==}
+
+  '@winkfold/avatars@2.0.0':
+    resolution: {integrity: sha512-drfi+UEXQ3yIO/1Uhs99kMI35onWmqlp+bpm6snC+5ZihrMvhftogVH8pHSM4uH3R6K/BQM6aw/Db+UsJPBqFA==}
+    engines: {node: '>=18.0.0'}
+    peerDependencies:
+      react: '>=18.0.0'
+    peerDependenciesMeta:
+      react:
+        optional: true
 
   '@workflow/serde@4.1.0':
     resolution: {integrity: sha512-pav4F2BoirECWR7Nf1TKt+2eETcBj7jj4cBefQ8VXQCA6NPkaKeLfj/zMgi+3zYV5ZIBT4GuUiphsj0/b9hPQQ==}
@@ -20299,6 +20314,10 @@ snapshots:
   '@vue/shared@3.5.45': {}
 
   '@webgpu/types@0.1.74': {}
+
+  '@winkfold/avatars@2.0.0(react@19.3.0)':
+    optionalDependencies:
+      react: 19.3.0
 
   '@workflow/serde@4.1.0': {}
 
