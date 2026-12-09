@@ -349,6 +349,7 @@ export type SettingsRoutes = {
     readonly tracker: string;
     readonly accountId?: string;
   };
+  Bots: undefined;
   ScheduledTasks: undefined;
   Tools: undefined;
   /** The MCP server form, on the draft `startMcpServerEditor` made. */

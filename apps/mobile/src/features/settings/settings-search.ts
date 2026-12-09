@@ -132,6 +132,14 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`gateway`,
     msg({ context: "settings search keyword" })`connector`,
   ],
+  SettingsBots: [
+    msg({ context: "settings search keyword" })`bots`,
+    msg({ context: "settings search keyword" })`feishu`,
+    msg({ context: "settings search keyword" })`lark`,
+    msg({ context: "settings search keyword" })`channels`,
+    msg({ context: "settings search keyword" })`pairing`,
+    msg({ context: "settings search keyword" })`avatar`,
+  ],
   SettingsScheduledTasks: [
     msg({ context: "settings search keyword" })`automations`,
     msg({ context: "settings search keyword" })`schedule`,
