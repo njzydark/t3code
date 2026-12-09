@@ -90,4 +90,110 @@ describe("resolveUserMessagePresentation", () => {
       }),
     ).toEqual({ text: "Why?", attribution: "guest", scheduledTaskId: undefined, guestName: "Sam" });
   });
+
+  it("strips Bot channel sender envelopes and exposes channelOrigin", () => {
+    expect(
+      resolveUserMessagePresentation({
+        role: "user",
+        createdBy: "user",
+        creationSource: "server",
+        text: "[bot_instructions]\nBe concise.\n[/bot_instructions]\n\n[channel_sender: ou_123 | id: ou_123 | channel: feishu:direct | trust: owner]\n\n[quoted_message]\nPrev\n[/quoted_message]\n\nhello",
+      }),
+    ).toEqual({
+      text: "hello",
+      attribution: null,
+      scheduledTaskId: undefined,
+      channelOrigin: {
+        channelKind: "feishu",
+        chatKind: "direct",
+        senderName: "ou_123",
+        trust: "owner",
+      },
+    });
+  });
+
+  it("strips Bot collaboration envelopes and exposes bot channelOrigin", () => {
+    expect(
+      resolveUserMessagePresentation({
+        role: "user",
+        createdBy: "agent",
+        creationSource: "mcp",
+        text: "[bot_instructions]\nFocus on security.\n[/bot_instructions]\n\n[bot_collaboration | from: Oncall Assistant | kind: handoff | trust: owner | hop: 1/3]\n\nAudit the OAuth callback handler",
+      }),
+    ).toEqual({
+      text: "Audit the OAuth callback handler",
+      attribution: null,
+      scheduledTaskId: undefined,
+      channelOrigin: {
+        channelKind: "bot",
+        chatKind: "handoff",
+        senderName: "Oncall Assistant",
+        trust: "owner",
+      },
+    });
+  });
+
+  it("strips mentioned_bots and bot_room envelopes cleanly", () => {
+    expect(
+      resolveUserMessagePresentation({
+        role: "user",
+        createdBy: "user",
+        creationSource: "server",
+        text: "[mentioned_bots: Security Bot (bot:sec) — collaborate with them via t3_bot_ask]\n\n[channel_sender: Alice | id: 42 | channel: telegram:direct | trust: owner]\n\nAsk @Security Bot to review",
+      }),
+    ).toEqual({
+      text: "Ask @Security Bot to review",
+      attribution: null,
+      scheduledTaskId: undefined,
+      channelOrigin: {
+        channelKind: "telegram",
+        chatKind: "direct",
+        senderName: "Alice",
+        trust: "owner",
+      },
+    });
+
+    expect(
+      resolveUserMessagePresentation({
+        role: "user",
+        createdBy: "user",
+        creationSource: "server",
+        text: "[bot_room | room: Incident War Room | members: @Oncall, @Reviewer | hop: 0/2]\n\n[room_rules]\nCoordinate.\n[/room_rules]\n\n[room_transcript]\n- You: Hi\n[/room_transcript]\n\nUser: Check error spike",
+      }),
+    ).toEqual({
+      text: "User: Check error spike",
+      attribution: null,
+      scheduledTaskId: undefined,
+      channelOrigin: {
+        channelKind: "room",
+        chatKind: "group",
+        senderName: "Incident War Room",
+        trust: "owner",
+      },
+    });
+    expect(
+      resolveUserMessagePresentation({
+        role: "user",
+        createdBy: "agent",
+        creationSource: "server",
+        text: "[Bot collaboration completed] (From Oncall Assistant):\n\nI am Oncall Assistant.",
+      }),
+    ).toEqual({
+      text: "I am Oncall Assistant.",
+      attribution: "agent",
+      scheduledTaskId: undefined,
+    });
+
+    expect(
+      resolveUserMessagePresentation({
+        role: "user",
+        createdBy: "user",
+        text: '@"Oncall Assistant" who are you?',
+      }),
+    ).toEqual({
+      text: "@Oncall Assistant who are you?",
+      attribution: null,
+      scheduledTaskId: undefined,
+    });
+  });
 });
