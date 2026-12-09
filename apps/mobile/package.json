@@ -81,6 +81,7 @@
     "@t3tools/relay-transport": "workspace:*",
     "@t3tools/shared": "workspace:*",
     "@tabler/icons-react-native": "^3.44.0",
+    "@winkfold/avatars": "^2.0.0",
     "clsx": "^2.1.1",
     "diff": "8.0.3",
     "effect": "catalog:",
