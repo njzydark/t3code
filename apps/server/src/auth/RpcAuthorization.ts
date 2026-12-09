@@ -1,4 +1,5 @@
 import {
+  BOT_SERVER_RPC_SCOPES,
   CLIENT_GUARDED_RPC_SCOPES,
   type DeviceListInput,
   clientRpcRequiredScopes,
@@ -156,6 +157,7 @@ export const RPC_REQUIRED_SCOPES = {
   // Delivery logs hold request bodies, so they need the same scope as the URL.
   [WS_METHODS.scheduledTasksListWebhookDeliveries]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksGetWebhookDelivery]: AuthOrchestrationOperateScope,
+  ...BOT_SERVER_RPC_SCOPES,
   [WS_METHODS.selfHostedRelaySubscribe]: AuthRelayReadScope,
   [WS_METHODS.selfHostedRelayDirectory]: AuthRelayReadScope,
   [WS_METHODS.selfHostedRelayUpdate]: AuthRelayConfigureScope,

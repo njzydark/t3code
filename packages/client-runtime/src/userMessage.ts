@@ -32,6 +32,91 @@ export const IDLE_COMPACTION_TITLES = {
 
 const LEGACY_AUTOMATION_PREFIX = /^\[Triggered by schedule task: [^\r\n]+\]\r?\n\r?\n/;
 const LEGACY_AUTOMATION_MESSAGE_ID = /^scheduled-task-message:(.+):\d+:(?:scheduled|manual)$/;
+const BOT_INSTRUCTIONS_PREFIX =
+  /^\[bot_instructions\]\r?\n[\s\S]*?\r?\n\[\/bot_instructions\]\r?\n\r?\n/;
+const MENTIONED_BOTS_PREFIX = /^\[mentioned_bots:[^\r\n]*\]\r?\n\r?\n/i;
+const CHANNEL_SENDER_PREFIX =
+  /^\[channel_sender:\s*([^|\r\n]+?)\s*\|\s*id:\s*([^|\r\n]+?)\s*\|\s*channel:\s*([a-z0-9_-]+):([a-z0-9_-]+)\s*\|\s*trust:\s*([a-z0-9_-]+)\]\r?\n\r?\n/i;
+const BOT_COLLABORATION_PREFIX =
+  /^\[bot_collaboration\s*\|\s*from:\s*([^|\r\n]+?)\s*\|\s*kind:\s*(question|handoff)\s*\|\s*trust:\s*([a-z0-9_-]+)\s*\|\s*hop:\s*\d+\/\d+\]\r?\n\r?\n/i;
+const BOT_ROOM_PREFIX =
+  /^\[bot_room\s*\|\s*room:\s*([^|\r\n]+?)\s*\|\s*members:\s*([^|\r\n]*?)\s*\|\s*hop:\s*\d+\/\d+\]\r?\n\r?\n/i;
+const BOT_WAKE_PREFIX =
+  /^(?:\[(?:Bot collaboration|Background task)[^\r\n]*\][^\r\n]*:|Dispatched task[^\r\n]*:)\r?\n\r?\n/i;
+const CHANNEL_CONTEXT_BLOCK =
+  /^\[(?:recent_group_context|quoted_message|room_transcript|room_rules)\]\r?\n[\s\S]*?\r?\n\[\/(?:recent_group_context|quoted_message|room_transcript|room_rules)\]\r?\n\r?\n/;
+
+export interface UserMessageChannelOrigin {
+  readonly channelKind: string;
+  readonly chatKind: string;
+  readonly senderName: string;
+  readonly trust: string;
+}
+
+function parseChannelSenderEnvelope(rawText: string): {
+  readonly text: string;
+  readonly channelOrigin: UserMessageChannelOrigin;
+} | null {
+  let cursor = rawText;
+  const instructionsMatch = BOT_INSTRUCTIONS_PREFIX.exec(cursor);
+  if (instructionsMatch !== null) {
+    cursor = cursor.slice(instructionsMatch[0].length);
+  }
+  const mentionedMatch = MENTIONED_BOTS_PREFIX.exec(cursor);
+  if (mentionedMatch !== null) {
+    cursor = cursor.slice(mentionedMatch[0].length);
+  }
+  const senderMatch = CHANNEL_SENDER_PREFIX.exec(cursor);
+  if (senderMatch !== null) {
+    cursor = cursor.slice(senderMatch[0].length);
+    while (true) {
+      const blockMatch = CHANNEL_CONTEXT_BLOCK.exec(cursor);
+      if (blockMatch === null) break;
+      cursor = cursor.slice(blockMatch[0].length);
+    }
+    return {
+      text: cursor,
+      channelOrigin: {
+        senderName: senderMatch[1]!.trim(),
+        channelKind: senderMatch[3]!.toLowerCase(),
+        chatKind: senderMatch[4]!.toLowerCase(),
+        trust: senderMatch[5]!.toLowerCase(),
+      },
+    };
+  }
+  const collabMatch = BOT_COLLABORATION_PREFIX.exec(cursor);
+  if (collabMatch !== null) {
+    cursor = cursor.slice(collabMatch[0].length);
+    return {
+      text: cursor,
+      channelOrigin: {
+        senderName: collabMatch[1]!.trim(),
+        channelKind: "bot",
+        chatKind: collabMatch[2]!.toLowerCase(),
+        trust: collabMatch[3]!.toLowerCase(),
+      },
+    };
+  }
+  const roomMatch = BOT_ROOM_PREFIX.exec(cursor);
+  if (roomMatch !== null) {
+    cursor = cursor.slice(roomMatch[0].length);
+    while (true) {
+      const blockMatch = CHANNEL_CONTEXT_BLOCK.exec(cursor);
+      if (blockMatch === null) break;
+      cursor = cursor.slice(blockMatch[0].length);
+    }
+    return {
+      text: cursor,
+      channelOrigin: {
+        senderName: roomMatch[1]!.trim(),
+        channelKind: "room",
+        chatKind: "group",
+        trust: "owner",
+      },
+    };
+  }
+  return null;
+}
 
 export function resolveUserMessageFileCards(message: {
   readonly text: string;
@@ -73,6 +158,8 @@ export function resolveUserMessagePresentation(message: {
   readonly scheduledTaskId: ScheduledTaskId | undefined;
   /** Set when `attribution` is "guest". */
   readonly guestName?: string;
+  /** Set when the message originated from an external Bot channel (e.g. Feishu). */
+  readonly channelOrigin?: UserMessageChannelOrigin;
 } {
   if (message.role !== "user") {
     return { text: message.text, attribution: null, scheduledTaskId: undefined };
@@ -85,6 +172,15 @@ export function resolveUserMessagePresentation(message: {
       attribution: "guest",
       scheduledTaskId: undefined,
       guestName: guest.name,
+    };
+  }
+  const channelEnvelope = parseChannelSenderEnvelope(message.text);
+  if (channelEnvelope !== null) {
+    return {
+      text: isAttachmentOnlyBootstrapPrompt(channelEnvelope.text) ? "" : channelEnvelope.text,
+      attribution: null,
+      scheduledTaskId: undefined,
+      channelOrigin: channelEnvelope.channelOrigin,
     };
   }
   if (message.scheduledTaskId !== undefined) {
@@ -105,9 +201,22 @@ export function resolveUserMessagePresentation(message: {
       scheduledTaskId: legacyTaskId === undefined ? undefined : ScheduledTaskId.make(legacyTaskId),
     };
   }
+  if (
+    BOT_WAKE_PREFIX.test(message.text) &&
+    (message.createdBy === "agent" || message.createdBy === "system")
+  ) {
+    return {
+      text: message.text.replace(BOT_WAKE_PREFIX, ""),
+      attribution: "agent",
+      scheduledTaskId: undefined,
+    };
+  }
+  const cleanText = isAttachmentOnlyBootstrapPrompt(message.text)
+    ? ""
+    : message.text.replace(/@"([^"\r\n]+)"/g, "@$1");
   return {
     // The agent needs words to start a turn; people sent only the attachments.
-    text: isAttachmentOnlyBootstrapPrompt(message.text) ? "" : message.text,
+    text: cleanText,
     attribution:
       message.createdBy !== "agent"
         ? null

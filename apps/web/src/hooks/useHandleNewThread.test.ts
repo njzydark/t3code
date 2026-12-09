@@ -169,7 +169,9 @@ vi.mock("@effect/atom-react", () => ({
   useAtomValue: (atom: unknown) =>
     atom === "primary-settings"
       ? { newWorktreesStartFromOrigin: !testState.targetSettings.newWorktreesStartFromOrigin }
-      : testServerConfigs(),
+      : atom === "bots-aggregated"
+        ? { workspaceProjectKeys: new Set<string>() }
+        : testServerConfigs(),
 }));
 vi.mock("@t3tools/client-runtime/environment", () => ({
   scopedProjectKey: (ref: { environmentId: string; projectId: string }) =>
@@ -211,6 +213,10 @@ vi.mock("react-dom", () => ({ flushSync: (update: () => void) => update() }));
 vi.mock("react", () => ({
   useCallback: <T>(callback: T) => callback,
   useMemo: <T>(factory: () => T) => factory(),
+}));
+vi.mock("../state/bots", () => ({
+  botClients: { aggregated: "bots-aggregated" },
+  isBotWorkspaceProject: () => false,
 }));
 vi.mock("../components/Sidebar.logic", () => ({
   orderItemsByPreferredIds: ({ items }: { items: unknown[] }) => items,

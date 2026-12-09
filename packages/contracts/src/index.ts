@@ -82,3 +82,5 @@ export * from "./settingsSecretValue.ts";
 export * from "./clientRpcPermissions.ts";
 export * from "./readAloud.ts";
 export * from "./selfHostedRelay.ts";
+export * from "./bot.ts";
+export * from "./botRpc.ts";
