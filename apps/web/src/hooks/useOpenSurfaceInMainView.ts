@@ -4,6 +4,7 @@ import { useNavigate } from "@tanstack/react-router";
 
 import { type LinkedThreadSurface, linkedThreadRouteParams } from "../linkedThreadSurface";
 import { type ThreadSurface, useRightPanelStore } from "../rightPanelStore";
+import { useSidebarWorkspaceModeStore } from "../state/bots";
 import { buildThreadRouteParams } from "../threadRoutes";
 
 /**
@@ -15,6 +16,7 @@ export function useOpenSurfaceInMainView(panelRef: ScopedThreadRef | null) {
   return (surface: ThreadSurface | LinkedThreadSurface) => {
     if (panelRef === null) return;
     useRightPanelStore.getState().closeSurface(panelRef, surface.id);
+    useSidebarWorkspaceModeStore.getState().setMode("code");
     if (surface.kind === "linked-thread") {
       void navigate({
         to: "/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId",

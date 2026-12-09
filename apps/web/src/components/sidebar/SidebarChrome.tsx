@@ -27,6 +27,7 @@ import {
 } from "../SidebarStageBackdrop";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { WorkspaceModeMenu } from "../bots/WorkspaceModeMenu";
 import {
   SidebarFooter,
   SidebarMenu,
@@ -195,7 +196,13 @@ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
   );
 }
 
-function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
+function SidebarBrandMark({
+  onBackdrop,
+  mode = "code",
+}: {
+  onBackdrop: boolean;
+  mode?: "code" | "bot";
+}) {
   return (
     <span className="inline-flex min-w-0 items-baseline gap-1 text-sm font-medium tracking-tight">
       <T3Wordmark aria-label="T3" className="h-[1cap] w-auto shrink-0" />
@@ -206,7 +213,7 @@ function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
         )}
       >
         {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product wordmark */}
-        {"Code"}
+        {mode === "bot" ? "Bot" : "Code"}
       </span>
     </span>
   );

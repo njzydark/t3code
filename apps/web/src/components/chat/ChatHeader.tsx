@@ -1,5 +1,6 @@
 import {
   AuthOrchestrationOperateScope,
+  type BotProfile,
   type EnvironmentId,
   type ScopedThreadRef,
   type ThreadId,
@@ -29,6 +30,8 @@ import {
 import { flushSync } from "react-dom";
 import { isTrailingDoubleClick } from "../Sidebar.logic";
 import { Badge } from "../ui/badge";
+import type { BotAvatarVisualState } from "@t3tools/client-runtime/bot-avatar";
+import { BotAvatar } from "../bots/BotAvatar";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import { toastManager } from "../ui/toast";
 import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
@@ -63,6 +66,10 @@ interface ChatHeaderProps {
   activeThreadLinkOrigin?: string | null | undefined;
   isServerThread: boolean;
   activeProject: EnvironmentProject | null;
+  activeBot?: {
+    readonly profile: BotProfile;
+    readonly avatarState: BotAvatarVisualState;
+  } | null;
   parentThreadLink: { threadId: ThreadId; title: string } | null;
   onOpenThread: (threadId: ThreadId) => void;
   rightPanelOpen: boolean;
@@ -89,6 +96,7 @@ export const ChatHeader = memo(function ChatHeader({
   activeThreadLinkOrigin,
   isServerThread,
   activeProject,
+  activeBot,
   parentThreadLink,
   onOpenThread,
   rightPanelOpen,

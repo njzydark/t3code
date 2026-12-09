@@ -388,6 +388,8 @@ import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
 import { resolveScrollToEndClearance } from "./composerFooterLayout";
 import { ChatHeader } from "./chat/ChatHeader";
+import { useSidebarWorkspaceModeStore } from "../state/bots";
+import { useActiveBotContext } from "./bots/useActiveBotContext";
 import { useSideChat } from "./chat/useSideChat";
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
 import { useOpenSurfaceInMainView } from "../hooks/useOpenSurfaceInMainView";
@@ -402,6 +404,7 @@ import {
   WorkspaceTitlebarControls,
 } from "./chat/PanelLayoutControls";
 import type { ExpandedImagePreview } from "./chat/ExpandedImagePreview";
+import { BotDetailsPanel } from "./bots/BotDetailsPanel";
 import { ThreadDetailsPanel } from "./chat/ThreadDetailsPanel";
 import { NoActiveThreadState } from "./NoActiveThreadState";
 import {
@@ -2430,6 +2433,27 @@ export default function ChatView(props: ChatViewProps) {
       ? activePreviewMiniPlayer
       : null;
   const canvasPreview = useThreadPreviewCanvasSource(activeThreadRef, shownPreviewMiniPlayer);
+  const { dispatchedFromBot, matchedBotEntry, activeBotSummary } = useActiveBotContext({
+    activeThread: activeThread ?? null,
+    activeThreadShell: activeThreadShell ?? null,
+    isServerThread,
+    hasPendingApprovals: pendingApprovals.length > 0,
+    hasPendingUserInputs: pendingUserInputs.length > 0,
+    isWorking,
+  });
+  // The header's breadcrumb opens a parent in this environment only.
+  const headerParentThreadLink =
+    parentSubagentThreadRef !== null
+      ? {
+          threadId: parentSubagentThreadRef.threadId,
+          title: parentSubagentThread?.title ?? gt`Parent thread`,
+        }
+      : dispatchedFromBot !== null
+        ? {
+            threadId: dispatchedFromBot.task.rootThreadId,
+            title: dispatchedFromBot.bot.profile.name,
+          }
+        : null;
   const detailsCardThread = embedded ? null : activeThreadRef;
   const threadPanelInlineOpen = useRightPanelStore((state) =>
     selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, detailsCardThread, "inline"),
@@ -3884,6 +3908,12 @@ export default function ChatView(props: ChatViewProps) {
         />
       </>
     ) : null;
+  const onOpenHeaderParentThreadStable = useStableCallback((targetThreadId: ThreadId) => {
+    if (dispatchedFromBot !== null && targetThreadId === dispatchedFromBot.task.rootThreadId) {
+      useSidebarWorkspaceModeStore.getState().setMode("bot");
+    }
+    onOpenRelatedThreadStable(targetThreadId);
+  });
   const resendAfterWorkLocally = () => {
     setWorkLocallyResendDraftId(null);
     void onComposerSendStable();
@@ -4220,8 +4250,9 @@ export default function ChatView(props: ChatViewProps) {
                   : (delegatedFromLabel ?? activeThreadShell.linkOrigin.label)
               }
               activeProject={activeProject ?? null}
+              activeBot={activeBotSummary}
               parentThreadLink={headerParentThreadLink}
-              onOpenThread={onOpenRelatedThreadStable}
+              onOpenThread={onOpenHeaderParentThreadStable}
               rightPanelOpen={inlineRightPanelOwnsTitleBar}
               // A pop-out is pinned to its thread, so its project is a label there.
               {...(poppedOut ? {} : { onNewThreadInProject: handleNewThreadInActiveProjectStable })}
@@ -4568,6 +4599,7 @@ export default function ChatView(props: ChatViewProps) {
                                 resumeCompactionTokens={resumeCompactionTokens}
                                 keepFullHistory={keepFullHistory}
                                 onToggleKeepFullHistory={toggleKeepFullHistoryStable}
+                                hideComposerControls={activeBotSummary !== null}
                                 sideChatAvailable={sideChat.available}
                                 sideChatDisabledReason={sideChatDisabledReason}
                                 onForkLatest={onForkLatest}
@@ -4774,7 +4806,15 @@ export default function ChatView(props: ChatViewProps) {
               />
             ) : null}
 
-            {embedded ? null : (
+            {embedded ? null : matchedBotEntry !== null ? (
+              <BotDetailsPanel
+                anchor={threadPanelPopoverAnchorRef}
+                bot={matchedBotEntry}
+                environmentId={detailsEnvironmentId}
+                handle={threadPanelPopoverHandle}
+                threadId={detailsThreadId}
+              />
+            ) : (
               <>
                 <BranchRestoreConfirmHost
                   threadKey={activeThreadKey}
