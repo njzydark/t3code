@@ -15,6 +15,8 @@ import {
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { useAuth, useUser } from "@clerk/expo";
+import { useAtomValue } from "@effect/atom-react";
+import { botClients } from "../../state/bots";
 import { useNavigation, useNavigationState } from "@react-navigation/native";
 import { use, type ComponentProps } from "react";
 import { Platform, View } from "react-native";
@@ -250,6 +252,7 @@ function useSettingsIndexSections(): SettingsListSection[] {
   ): SettingsListRow => ({ id: target, icon, label, target, ...extra });
   const serverPage = (target: SettingsPageTarget, icon: SettingsListRow["icon"], label: string) =>
     page(target, icon, label, { disabled: noServerTargets });
+  const botAttentionCount = useAtomValue(botClients.aggregated).attentionCount;
   // The same pages and groups as Settings on web, minus what mobile has no setting for.
   return [
     {
@@ -268,6 +271,12 @@ function useSettingsIndexSections(): SettingsListSection[] {
       rows: [
         serverPage("SettingsProviderAccounts", "person.crop.circle", gt`Providers`),
         serverPage("SettingsThreads", "text.bubble", gt`Threads`),
+        page(
+          "SettingsBots",
+          "robot",
+          gt`Bots & channels`,
+          botAttentionCount > 0 ? { value: String(botAttentionCount) } : undefined,
+        ),
         page("SettingsScheduledTasks", "clock", gt`Scheduled tasks`),
       ],
     },

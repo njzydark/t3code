@@ -13747,5 +13747,136 @@
   "56ef974c72b05473": "Ta foto",
   "b3e9819921187846": "Det gick inte att öppna kameran.",
   "ee904ce2d9eb12e8": "Det gick inte att läsa in den här bilden.",
-  "3b4425712658dc07": "Tillåt T3 Code att lägga till bilder i Inställningar."
+  "3b4425712658dc07": "Tillåt T3 Code att lägga till bilder i Inställningar.",
+  "1965e4a5e94432e2": "Bots & channels",
+  "d7ffdb5802166a68": "Connect an environment to configure bots and Feishu channels.",
+  "ab4347886f19c4cf": "Could not open bot chat",
+  "426df1de18b74783": "Could not save bot",
+  "5907308499b3bd71": "Could not connect Feishu channel",
+  "d31228d4fc7f1fb6": "Connection test failed",
+  "4181d81a1f143ef9": "Pending pairing approvals",
+  "7eff0b9e90b8cade": "Pending task authorizations",
+  "ffcfc3d5389fdadb": "Open chat",
+  "b0ce56a1d683f734": "Bot name (e.g. Oncall Assistant)",
+  "c2304f36924fa589": "Provider instance (e.g. claude)",
+  "b7d2b6e12d446e1c": "Model slug",
+  "2352233633bf8980": "Optional role instructions or playbook prefix...",
+  "06eb2ab9ccc44474": "Inherit all skills",
+  "c96e019b22b8ce38": "Allowlist only",
+  "42c7696f572571be": "Allowed skill names, comma-separated",
+  "a56b5480170c57e6": "Update bot",
+  "8866d9e772241d4d": "Create bot",
+  "bb6928620978a576": "Feishu channels",
+  "4bd6d5c945dae995": "Test",
+  "34adb933ad94e9b8": "Connect Feishu Bot (Long Connection)",
+  "78642ea2b338585a": "Channel label",
+  "951072ca820f7209": "Feishu App ID (cli_...)",
+  "18b335c0bcd217b6": "Feishu App Secret",
+  "5983e8d7191dabe0": "Feishu (CN)",
+  "1f4869bac19d832c": "Lark (Global)",
+  "27e64fb1335ca9b6": "Require @mention in groups",
+  "7c7d6a80845ad75e": "Connect Feishu Bot",
+  "339dd52fb9919edc": "Group rooms",
+  "55430870ea52a7ef": "bots",
+  "cf53178e36fcbb3a": "feishu",
+  "a9850de27bc97a2c": "lark",
+  "dd03d90dbffd3e35": "channels",
+  "0463f2c27e7f6cdb": "pairing",
+  "054213ffb2052096": "T3 Bot",
+  "28a6f12ccddf0941": "Pending approvals",
+  "03027d58fe8e299a": "Bots",
+  "f4c389fa7e64b191": "Configure bots & channels",
+  "c934da5324458f35": "Thinking…",
+  "aa8714c2b40f8519": "Message room…",
+  "7dff792454598208": "Room name (e.g. Incident War Room)",
+  "765cff869ed51b4e": "Create room",
+  "97914ecf7ce60793": "New group room",
+  "1d32d7872849d221": "Manage bots & channels",
+  "c8e7114581bb7d31": [
+    "Code ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "13148caee6dc67e0": "No bots configured yet.",
+  "4d77a38894f8c458": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " running ·",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "7432a9f4a696b072": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "/",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " online ·",
+    " ",
+    {
+      "i": 3,
+      "v": "v"
+    }
+  ],
+  "c6da2ce4a895b899": "No messages yet. Mention @BotName to route to specific bots.",
+  "9e6cc970d693dbd5": "Inspect thread",
+  "cd3b32f027da5e40": ["Saved bot \"", ["name"], "\"."],
+  "1fec8147860b8cd3": "Failed to save bot configuration.",
+  "ba3b2fa7f29feaba": ["Saved Feishu channel \"", ["name"], "\"."],
+  "1a4c2cb7782918a0": "Failed to save Feishu channel.",
+  "ceefc9ae1d57c897": ["Saved Telegram channel \"", ["name"], "\"."],
+  "a44c693560e2b140": "Failed to save Telegram channel.",
+  "aa03bb2667a43532": "Connection test failed.",
+  "3dbbd9963e03c6a3": "Randomize avatar",
+  "bfe26ebd9eb97d4f": "Default",
+  "a400c4040bb2a105": "Approval",
+  "dbb9037afdecdce9": "Full",
+  "986fa34c62776815": "Telegram channel label",
+  "6465f7ebebec7d38": "Telegram Bot Token (from @BotFather)",
+  "297fa8daf484fb67": "Bot username (optional)",
+  "a1cfc1a117e7dba9": "Connect Telegram Bot",
+  "45afe2f6ac94261f": "Connect to an environment to manage bots and Feishu channels.",
+  "51dac594b485e094": [
+    "Code ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " ·",
+    " ",
+    {
+      "i": 3,
+      "v": "v"
+    }
+  ],
+  "0c17e752e81a0b99": "Inherit all skills",
+  "01af3976adca51e0": "Allowlist only",
+  "bf2e7bd0c2415001": "Connect channel",
+  "4f00c1f84b679f26": "Feishu / Lark",
+  "992c399ae0c7f012": "Telegram",
+  "9f17bd6974a7278b": "Feishu (CN)",
+  "fde0e2e9b472f0c9": "Lark (Global)",
+  "20fdf6ce94f378bc": "Require @mention in groups",
+  "e06a6e80ec465879": "avatar"
 }

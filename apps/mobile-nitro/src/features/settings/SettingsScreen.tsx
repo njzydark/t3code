@@ -106,6 +106,8 @@ function selectedSettingsRowId(detail: SelectedSplitDetail | null): string | nul
       return "providers";
     case "ServerSettings":
       return typeof detail.params.page === "string" ? detail.params.page : null;
+    case "Bots":
+      return "bots";
     case "ScheduledTasks":
     case "ScheduledTask":
       return "scheduled-tasks";
@@ -376,6 +378,19 @@ function settingsSections(input: {
             msg({ context: "settings search keyword" })`auto-settle`,
           ],
           open: serverPage("threads"),
+        },
+        {
+          id: "bots",
+          icon: "robot",
+          title: m(msg("Bots & channels")),
+          terms: [
+            msg({ context: "settings search keyword" })`bots`,
+            msg({ context: "settings search keyword" })`feishu`,
+            msg({ context: "settings search keyword" })`lark`,
+            msg({ context: "settings search keyword" })`channels`,
+            msg({ context: "settings search keyword" })`pairing`,
+          ],
+          open: openPage("Bots"),
         },
         {
           id: "scheduled-tasks",
