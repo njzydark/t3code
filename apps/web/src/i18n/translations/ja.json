@@ -6352,6 +6352,8 @@
   "cb786d50180baabf": "使用量を開く",
   "43bf8f748f083289": "次のワークスペース領域にフォーカス",
   "b67bb846c01caafa": "前のワークスペース領域にフォーカス",
+  "05bc71b3eee7a171": "Switch sidebar to T3 Code",
+  "32521f536391388e": "Switch sidebar to T3 Bot",
   "534ca1f3a56c84db": "設定を開く",
   "61baf378ec5ec79b": "プロジェクトのピン留めを解除",
   "518bcedca1107e81": "プロジェクトをピン留め",
@@ -8865,6 +8867,326 @@
   "984c25ffcae69300": "バックエンドを追加",
   "08570ee0982df89d": "ペアリングしています...",
   "3bbae7c96b6cbfc3": "アプリを開く",
+  "7303b338d28708e9": ["Bot ", ["label"]],
+  "96ac26b81736a376": "Open bot",
+  "f25471213ca96994": "Bot configuration",
+  "5d41a28f73d0aa04": "Configure bot",
+  "a0d15a596fa4acb4": "Manage bot channels",
+  "2be4791c4a74efb8": ["Mirror replies to ", ["channel"]],
+  "7700393d622812ed": ["Unbind ", ["channel"]],
+  "e45b4d9ca9e7f6bf": "Dispatched tasks",
+  "8ecb601325fea12b": [["title"], " を開く"],
+  "a400c4040bb2a105": "Approval",
+  "6d2537bcb225589c": "Conversations",
+  "1103690bb29e22be": "Bot conversations",
+  "a2be1b2b273dc571": "New topic",
+  "79bf832715a9b6f2": "Synced with IM channel",
+  "5e4ba6ce03a0548c": "Group",
+  "769bbf449ffebcad": "Collab",
+  "82a3df936f84a7e2": "Workspace files",
+  "89257a5d2d21ec89": "Schedules",
+  "891b5a9ab2a457fa": "Auto-accept",
+  "782f53e41d8cb118": "フルアクセス",
+  "efee392ab0f7d524": "Configure bot model, thinking effort & dispatch policy",
+  "8e370537f1c28370": "App only",
+  "4f368c7c0fc07437": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "/",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " online"
+  ],
+  "21e5decb8e64ab36": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "/",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " channels connected"
+  ],
+  "cee5d8fdce6f258e": "Manage channel plugins or permissions in Bot settings",
+  "a0d6f6b98a8bdd1f": [
+    "Mirror to ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "cacecce216f663de": "Unbind channel from this chat",
+  "e5e51879f9ab517f": "The next message from IM will rebind cleanly",
+  "1358200b05e40fd9": "Dispatched tasks",
+  "60d0b30642b6a0bc": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " waiting"
+  ],
+  "75f16d657263dc00": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " running"
+  ],
+  "89dbdb4e59a009c0": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " が失敗しました"
+  ],
+  "7170c793cb046733": "No coding tasks dispatched yet.",
+  "313ef22fca4bbc83": [
+    "Bot collaboration · ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ·",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "4ad86aa036c00b7d": [
+    "Subagent · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "873aadf648e66268": "Click to inspect side by side",
+  "28d123ab4d64cf98": [
+    "さらに ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " 件を表示"
+  ],
+  "8ede93b4b85b5676": "Conversations",
+  "c6067013fe092442": "New topic",
+  "f1d73d0752d427dd": "Start a side chat",
+  "d5a000be3f95b665": "Shares this bot's memory without changing IM Home Chat",
+  "9f54c48b845bc07e": "Workspace files",
+  "650f79d2ed2d4b82": "Schedules",
+  "9f90d63bcad3e2a7": "Manage",
+  "5e14c37f0c40a790": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "/",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " ",
+    "active"
+  ],
+  "03027d58fe8e299a": "Bots",
+  "6abb4d66d16cb132": "Pick a bot to chat",
+  "fead2da31d774527": "No bots yet",
+  "5c598748a74560a1": "Select a bot or group from the sidebar, or create a new one.",
+  "540f002722b4dc19": "Create a bot with its own memory and workspace, then connect Feishu or Telegram.",
+  "15803be23a4fc975": "New bot",
+  "16ffdfec60df751d": "Create bot",
+  "f890146a188a88d1": "New group",
+  "4bfd3bf7360147ba": "Bots & channels",
+  "b2c2df232fc690b2": "Parent bot",
+  "f3eb63a40aa555df": ["Open parent bot: ", ["name"]],
+  "2f1a4d8fb2cd6bd3": "Bot collaboration request · Click to return to caller",
+  "450b3642f8e7497a": "Dispatched by this bot · Click to open parent bot",
+  "426df1de18b74783": "Could not save bot",
+  "b0b94b3c193ed2e9": "Bot updated",
+  "c0dc0dc0400d3330": "Bot created",
+  "33c1c64b13b7c2ba": "Edit bot",
+  "22bce906cfb793b2": "New bot",
+  "3225cee4e14e0c49": "Customize bot avatar",
+  "3dbbd9963e03c6a3": "Randomize avatar",
+  "0080f8361e0dba82": "Default palette",
+  "1381f649a54865d2": "名前",
+  "924fa9135680abd4": "e.g. Oncall Assistant",
+  "38825c732f38b796": "Synced immediately to active chats",
+  "6dd260b8eb053dba": "Model & thinking effort",
+  "02500a14e0269413": "Permission ceiling",
+  "5cf52d04c7719d6e": "Target machine",
+  "4a105e260319a8b0": "Coding worker model mode",
+  "2768a511e9d50e90": "Optional · Also reads SOUL.md & MEMORY.md",
+  "75c31febdd7180d7": "Extra instructions",
+  "e8939001f3c5776a": "Optional role-specific instructions appended to this bot's workspace guide.",
+  "6fbb816eb0f0944c": "Save bot",
+  "8866d9e772241d4d": "Create bot",
+  "003808e1ba6b0160": "Blocks",
+  "88444a47ed743c5b": "Doodles",
+  "8b3732b19225bb15": "Bloom",
+  "c1686e1830394685": "Profiles",
+  "bad8d825cfbc6c4c": "自動",
+  "626bb49b99ec3ab9": "Circle",
+  "1854323b0bc2245b": "Squircle",
+  "d24a1fc5120a3502": "Square",
+  "27164853a02e45f0": "Approval required",
+  "1d90e83ff6260ec8": "編集を自動承認",
+  "07a32ce4396e4397": "Configure the bot's identity, chat model, thinking effort, and how it dispatches coding tasks.",
+  "f11d8c9f4a9ee220": "Avatar",
+  "2a865d3338a13120": "Shuffle",
+  "35d88199b7dd7f43": "Style",
+  "16de39446c4d4f20": "Character",
+  "4e3097059c78ff40": "Shape",
+  "eb47c378bb8311fd": "Palette",
+  "affaa9baf4210546": "Default",
+  "8baf8bea22ea7642": "Approval required",
+  "b6b3688b79ff5a5f": "Auto-accept edits",
+  "5574c20e473ddb5b": "Full access",
+  "6848ee5c4ba6c5a9": "Dispatched coding tasks",
+  "5a9d5eba8361cd7d": "When this bot launches work in a code repository, it uses this machine and model.",
+  "3428bd37b3428473": "Coding worker model",
+  "f33c9ef945005320": "Same as bot",
+  "abf6d9a639f0797a": "Custom model",
+  "a09e056266fafc85": "Could not save room",
+  "4a493e5fa8a66b50": "Room updated",
+  "7cf761139392a912": "Room created",
+  "24c640222cbda0f4": "Edit group room",
+  "97914ecf7ce60793": "New group room",
+  "01bd63ff4f324cb5": "Room name",
+  "5d05dd84c50a8f84": "e.g. Incident War Room",
+  "7e804a3906657b31": "Select at least 1 bot",
+  "98ede0f36a09cb04": "Member bots",
+  "b4a94f153a54a6a8": "When no @mention",
+  "bb925f29fdeecec0": "Default responder",
+  "ba30007427030d21": "なし",
+  "3ef8bda00bb43fbe": "Bot-to-bot @mentions",
+  "719b0c2acaaa2653": "Max auto-relay hops",
+  "4ed26aadf86dac90": "0 (Manual only)",
+  "2efd41fc5a8206a3": "Optional shared room rules",
+  "6bc1111e24338d8a": "Group rules (GROUP_SOUL)",
+  "3ad91d910f59c8f8": "e.g. Coordinator summarizes first, then asks @Reviewer to audit before concluding.",
+  "1ffabb22dbd93b96": "Save room",
+  "765cff869ed51b4e": "Create room",
+  "61af4ddcba1d1326": "Bring multiple bots into one shared conversation. Mention @BotName to route in parallel or let bots hand off to each other.",
+  "68e0659cf15860dd": "Could not send message",
+  "06b05ee387a8419e": ["Delete room \"", ["name"], "\"?"],
+  "3e3f1452b0a1290e": "Room history will be removed. Individual bot workspaces stay intact.",
+  "992b4806dd69152a": "Group room",
+  "11119f783bf35035": "Edit room",
+  "12f84c5082d21f34": "Delete room",
+  "fc2e8e2e667b0493": "Message this room… Use @BotName to address specific bots",
+  "6ed1f6ebea9e3f63": "メッセージを送信",
+  "9957b557a1d24758": "Group room not found",
+  "ded63faf92c25ef3": "This group may have been deleted or its environment is disconnected.",
+  "181bb62686f932c9": "Back to bots",
+  "3305867774a300d2": "Mention one or more bots with @Name to run them in parallel, or send a message directly to the default responder.",
+  "b506051a16983f66": [
+    "Relay #",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "76c7db717571ae61": "Thinking…",
+  "1168d0b54232a485": "Failed",
+  "9e6cc970d693dbd5": "Inspect thread",
+  "698df94cfb830a1c": "Search bots",
+  "7396d44bd1e6a2d7": "Clear search",
+  "c90b580124708145": "Create bot or group",
+  "60969cdbdd3d0399": "Approve pairing",
+  "35ae25bc6d1c99aa": "Reject pairing",
+  "96341a8125fa4375": "Bots & channels settings",
+  "9326a52bb3fdeb86": "Pending pairing requests",
+  "c8e7114581bb7d31": [
+    "Code ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "cf6c5b2311f8b587": "Pending task authorizations",
+  "f1e5c1be1ac92361": "承認",
+  "b8cdfff5c128f754": "拒否",
+  "7f87c9c0f051be86": "No bots configured on connected environments yet.",
+  "f05da3f95ff274ad": "Set up your first bot",
+  "9188f0608a8ebb58": "No matching bots",
+  "c92657bb7f2293ff": "承認が必要",
+  "4ded69266072369e": "Working…",
+  "8a2e151cb9d41617": "Needs input",
+  "ab4347886f19c4cf": "Could not open bot chat",
+  "bbe0206d49272e4b": ["Delete \"", ["name"], "\"?"],
+  "9bde6407dffb803c": "Its channels will be disconnected and its workspace will be removed.",
+  "897448fff5f2b568": "Could not delete bot",
+  "6e7b06c34989f02a": ["Disconnect \"", ["name"], "\"?"],
+  "8cd5acfc085443f3": "Stored channel credentials will be removed.",
+  "a8252064cb8fbfe7": "Could not remove channel",
+  "36dcca17d8bd00f2": "Connection verified",
+  "d31228d4fc7f1fb6": "Connection test failed",
+  "43296edb24538b97": "Create a bot to start chatting in T3 Bot or connect messaging channel plugins.",
+  "7548c32017003410": "No bots yet",
+  "5991e35fd9760729": "Same model",
+  "263a68303cccdf1c": ["Actions for ", ["name"]],
+  "c60de310b3db4c73": "Channels",
+  "6d523f31139ac966": "Your bots work inside T3 Bot without any external channel. Add a channel plugin whenever you want to chat from IM.",
+  "5eb3c38dc88865ab": "No external channels connected",
+  "1d487dc5b3bc2704": [["name"], " を有効にする"],
+  "28a6f12ccddf0941": "Pending approvals",
+  "32a98881a4f5af2f": ["Pairing code ", ["code"], " via ", ["channel"]],
+  "923433741e1c10a2": "接続済み",
+  "921e608e5fef7ef6": "エラー",
+  "e42fd25c651cf773": "無効",
+  "1cd6832bb4d6c7e7": "Persistent assistants with their own workspace (SOUL.md, IDENTITY.md, MEMORY.md) that chat directly in T3 Bot or over IM channels and dispatch coding work across machines.",
+  "c45458479459e3f9": "Chat",
+  "f5b66c481aa3e4df": "編集",
+  "d90ba5c1e07608e0": "Add channel",
+  "aba29e77e52bca46": "Delete",
+  "e718eeb96bd9bc3e": [
+    "Dispatches to ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " (",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ")"
+  ],
+  "e011a44bb508c2fa": "Connect external messaging platforms through channel plugins.",
+  "3c19380bfa6b6f38": "接続をテスト",
+  "111a44209dc6e701": "削除",
+  "b99e9f6eabb92275": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " active chats"
+  ],
+  "25a6b69df06bbf7f": "Could not save channel",
+  "9e65839c7aece410": "Channel updated",
+  "5fee85632b147be1": "Channel connected",
+  "14cc2ee03832b07a": "Edit channel",
+  "ecc6bd61b660e279": "Add channel",
+  "fdb07d6509f37d90": "Bot",
+  "d27b5e66940917fd": "Channel plugin",
+  "3102db7bb1c12a63": "Save channel",
+  "9c17738a6e3d2e21": "Connect channel",
+  "edd607ff0f3db59d": "Connect an external messaging channel plugin to this bot.",
+  "8600024cb69094eb": "Switch workspace mode (T3 Bot)",
+  "d41556b5b443cc2c": "Switch workspace mode (T3 Code)",
   "4ece402ab42212cd": [["seconds"], "秒"],
   "8e4c1631604e90ae": [["minutes"], "分", ["seconds"], "秒"],
   "bd43ef78050fc7b2": [["hours"], "時間", ["minutes"], "分"],
@@ -8931,7 +9253,6 @@
   "971b21465081ce11": "準備ができたら送信",
   "80391d61ed9e0839": "スレッドを再開",
   "c15fea239e040477": "入力欄を開いて圧縮して送信",
-  "6ed1f6ebea9e3f63": "メッセージを送信",
   "ec537f9a128255ed": "スナップショットは利用できなくなりました。",
   "ea6854b703167275": "スナップショットはまだコピーできる状態ではありません。",
   "27462e1470f4846e": "音声入力を準備しています",
@@ -9984,14 +10305,6 @@
   "01c4c228140e4c4d": [["name"], " を移動"],
   "3ed9c97f8d57c3ee": "スレッドの詳細",
   "43c5fbd02c6f330a": "表示を減らす",
-  "28d123ab4d64cf98": [
-    "さらに ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " 件を表示"
-  ],
   "35e3215e8ad8e268": ["Issue ", ["key"], ": ", ["title"]],
   "0d98ad687ea383e8": [
     [
@@ -10331,13 +10644,6 @@
   "e9cc11706d0f04d4": "その他のスレッド操作",
   "e570baebc968676c": ["サイドチャット · ", ["runningSideChats"], " 件実行中"],
   "f3867dc4375508d8": "サイドチャット",
-  "89dbdb4e59a009c0": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " が失敗しました"
-  ],
   "df5fdc7a4d8c2be3": [
     {
       "i": 1,
@@ -10449,6 +10755,38 @@
     },
     " をダウンロード"
   ],
+  "c07446ba3a19fb30": [
+    "Requested by ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "bf46e8fef8b70c52": [
+    "From room ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "aa0beb480fc975a6": [
+    "Sent via ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "e4768b1549301dab": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " via ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "31c5a7eb89641aba": "ここから編集",
   "918cd5477d0c0e9b": "メッセージ全体を表示",
   "b11d48e47593e6a3": ["ツールの入力\n", ["input"]],
@@ -10470,7 +10808,6 @@
   "1879b8ed43369156": "使用量の上限に達しました。",
   "f6d3932712b66fe8": [["label"], "、ツール呼び出しに失敗しました"],
   "e294915783acc627": "ツール呼び出しに失敗しました",
-  "8ecb601325fea12b": [["title"], " を開く"],
   "bbe34284050132a0": "作成したスレッドを開く",
   "8fb2556815ae2a75": "サブエージェントのスレッドを開く",
   "d75cf9ecf4f0be12": [
@@ -10812,11 +11149,9 @@
   "c1a07f59c7c5db2e": "保存する前に、失敗したアップロードを再試行または削除してください。",
   "bd992b8d589981a8": "要承認",
   "112aa42155af0019": "コマンドとファイルの変更の前に確認します。",
-  "1d90e83ff6260ec8": "編集を自動承認",
   "3f046b9e4db36b46": "編集は自動承認し、その他の操作の前に確認します。",
   "575aecafdb7dbe30": "自動",
   "9fcf43f2644e7fe9": "対応しているプロバイダーは日常的な操作を承認し、それ以外は確認します。",
-  "782f53e41d8cb118": "フルアクセス",
   "6420d1b544e25bc0": "確認なしでコマンドと編集を許可します。",
   "f3e628efe079a3fc": [
     ["organization"],
@@ -11380,7 +11715,6 @@
       "v": "v"
     }
   ],
-  "b8cdfff5c128f754": "拒否",
   "826346d0d6895dd7": "マシンを追加",
   "60886391b6fa0380": "このリクエストのキーが一致しません。拒否してください。",
   "53d86c6c1d6bd54c": "マシンにこのコードが表示されている場合のみ追加してください。",
@@ -11436,7 +11770,6 @@
   "2e8204f5adb9ab51": "T3 Chat をリンク",
   "15d0b952ce2b6cf7": "トンネルを管理",
   "2851d4a61427a90d": "トンネルを使い切りました (トンネルには費用がかかっています)。",
-  "923433741e1c10a2": "接続済み",
   "55deb73d09aefc3a": "承認を待っています…",
   "54749e4dbf685fcb": "再接続しています…",
   "98d972592024c01a": "リンクを開けませんでした",
@@ -11649,7 +11982,6 @@
   "1e3375e17e0b0704": "必須",
   "a7f7db481296601d": "インストール済み",
   "010a240f0d18e933": "バージョンはまだ確認されていません。",
-  "ba30007427030d21": "なし",
   "4c34950054e6bfaf": "グレースケール",
   "4616108b82f69568": "赤 / 緑 (1 型色覚)",
   "1d1ad81fc523bcc6": "緑 / 赤 (2 型色覚)",
@@ -15905,7 +16237,6 @@
   "3b4e21681f58e79f": "SSH オプション",
   "fb6aec30fa6cb71c": "ID ファイル",
   "314f73e9224b0f02": "省略可能。環境ごとに個別に解決されます。",
-  "3c19380bfa6b6f38": "接続をテスト",
   "0b94a344e96fcd76": "ローカルで利用可能",
   "6f07262f55e55748": "接続済み",
   "d0ff3301635f91ab": "エラーを表示",
@@ -15949,7 +16280,6 @@
   "28ae40441a7b3ab3": [["platform"], " は一部で利用可能"],
   "d12a179efc5bf053": [["platform"], " は利用不可"],
   "66d57dda38bd60f6": "このマシンでは未設定です。",
-  "f5b66c481aa3e4df": "編集",
   "3b20ef0670ae4b0b": "SSH 経由のマシン",
   "121ccffacb6b8c6d": "Expo Simulators",
   "130b55a1410a8030": "Simlock プール (アルファ版)",
@@ -17147,7 +17477,6 @@
   "ef0e6fc93fbefb08": [["name"], " をプロジェクトに追加"],
   "6d08f0285e2bbf34": "フォルダーを追加",
   "b7820a37d8ff1918": "このフォルダー内のリポジトリは、そこに置かれた時点でプロジェクトの一部になります。別の場所にあるリポジトリを取り込むには、フォルダーを追加してください。",
-  "111a44209dc6e701": "削除",
   "daafb41c2b3c066f": "ワークスペースファイルに記載",
   "2c5c798252f91fdc": "追加",
   "7e4d1ce9725c2327": "このプロジェクトのマシン上の任意の場所にあるリポジトリまたはフォルダーを追跡します。",
@@ -17175,7 +17504,6 @@
   "8ae0bbf23e82945a": "チェックアウト",
   "93b7ec1b229a1891": "共有設定を変更するには、このグループ内のすべてのチェックアウトを変更する権限が必要です。",
   "89d42b4f72b4fa15": "この接続ではこのプロジェクトを変更できません。",
-  "1381f649a54865d2": "名前",
   "82b10d50406f35b8": "サイドバーとスレッド一覧に表示される、このプロジェクトグループの共通の名前です。",
   "5c0bce378e4ca231": "プロジェクト名をデフォルトにリセット",
   "6776ca527dd2a19f": "プロジェクトのアイコンをデフォルトにリセット",
@@ -17231,8 +17559,6 @@
   ],
   "8e73b883d41d4102": "オフ",
   "f6a91589456cca50": "承認済み",
-  "c92657bb7f2293ff": "承認が必要",
-  "f1e5c1be1ac92361": "承認",
   "fcb5f3c4d4753326": "この接続ではコマンドを承認できません。ターミナルを使用できるクライアントを使ってください。",
   "8e312c92e9aaa529": "名前、アイコン、チェックアウト、アクションを管理するプロジェクトを選択してください。",
   "067beea7d8f6e2c9": "すべての環境を表示",
@@ -17541,7 +17867,6 @@
   "5f4280344b1853ea": "プロバイダーのステータスを更新",
   "2aa206bd0360e04e": [["name"], " のセットアップ"],
   "adee23dfba3ea5b5": "このプロバイダーを実行するデバイス。",
-  "1d487dc5b3bc2704": [["name"], " を有効にする"],
   "c5dc359ae97ce1e9": "セットアップを利用できません",
   "a7480b33edca5a5a": "プロバイダーのセットアップは読み取り専用です。",
   "4a5322248e3eb6a1": "更新が必要です",
@@ -17816,7 +18141,6 @@
   "422555fc3d8132fd": "外部電源",
   "964dfac8128e3c84": "低電力モード",
   "d5042c871aa6729a": "有効",
-  "e42fd25c651cf773": "無効",
   "8d60a0a27c146cab": "アイドル",
   "2cca418a60f63106": "アクティブ",
   "e55b6868eba798d4": "セッション",
@@ -19751,7 +20075,6 @@
   "93bcc448d9f131d0": "サイドバーのコントロール",
   "5351d8c32e601f49": "サイドバーの選択",
   "4206a8260db40259": "ターミナルの背景",
-  "921e608e5fef7ef6": "エラー",
   "f9dacebb4b0c056b": [
     "「",
     ["label"],
@@ -20153,7 +20476,6 @@
   "35ed9ff75aeec07f": "「自動」では、環境に GPU があればそれを使用します。",
   "8ba0ddb6979fa0a7": "文字起こしのハードウェアを変更できませんでした",
   "b39569de40146057": "文字起こしのハードウェア",
-  "bad8d825cfbc6c4c": "自動",
   "5c46bffea2df776d": "選択した GPU",
   "41672160686ac197": "モデルをアンロード",
   "df473787d3255703": "アイドル状態が続いたら、環境上のモデルのメモリを解放します。",
@@ -20379,6 +20701,7 @@
   "009cca2f3dd7fb4d": "チャット",
   "057b5e3a90013be0": "差分とプルリクエスト",
   "6cc80e231e32f6d3": "キーボードショートカット",
+  "1965e4a5e94432e2": "Bots & channels",
   "c1d65ff684515b18": "スケジュールタスク",
   "6d094f19f872ffda": "ツール",
   "d539069ef50b4453": "ソース管理と Issue",
@@ -20535,6 +20858,7 @@
   "4789486105d5b4aa": "モデル API APIキー OpenAI OpenRouter Anthropic Ollama LM Studio カスタム エンドポイント ベース URL スレッドタイトル コミットメッセージ model api",
   "ba742ef27be1950e": "ヘルスチェックの間隔",
   "17705d2a5c2f4986": "更新 可用性 バージョン 認証状態 モデル バックグラウンド プローブ 秒 オフ refresh",
+  "b21b1e0ba989ba79": "bot feishu lark channel pairing allowlist avatar long connection oncall assistant",
   "d0a704131bf21945": "ツール tools mcp サーバー 追加 編集 削除 サインイン サインアウト oauth ゲートウェイ コネクタ トークン 取り消し",
   "152ac21fae301582": "インポート 取り込み mcp サーバー claude codex grok cursor kiro antigravity 設定",
   "9218dce2812c9f0d": "許可 無効 有効 開く 操作 プレビュー ツール セッション プロジェクト 上書き preview",
@@ -20664,7 +20988,6 @@
   "5d79960ab601b701": "ショートカットを選択",
   "2fbd421139ce3c29": "戻る",
   "c4828c33d09ed09c": "進む",
-  "18600b36873c0a35": "T3 Code ホーム",
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -21948,6 +22271,35 @@
   "819c3ca502415a0b": "ローカル環境は無効になっています。",
   "79183ccad52902e4": "ターミナルの入力",
   "44d5235a44eca3e1": "ターミナルのスクロールバック",
+  "bf22bdba7a344153": "Feishu / Lark",
+  "c2e2337c8269aec5": "Long Connection WebSocket (no public webhook or port forwarding required)",
+  "919a41ec52e9da4a": "Channel name",
+  "4bee2013efaedba8": "e.g. Engineering Feishu",
+  "f192f7e4f4668515": "Leave blank to keep",
+  "8f95ab7d2499770f": "App Secret",
+  "4b7cb4af9d067cb2": "Stored encrypted",
+  "1da99fb9dab8c684": "Platform",
+  "ca441e3a3d9d1111": "Direct messages",
+  "298f5402ce9cb7d3": "Lark (International)",
+  "618c5ec1e36b5fde": "Feishu (China)",
+  "c96e019b22b8ce38": "Allowlist only",
+  "4fa8185d68804f61": "Pairing approval",
+  "c9e6cde3eac01132": "Feishu (China)",
+  "ab9948d843bc7efb": "Lark (International)",
+  "7864dab65202344e": "Pairing approval",
+  "01af3976adca51e0": "Allowlist only",
+  "20fdf6ce94f378bc": "Require @mention in groups",
+  "bc48cff4dfd23ebb": "Only reply in group chats when explicitly mentioned.",
+  "ebe623df77d4fc44": "Telegram",
+  "668a4e3925941a9e": "Uses Telegram Bot API long polling (no public webhook URL required).",
+  "8c156b6dee413a9e": "e.g. Personal Telegram",
+  "cff321791cd4c41e": "From @BotFather",
+  "d81cf5193abf0a3a": "Bot token",
+  "ddcc7cc82926ea81": "Optional · Auto-detected",
+  "fcd1ceb74fd13723": "Bot username",
+  "53ee5205686a8828": "Optional · Custom Bot API proxy",
+  "43f1e517b0d8f644": "API base URL",
+  "74fe03928baab5e6": "Only respond in group chats when the bot is explicitly mentioned or replied to.",
   "b10c32722fb81062": ["スライド ", ["number"]],
   "d27c0abf15356201": "このブラウザーではスライドを描画できません。",
   "687612b219717474": "プレビューは 1〜500 枚のスライドのプレゼンテーションに限られます。",

@@ -101,6 +101,7 @@ import {
   userMessageFileLabel,
 } from "./TimelineUserMessageRow.logic";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { getChannelPlugin } from "../bots/channelPlugins/registry";
 
 // Drawn inside the media so dark screenshots keep an edge on the dark background.
 const MEDIA_EDGE_CLASS_NAME =
@@ -969,6 +970,40 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
           data-user-message-attribution="t3code"
         >
           <T>Sent by T3 Code</T>
+        </p>
+      ) : userMessage.channelOrigin ? (
+        <p
+          className="me-1 text-2xs text-muted-foreground/70"
+          data-user-message-attribution="channel"
+        >
+          {(() => {
+            if (userMessage.channelOrigin.channelKind === "bot") {
+              return (
+                <T>
+                  Requested by <Var>{userMessage.channelOrigin.senderName}</Var>
+                </T>
+              );
+            }
+            if (userMessage.channelOrigin.channelKind === "room") {
+              return (
+                <T>
+                  From room <Var>{userMessage.channelOrigin.senderName}</Var>
+                </T>
+              );
+            }
+            const plugin = getChannelPlugin(userMessage.channelOrigin.channelKind);
+            const channelLabel = plugin ? m(plugin.label) : userMessage.channelOrigin.channelKind;
+            return userMessage.channelOrigin.trust === "owner" &&
+              userMessage.channelOrigin.chatKind === "direct" ? (
+              <T>
+                Sent via <Var>{channelLabel}</Var>
+              </T>
+            ) : (
+              <T>
+                <Var>{userMessage.channelOrigin.senderName}</Var> via <Var>{channelLabel}</Var>
+              </T>
+            );
+          })()}
         </p>
       ) : null}
       {/* The row's heading already names the guest for screen readers. */}
