@@ -37,6 +37,7 @@ import {
 } from "@t3tools/client-runtime/providerSkills";
 import { searchProviderSkills } from "../../providerSkillSearch";
 import { useProjects, useVisibleThreadShells } from "~/state/entities";
+import { botClients } from "~/state/bots";
 import { useEnvironmentIdentities, useEnvironmentMachines } from "~/state/environments";
 import { offersLinkedEnvironmentsAtom } from "~/state/peerLinks";
 import {
@@ -51,6 +52,7 @@ import {
   rankPullRequestMatches,
 } from "../pullRequest/pullRequestList.logic";
 import type { ComposerCommandItem } from "./ComposerCommandMenu";
+import { isBotWorkspaceProjectId, matchComposerBotItems } from "../bots/composerBotMentions";
 import { matchComposerModelItems } from "./composerModelMentions";
 import type { ModelEsque } from "./providerIconUtils";
 import type { ProviderInstanceEntry } from "../../providerInstances";
@@ -142,6 +144,7 @@ export function useComposerMenuItems({
     pullRequestTextQuery === debouncedPullRequestTextQuery ? pullRequestTextQuery : null;
   const isPathTrigger = composerTriggerKind === "path";
   const environmentThreadShells = useVisibleThreadShells(isPathTrigger);
+  const aggregatedBots = useAtomValue(botClients.aggregated);
   const projects = useProjects();
   // Mounts older settled threads matching the mention, here and on linked machines, which shells
   // may leave out.
@@ -229,7 +232,25 @@ export function useComposerMenuItems({
   const items = ((): ComposerCommandItem[] => {
     if (!composerTrigger) return [];
     if (composerTrigger.kind === "path") {
+      const activeShell =
+        activeThreadId !== null
+          ? environmentThreadShells.find(
+              (shell) => shell.environmentId === environmentId && shell.id === activeThreadId,
+            )
+          : undefined;
+      const matchedBotItems =
+        questionAttachmentTarget === null
+          ? matchComposerBotItems({
+              bots: aggregatedBots.bots,
+              environmentId,
+              activeShell,
+              query: composerTrigger.query,
+              botLabel: gt`Bot`,
+            })
+          : [];
+
       return [
+        ...matchedBotItems,
         ...matchComposerThreadItems(
           {
             shells: environmentThreadShells,
@@ -260,7 +281,7 @@ export function useComposerMenuItems({
           query: composerTrigger.query,
         }),
         ...matchComposerProjectItems({
-          projects,
+          projects: projects.filter((project) => !isBotWorkspaceProjectId(project.id)),
           environmentId,
           query: composerTrigger.query,
         }).map((item) => ({
