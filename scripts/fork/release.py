@@ -26,7 +26,7 @@ def release_plan(day, app_version, tags, target, mobile, relay):
     require(2000 <= day.year <= 2099, "Date build numbers support years 2000 through 2099")
     require(re.fullmatch(r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?", app_version),
             "Invalid upstream app version")
-    require(target in ["all", "desktop-all", "desktop-macos-arm64", "desktop-linux-x64", "cli-linux-x64", "web", "none"],
+    require(target in ["macos-cli-web", "all", "desktop-all", "desktop-macos-arm64", "desktop-linux-x64", "cli-linux-x64", "web", "none"],
             "Unsupported desktop/CLI/web target")
     require(mobile in ["none", "ios", "android", "all"], "Unsupported mobile target")
     dated_tags = []
@@ -44,13 +44,13 @@ def release_plan(day, app_version, tags, target, mobile, relay):
     android_build = f"{stamp}{revision:02}"
     ios_build = f"{day.year % 100 * 100 + day.month}.{day.day}.{revision}"
     artifacts = []
-    if target in ["all", "desktop-all", "desktop-macos-arm64"]:
+    if target in ["macos-cli-web", "all", "desktop-all", "desktop-macos-arm64"]:
         artifacts.append(f"fork-desktop-macos-arm64-{version}")
     if target in ["all", "desktop-all", "desktop-linux-x64"]:
         artifacts.append(f"fork-desktop-linux-x64-{version}")
-    if target in ["all", "desktop-linux-x64", "cli-linux-x64"]:
+    if target in ["macos-cli-web", "all", "desktop-linux-x64", "cli-linux-x64"]:
         artifacts.append(f"fork-cli-linux-x64-{version}")
-    if target in ["all", "web"]:
+    if target in ["macos-cli-web", "all", "web"]:
         artifacts.append(f"fork-web-{version}")
     if mobile in ["ios", "all"]:
         artifacts.append(f"t3-code-ios-self-use-{ios_build}")
@@ -92,6 +92,7 @@ def make_plan():
     repository = os.environ["GITHUB_REPOSITORY"]
     server = os.environ["GITHUB_SERVER_URL"]
     image = f"ghcr.io/{repository.lower()}/selfhosted-relay:{plan['version']}"
+    ios_testflight = plan["mobile"] in ["ios", "all"] and os.environ.get("RELEASE_IOS_TESTFLIGHT") == "true"
     plan.update({
         "commit": source,
         "upstream_base": baseline,
@@ -99,6 +100,7 @@ def make_plan():
         "run": f"{server}/{repository}/actions/runs/{os.environ['GITHUB_RUN_ID']}",
         "relay_images": [f"{image}-core", f"{image}-web"] if plan["relay"] else [],
         "relay_published": plan["relay"] and os.environ["RELEASE_PUBLISH_RELAY"] == "true",
+        "ios_testflight": ios_testflight,
     })
     log_args = ["log", "--no-merges", "--format=- %h %s"]
     if previous:
@@ -133,16 +135,23 @@ def make_plan():
             "not the code signature; do not disable Gatekeeper globally."
         )
     if plan["mobile"] in ["ios", "all"]:
-        builds.append(f"- iOS: `{plan['mobile_version']}`; bundle build: `{plan['ios_build']}`.")
-        installation.append("- The iOS IPA is unsigned; re-sign it, including embedded extensions/frameworks, before installing.")
+        if plan["ios_testflight"]:
+            builds.append(f"- iOS (TestFlight): `{plan['mobile_version']}`; bundle build: `{plan['ios_build']}`.")
+            installation.append("- The signed iOS IPA was uploaded to TestFlight; install or update from TestFlight.")
+        else:
+            builds.append(f"- iOS: `{plan['mobile_version']}`; bundle build: `{plan['ios_build']}`.")
+            installation.append("- The iOS IPA is unsigned; re-sign it, including embedded extensions/frameworks, before installing.")
     if plan["mobile"] in ["android", "all"]:
         builds.append(f"- Android: `{plan['mobile_version']}`; versionCode: `{plan['android_build']}`.")
         installation.append("- Android upgrades require the same signing key. Check the APK build/signature metadata.")
     if plan["mobile"] != "none":
-        installation.append("- Mobile application names and package IDs are unchanged; official Expo OTA updates are disabled.")
-    if plan["target"] in ["all", "cli-linux-x64", "desktop-linux-x64"]:
+        if plan["ios_testflight"]:
+            installation.append("- TestFlight iOS builds use the configured custom bundle ID; official Expo OTA updates are disabled.")
+        else:
+            installation.append("- Mobile application names and package IDs are unchanged; official Expo OTA updates are disabled.")
+    if plan["target"] in ["macos-cli-web", "all", "cli-linux-x64", "desktop-linux-x64"]:
         installation.append("- The CLI archive includes the host server and does not require a separate Node.js installation.")
-    if plan["target"] in ["all", "web"]:
+    if plan["target"] in ["macos-cli-web", "all", "web"]:
         installation.append("- Serve the static web client over HTTPS; it connects to an existing host and does not run a host server.")
     if plan["relay"]:
         builds.append(f"- Relay Linux amd64: `{plan['version']}-core` / `{plan['version']}-web`.")

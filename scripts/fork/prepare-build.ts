@@ -9,6 +9,7 @@ import * as NodeURL from "node:url";
 
 export const repoRoot = NodeURL.fileURLToPath(new URL("../../", import.meta.url));
 export const targets = [
+  "macos-cli-web",
   "all",
   "desktop-all",
   "desktop-macos-arm64",
@@ -31,12 +32,35 @@ export function validateVersion(version: string) {
   return version;
 }
 
+export type RunnerTarget = string | readonly string[];
+
+export function parseRunnerTarget(
+  raw: string | undefined,
+  fallback: RunnerTarget = "macos-26",
+): RunnerTarget {
+  const trimmed = raw?.trim();
+  if (!trimmed) return fallback;
+  const parsed: unknown = JSON.parse(trimmed);
+  if (typeof parsed === "string" && parsed.trim().length > 0) {
+    return parsed.trim();
+  }
+  if (
+    Array.isArray(parsed) &&
+    parsed.length > 0 &&
+    parsed.every((item) => typeof item === "string" && item.trim().length > 0)
+  ) {
+    return parsed.map((item) => item.trim());
+  }
+  throw new Error("FORK_MACOS_RUNNER_JSON must be a non-empty string or string array.");
+}
+
 export function buildPlan(
   target: string,
   version: string,
   appVersion: string,
   run = "0",
   attempt = "1",
+  macosRunner: RunnerTarget = "macos-26",
 ) {
   if (!targets.includes(target))
     throw new Error(`Unsupported target: ${target}. Windows is not supported.`);
@@ -48,7 +72,7 @@ export function buildPlan(
   const desktop = [
     {
       target: "desktop-macos-arm64",
-      runner: "macos-26",
+      runner: macosRunner,
       platform: "mac",
       arch: "arm64",
       format: "dmg",
@@ -56,18 +80,28 @@ export function buildPlan(
     },
     {
       target: "desktop-linux-x64",
-      runner: "ubuntu-24.04",
+      runner: "ubuntu-24.04" as RunnerTarget,
       platform: "linux",
       arch: "x64",
       format: "AppImage",
       rust: "x86_64-unknown-linux-gnu",
     },
-  ].filter((entry) => target === "all" || target === "desktop-all" || target === entry.target);
+  ].filter(
+    (entry) =>
+      target === "all" ||
+      target === "desktop-all" ||
+      (target === "macos-cli-web" && entry.target === "desktop-macos-arm64") ||
+      target === entry.target,
+  );
   return {
     version: resolvedVersion,
     desktop,
-    cli: target === "all" || target === "cli-linux-x64" || target === "desktop-linux-x64",
-    web: target === "all" || target === "web",
+    cli:
+      target === "all" ||
+      target === "macos-cli-web" ||
+      target === "cli-linux-x64" ||
+      target === "desktop-linux-x64",
+    web: target === "all" || target === "macos-cli-web" || target === "web",
     bundle: target !== "web",
   };
 }
@@ -140,11 +174,12 @@ if (import.meta.main) {
     NodeFS.readFileSync(NodePath.join(repoRoot, "apps/desktop/package.json"), "utf8"),
   ).version;
   const plan = buildPlan(
-    process.env.FORK_TARGET || "all",
+    process.env.FORK_TARGET || "macos-cli-web",
     process.env.FORK_VERSION || "",
     appVersion,
     process.env.GITHUB_RUN_NUMBER,
     process.env.GITHUB_RUN_ATTEMPT,
+    parseRunnerTarget(process.env.FORK_MACOS_RUNNER_JSON),
   );
   const origin = process.env.FORK_WEB_ORIGIN?.trim();
   if (origin) {
