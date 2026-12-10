@@ -27,16 +27,24 @@ runs:
       id: vp
       shell: bash
       run: |
-        echo "version=$(sed -nE 's/^  vite-plus: ([0-9][^ ]*)$/\1/p' pnpm-workspace.yaml)" >> "$GITHUB_OUTPUT"
+        vp_version="$(sed -nE 's/^  vite-plus: ([0-9][^ ]*)$/\1/p' pnpm-workspace.yaml)"
+        echo "version=$vp_version" >> "$GITHUB_OUTPUT"
         echo "node=$(jq -r '.engines.node' package.json)" >> "$GITHUB_OUTPUT"
         echo "pnpm=$(jq -r '.packageManager' package.json)" >> "$GITHUB_OUTPUT"
+        if [[ "${RUNNER_ENVIRONMENT:-}" == self-hosted && -n "$vp_version" && -x "$HOME/.vite-plus/bin/vp" ]] && "$HOME/.vite-plus/bin/vp" --version 2>/dev/null | grep -Fq "$vp_version"; then
+          echo "local-hit=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "local-hit=false" >> "$GITHUB_OUTPUT"
+        fi
 
     # Restore only: "Save Vite+" below writes the toolchain before this job
     # installs or runs project code.
     # Pinned because release-desktop.yml signs builds with this action in the job.
+    # Skip Actions cache on self-hosted runners: hosted macOS caches archive /Users/runner paths
+    # with tar -P, which cannot restore into a different $HOME, and self-hosted disk already persists.
     - name: Restore Vite+
       id: vp_cache
-      if: steps.vp.outputs.version != ''
+      if: steps.vp.outputs.version != '' && runner.environment != 'self-hosted'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.vite-plus
@@ -47,7 +55,7 @@ runs:
     # skip setup-vp and do its remaining work here. This keeps npm outages from
     # failing jobs.
     - name: Use cached Vite+
-      if: steps.vp_cache.outputs.cache-hit == 'true'
+      if: steps.vp_cache.outputs.cache-hit == 'true' || steps.vp.outputs.local-hit == 'true'
       shell: bash
       run: |
         echo "$HOME/.vite-plus/bin" >> "$GITHUB_PATH"
@@ -57,7 +65,7 @@ runs:
     # stalled stream holds the job that long. It retries 3 times and resumes
     # partial bytes, so a shorter limit costs a slow download only a retry.
     - name: Setup Vite+
-      if: steps.vp_cache.outputs.cache-hit != 'true'
+      if: steps.vp_cache.outputs.cache-hit != 'true' && steps.vp.outputs.local-hit != 'true'
       uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1.15.0
       env:
         VP_DOWNLOAD_TIMEOUT: "120"
@@ -68,12 +76,12 @@ runs:
 
     # vp downloads pnpm on first use, which would otherwise be after the save.
     - name: Fetch pnpm
-      if: steps.vp.outputs.version != '' && steps.vp_cache.outputs.cache-hit != 'true'
+      if: steps.vp.outputs.version != '' && steps.vp_cache.outputs.cache-hit != 'true' && steps.vp.outputs.local-hit != 'true'
       shell: bash
       run: vp pm cache dir
 
     - name: Save Vite+
-      if: steps.vp.outputs.version != '' && steps.vp_cache.outputs.cache-hit != 'true'
+      if: steps.vp.outputs.version != '' && runner.environment != 'self-hosted' && steps.vp_cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.vite-plus
@@ -89,7 +97,11 @@ runs:
         INSTALL_ARGS: ${{ inputs.install-args }}
       run: |
         echo "path=$(vp pm cache dir)" >> "$GITHUB_OUTPUT"
-        metadata_dir="${pnpm_config_cache_dir:-$RUNNER_TEMP/pnpm-metadata}"
+        if [[ "${RUNNER_ENVIRONMENT:-}" == self-hosted ]]; then
+          metadata_dir="${pnpm_config_cache_dir:-$HOME/.cache/t3code-pnpm-metadata}"
+        else
+          metadata_dir="${pnpm_config_cache_dir:-$RUNNER_TEMP/pnpm-metadata}"
+        fi
         echo "pnpm_config_cache_dir=$metadata_dir" >> "$GITHUB_ENV"
         echo "verified=$metadata_dir/lockfile-verified.jsonl" >> "$GITHUB_OUTPUT"
         if [[ -z "$INSTALL_ARGS" ]]; then
@@ -106,7 +118,7 @@ runs:
     # against 9s plus an 11s restore.
     - name: Restore pnpm store
       id: pnpm_cache
-      if: inputs.install == 'true'
+      if: inputs.install == 'true' && runner.environment != 'self-hosted'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.pnpm_store.outputs.path }}
@@ -120,7 +132,7 @@ runs:
     # a cached record skips fetching registry metadata for every package.
     - name: Restore lockfile verification
       id: pnpm_verified
-      if: inputs.install == 'true'
+      if: inputs.install == 'true' && runner.environment != 'self-hosted'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.pnpm_store.outputs.verified }}
@@ -135,7 +147,7 @@ runs:
       run: vp install $INSTALL_ARGS
 
     - name: Save lockfile verification
-      if: inputs.install == 'true' && steps.pnpm_verified.outputs.cache-hit != 'true'
+      if: inputs.install == 'true' && runner.environment != 'self-hosted' && steps.pnpm_verified.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.pnpm_store.outputs.verified }}
@@ -148,7 +160,7 @@ runs:
     # compress the store for nothing; all but one pass save-pnpm-store: false.
     - name: Save pnpm store
       if: >-
-        inputs.install == 'true' && inputs.save-pnpm-store == 'true' &&
+        inputs.install == 'true' && runner.environment != 'self-hosted' && inputs.save-pnpm-store == 'true' &&
         (github.event_name != 'pull_request' || github.base_ref == github.event.repository.default_branch) &&
         steps.pnpm_cache.outputs.cache-hit != 'true' &&
         (steps.pnpm_store.outputs.namespace == 'full' ||
