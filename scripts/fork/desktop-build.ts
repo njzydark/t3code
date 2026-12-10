@@ -13,16 +13,24 @@ export function disableBundledUpdater(boot: string) {
   return boot.startsWith(updaterGuard) ? boot : `${updaterGuard}${boot}`;
 }
 
-export function packagingEnvironment(env: NodeJS.ProcessEnv) {
+export function packagingEnvironment<T extends NodeJS.ProcessEnv>(
+  env: T,
+  options?: {
+    readonly signed?: boolean | undefined;
+    readonly updateRepository?: string | undefined;
+  },
+) {
+  const signed = options?.signed === true;
+  const updateRepository = signed ? (options?.updateRepository?.trim() ?? "") : "";
   return {
     ...env,
     GITHUB_REPOSITORY: "",
     GH_TOKEN: "",
     GITHUB_TOKEN: "",
-    T3CODE_DESKTOP_UPDATE_REPOSITORY: "",
+    T3CODE_DESKTOP_UPDATE_REPOSITORY: updateRepository,
     T3CODE_DESKTOP_MOCK_UPDATES: "false",
-    T3CODE_DESKTOP_SIGNED: "false",
-    CSC_IDENTITY_AUTO_DISCOVERY: "false",
+    T3CODE_DESKTOP_SIGNED: signed ? "true" : "false",
+    CSC_IDENTITY_AUTO_DISCOVERY: signed ? env.CSC_IDENTITY_AUTO_DISCOVERY || "true" : "false",
   };
 }
 
@@ -38,11 +46,18 @@ if (import.meta.main) {
     throw new Error("Only native macOS arm64 and Linux x64 desktop builds are supported.");
   }
   const version = validateVersion(rawVersion ?? "");
-  const bootPath = NodePath.join(repoRoot, "apps/desktop/dist-electron/boot.cjs");
-  await NodeFSP.writeFile(
-    bootPath,
-    disableBundledUpdater(await NodeFSP.readFile(bootPath, "utf8")),
-  );
+  const signedMac = platform === "mac" && process.env.FORK_MACOS_SIGNED === "true";
+  const updateRepository =
+    process.env.T3CODE_DESKTOP_UPDATE_REPOSITORY?.trim() ||
+    process.env.GITHUB_REPOSITORY?.trim() ||
+    "";
+  if (!signedMac) {
+    const bootPath = NodePath.join(repoRoot, "apps/desktop/dist-electron/boot.cjs");
+    await NodeFSP.writeFile(
+      bootPath,
+      disableBundledUpdater(await NodeFSP.readFile(bootPath, "utf8")),
+    );
+  }
   const target = `desktop-${platform === "mac" ? "macos" : platform}-${arch}`;
   const output = NodePath.join(repoRoot, "release-fork", target);
   run(
@@ -57,15 +72,28 @@ if (import.meta.main) {
       arch,
       "--build-version",
       version,
+      ...(signedMac ? ["--signed"] : []),
       "--skip-build",
       "--output-dir",
       output,
     ],
-    packagingEnvironment(process.env),
+    packagingEnvironment(process.env, { signed: signedMac, updateRepository }),
   );
   for (const entry of await NodeFSP.readdir(output)) {
-    if (!/\.(?:dmg|zip|AppImage)$/.test(entry))
+    const keepSignedMetadata =
+      signedMac && (entry === "latest-mac.yml" || entry.endsWith(".blockmap"));
+    if (!/\.(?:dmg|zip|AppImage)$/.test(entry) && !keepSignedMetadata)
       await NodeFSP.rm(NodePath.join(output, entry), { recursive: true });
   }
-  await writeProvenance(output, target, version);
+  if (signedMac) {
+    const entries = await NodeFSP.readdir(output);
+    if (!entries.includes("latest-mac.yml")) {
+      throw new Error("Signed macOS build did not emit latest-mac.yml for in-app updates.");
+    }
+  }
+  await writeProvenance(output, target, version, {
+    signed: signedMac,
+    autoUpdate: signedMac,
+    upstreamBaseline: process.env.T3CODE_UPSTREAM_BASELINE,
+  });
 }

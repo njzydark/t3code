@@ -67,6 +67,7 @@ jobs:
       mobile_version: ${{ steps.plan.outputs.mobile_version }}
       android_build: ${{ steps.plan.outputs.android_build }}
       ios_build: ${{ steps.plan.outputs.ios_build }}
+      upstream_baseline: ${{ steps.plan.outputs.upstream_baseline }}
       desktop_macos_runner: ${{ steps.runners.outputs.desktop_macos_runner }}
       ios_macos_runner: ${{ steps.runners.outputs.ios_macos_runner }}
     steps:
@@ -114,9 +115,16 @@ jobs:
     with:
       target: ${{ inputs.target }}
       version: ${{ needs.prepare.outputs.version }}
+      upstream_baseline: ${{ needs.prepare.outputs.upstream_baseline }}
       web_origin: ${{ inputs.web_origin }}
       macos_runner: ${{ inputs.macos_runner }}
       resolved_macos_runner: ${{ needs.prepare.outputs.desktop_macos_runner }}
+    secrets:
+      APPLE_DEVELOPER_ID_P12_BASE64: ${{ secrets.APPLE_DEVELOPER_ID_P12_BASE64 }}
+      APPLE_DEVELOPER_ID_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_PASSWORD }}
+      APPLE_ASC_KEY_ID: ${{ secrets.APPLE_ASC_KEY_ID }}
+      APPLE_ASC_ISSUER_ID: ${{ secrets.APPLE_ASC_ISSUER_ID }}
+      APPLE_ASC_KEY_P8_BASE64: ${{ secrets.APPLE_ASC_KEY_P8_BASE64 }}
 
   mobile:
     needs: prepare
@@ -127,6 +135,7 @@ jobs:
       version: ${{ needs.prepare.outputs.mobile_version }}
       build_number: ${{ needs.prepare.outputs.android_build }}
       ios_build_number: ${{ needs.prepare.outputs.ios_build }}
+      upstream_baseline: ${{ needs.prepare.outputs.upstream_baseline }}
       ios_runner: ${{ needs.prepare.outputs.ios_macos_runner }}
       ios_testflight: ${{ inputs.ios_testflight }}
     secrets:

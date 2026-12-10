@@ -22,13 +22,15 @@ def git(*args):
     return subprocess.check_output(["git", *args], text=True).strip()
 
 
-def release_plan(day, app_version, tags, target, mobile, relay):
+def release_plan(day, app_version, tags, target, mobile, relay, upstream_short=""):
     require(2000 <= day.year <= 2099, "Date build numbers support years 2000 through 2099")
     require(re.fullmatch(r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?", app_version),
             "Invalid upstream app version")
     require(target in ["macos-cli-web", "all", "desktop-all", "desktop-macos-arm64", "desktop-linux-x64", "cli-linux-x64", "web", "none"],
             "Unsupported desktop/CLI/web target")
     require(mobile in ["none", "ios", "android", "all"], "Unsupported mobile target")
+    if upstream_short:
+        require(re.fullmatch(r"[0-9a-f]{7,12}", upstream_short), "Invalid upstream short commit hash")
     dated_tags = []
     for tag in tags:
         match = re.fullmatch(r"fork-(\d{8})\.([1-9][0-9]?)", tag)
@@ -40,7 +42,9 @@ def release_plan(day, app_version, tags, target, mobile, relay):
             "Refusing a release older than an existing date tag")
     revision = max((number for date, number, _ in dated_tags if date == stamp), default=0) + 1
     require(revision <= 99, "At most 99 releases per Shanghai calendar day")
-    version = f"{app_version.split('-')[0].split('+')[0]}-fork.{stamp}.{revision}"
+    base_version = app_version.split("-")[0].split("+")[0]
+    suffix = f".g{upstream_short}" if upstream_short else ""
+    version = f"{base_version}-fork.{stamp}.{revision}{suffix}"
     android_build = f"{stamp}{revision:02}"
     ios_build = f"{day.year % 100 * 100 + day.month}.{day.day}.{revision}"
     artifacts = []
@@ -74,18 +78,24 @@ def release_plan(day, app_version, tags, target, mobile, relay):
 
 
 def make_plan():
+    source = git("rev-parse", "HEAD")
+    require(source == os.environ["GITHUB_SHA"], "Release source differs from the workflow SHA")
+    baseline = git("merge-base", "refs/remotes/origin/main", source)
+    upstream_short = baseline[:7]
+    upstream_date = git("show", "-s", "--format=%cs", baseline)
+    app_version = json.loads(Path("apps/desktop/package.json").read_text())["version"]
+    upstream_version = app_version.split("-")[0].split("+")[0]
+    upstream_baseline = f"{upstream_version} · main@{upstream_short} ({upstream_date})"
     plan = release_plan(
         datetime.now(ZoneInfo("Asia/Shanghai")).date(),
-        json.loads(Path("apps/desktop/package.json").read_text())["version"],
+        app_version,
         git("tag", "--list", "fork-*").splitlines(),
         os.environ["RELEASE_TARGET"],
         os.environ["RELEASE_MOBILE"],
         os.environ["RELEASE_RELAY"] == "true",
+        upstream_short=upstream_short,
     )
-    source = git("rev-parse", "HEAD")
-    require(source == os.environ["GITHUB_SHA"], "Release source differs from the workflow SHA")
     previous = plan["previous_tag"]
-    baseline = git("merge-base", "refs/remotes/origin/main", source)
     if previous:
         previous_baseline = git("merge-base", "refs/remotes/origin/main", previous)
         subprocess.run(["git", "merge-base", "--is-ancestor", previous_baseline, baseline], check=True)
@@ -96,6 +106,10 @@ def make_plan():
     plan.update({
         "commit": source,
         "upstream_base": baseline,
+        "upstream_version": upstream_version,
+        "upstream_short": upstream_short,
+        "upstream_date": upstream_date,
+        "upstream_baseline": upstream_baseline,
         "repository": repository,
         "run": f"{server}/{repository}/actions/runs/{os.environ['GITHUB_RUN_ID']}",
         "relay_images": [f"{image}-core", f"{image}-web"] if plan["relay"] else [],
@@ -161,7 +175,7 @@ def make_plan():
     installation.append("- Review compatibility, configuration changes, and the components actually tested before publishing.")
     body = f"""## Upstream baseline
 
-- Upstream version: `{plan['version'].split('-')[0]}`
+- Upstream version: `{plan['upstream_version']}` (`main@{plan['upstream_short']}`, {plan['upstream_date']})
 - Upstream commit: https://github.com/pingdotgg/t3code/commit/{baseline}
 
 ## Fork changes
@@ -199,7 +213,7 @@ def make_plan():
     (output / "fork-release.json").write_text(json.dumps(plan, indent=2) + "\n")
     (output / "release-notes.md").write_text(body)
     with open(os.environ["GITHUB_OUTPUT"], "a") as stream:
-        for key in ["tag", "version", "mobile_version", "android_build", "ios_build"]:
+        for key in ["tag", "version", "mobile_version", "android_build", "ios_build", "upstream_baseline"]:
             stream.write(f"{key}={plan[key]}\n")
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as stream:
         stream.write(body)
@@ -242,22 +256,51 @@ def verify_artifact(directory, plan):
             require(data["commit"] == plan["commit"], f"Source mismatch: {path.name}")
             require(data["image"] in plan["relay_images"], f"Image version mismatch: {path.name}")
     for path in files:
-        if path.suffix in [".gz", ".ipa", ".apk", ".dmg", ".AppImage"]:
+        if path.suffix in [".gz", ".ipa", ".apk", ".dmg", ".zip", ".AppImage", ".blockmap"] or path.name == "latest-mac.yml":
             require(path.name in checked, f"Unchecked installable asset: {path.name}")
     return files
 
 
+UNSIGNED_MACOS_NOTE = (
+    "- The macOS build has no Developer ID signing or notarization. Copy the app to `/Applications` first. "
+    "If macOS blocks opening it, only for a download you trust (check `SHA256SUMS.txt`), "
+    "remove its quarantine attribute and reopen it:\n\n"
+    "  ```bash\n"
+    '  xattr -dr com.apple.quarantine "/Applications/T3 Code (Beta).app/"\n'
+    "  ```\n\n"
+    "  Adjust the path if installed elsewhere. This removes the download quarantine flag, "
+    "not the code signature; do not disable Gatekeeper globally."
+)
+SIGNED_MACOS_NOTE = (
+    "- The macOS build is signed with Developer ID and notarized; in-app automatic updates "
+    "(`latest-mac.yml` + `.zip` / `.blockmap`) are enabled against this fork's GitHub Releases."
+)
+
+
 def assemble(downloads, output):
     plan_path = downloads / "fork-release-plan/fork-release.json"
+    notes_path = downloads / "fork-release-plan/release-notes.md"
     plan = json.loads(plan_path.read_text())
     require(plan["commit"] == os.environ["GITHUB_SHA"], "Downloaded plan has a different source")
     require(plan["repository"] == os.environ["GITHUB_REPOSITORY"], "Downloaded plan has a different repository")
     output.mkdir()
+    macos_signed = False
     for name in plan["artifacts"]:
         for path in verify_artifact(downloads / name, plan):
             destination = output / path.name
             require(not destination.exists(), f"Duplicate release asset: {path.name}")
             shutil.copyfile(path, destination)
+            if path.name == "fork-desktop-macos-arm64-provenance.json":
+                prov = json.loads(path.read_text())
+                macos_signed = prov.get("signed") is True and prov.get("autoUpdate") is True
+    if macos_signed and notes_path.is_file():
+        updated_notes = notes_path.read_text()
+        updated_notes = updated_notes.replace(
+            "- Desktop application names and package IDs are unchanged; official automatic updates are disabled.",
+            "- Desktop application names and package IDs are unchanged; macOS in-app updates follow this fork's releases.",
+        )
+        updated_notes = updated_notes.replace(UNSIGNED_MACOS_NOTE, SIGNED_MACOS_NOTE)
+        notes_path.write_text(updated_notes)
     shutil.copyfile(plan_path, output / plan_path.name)
     with (output / "SHA256SUMS.txt").open("w") as manifest:
         for path in sorted(output.iterdir()):
@@ -288,12 +331,16 @@ def draft():
                            "-f", f"ref=refs/tags/{tag}", "-f", f"sha={plan['commit']}")
     require(reference["object"]["type"] == "commit" and reference["object"]["sha"] == plan["commit"],
             "Release tag already points to a different commit")
+    has_macos_desktop = any(name.startswith("fork-desktop-macos-") for name in plan.get("artifacts", []))
     if existing is None:
-        subprocess.run([
+        create_args = [
             "gh", "release", "create", tag, "--draft", "--verify-tag",
             "--target", plan["commit"], "--title", f"T3 Code {plan['version']}",
             "--notes-file", "downloaded/fork-release-plan/release-notes.md",
-        ], check=True)
+        ]
+        if not has_macos_desktop:
+            create_args.append("--latest=false")
+        subprocess.run(create_args, check=True)
     subprocess.run(["gh", "release", "upload", tag, "--clobber",
                     *map(str, sorted(Path("release-assets").iterdir()))], check=True)
     url = subprocess.check_output(["gh", "release", "view", tag, "--json", "url", "--jq", ".url"],

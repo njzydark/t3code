@@ -89,7 +89,8 @@ class ReleaseTests(unittest.TestCase):
                     self.assertNotIn("previous relay feature", notes)
                     self.assertNotIn("upstream baseline", notes)
                     self.assertNotIn("upstream update", notes)
-                    self.assertIn("version=0.1.6-fork.20261104.1", Path("outputs").read_text())
+                    self.assertIn(f"version=0.1.6-fork.20261104.1.g{baseline[:7]}", Path("outputs").read_text())
+                    self.assertIn(f"upstream_baseline=0.1.6 · main@{baseline[:7]}", Path("outputs").read_text())
             git("tag", "fork-20261104.1", source)
             git("switch", "--detach", released)
             env["GITHUB_SHA"] = released
@@ -281,6 +282,47 @@ class ReleaseTests(unittest.TestCase):
 
         runner, _, _ = runner_resolver.resolve_macos_runner("github", "ios")
         self.assertEqual(runner, "macos-26")
+
+    def test_assemble_accepts_signed_macos_updater_metadata_and_updates_notes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            downloads = root / "downloaded"
+            plan = release.release_plan(date(2026, 11, 3), "0.1.6", [], "desktop-macos-arm64", "none", False, upstream_short="161d82c")
+            self.assertEqual(plan["version"], "0.1.6-fork.20261103.1.g161d82c")
+            plan.update(commit="a" * 40, repository="njzydark/t3code", relay_images=[])
+            plan_dir = downloads / "fork-release-plan"
+            plan_dir.mkdir(parents=True)
+            (plan_dir / "fork-release.json").write_text(json.dumps(plan))
+            (plan_dir / "release-notes.md").write_text(
+                "- Desktop application names and package IDs are unchanged; official automatic updates are disabled.\n"
+                + release.UNSIGNED_MACOS_NOTE + "\n"
+            )
+            artifact_dir = downloads / plan["artifacts"][0]
+            artifact_dir.mkdir()
+            dmg = artifact_dir / f"T3-Code-{plan['version']}-arm64.dmg"
+            zip_pkg = artifact_dir / f"T3-Code-{plan['version']}-arm64.zip"
+            latest = artifact_dir / "latest-mac.yml"
+            blockmap = artifact_dir / f"T3-Code-{plan['version']}-arm64.zip.blockmap"
+            for f, body in [(dmg, b"dmg"), (zip_pkg, b"zip"), (latest, b"version: 0.1.6\n"), (blockmap, b"map")]:
+                f.write_bytes(body)
+            prov = artifact_dir / "fork-desktop-macos-arm64-provenance.json"
+            prov.write_text(json.dumps({
+                "commit": plan["commit"], "repository": plan["repository"], "version": plan["version"],
+                "signed": True, "autoUpdate": True,
+            }))
+            sums = artifact_dir / "fork-desktop-macos-arm64-SHA256SUMS.txt"
+            sums.write_text("".join(
+                f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n"
+                for path in [dmg, zip_pkg, latest, blockmap, prov]
+            ))
+            with patch.dict(os.environ, GITHUB_SHA=plan["commit"], GITHUB_REPOSITORY=plan["repository"]):
+                output = root / "release"
+                release.assemble(downloads, output)
+                self.assertTrue((output / "latest-mac.yml").is_file())
+                self.assertTrue((output / blockmap.name).is_file())
+                updated_notes = (plan_dir / "release-notes.md").read_text()
+                self.assertIn("in-app automatic updates", updated_notes)
+                self.assertNotIn("xattr -dr com.apple.quarantine", updated_notes)
 
 
 if __name__ == "__main__":
