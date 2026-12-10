@@ -8996,6 +8996,8 @@
       }
     ]
   ],
+  "9eb1cf28f4ed2af8": "Switched to T3 Bot",
+  "2b8966392f829a62": "Switched to T3 Code",
   "81f473568aa60ee9": ["Microphone ", ["number"]],
   "a4f79a86f16abbaf": "Voice transcription is not prepared.",
   "23b31ad724242aba": "Microphone processing failed.",
@@ -9273,8 +9275,9 @@
   "fdb07d6509f37d90": "Bot",
   "8ecb601325fea12b": ["Open ", ["title"]],
   "a400c4040bb2a105": "Approval",
+  "fc0e27daedef017b": ["Started \"", ["title"], "\""],
   "f25471213ca96994": "Bot configuration",
-  "5d41a28f73d0aa04": "Configure bot",
+  "33c1c64b13b7c2ba": "Edit bot",
   "a0d15a596fa4acb4": "Manage bot channels",
   "2be4791c4a74efb8": ["Mirror replies to ", ["channel"]],
   "7700393d622812ed": ["Unbind ", ["channel"]],
@@ -9287,8 +9290,18 @@
   "5e4ba6ce03a0548c": "Group",
   "82a3df936f84a7e2": "Workspace files",
   "89257a5d2d21ec89": "Schedules",
+  "a5ad3d09b674df3b": "Bot schedules",
+  "c45431083208136c": ["Run ", ["title"], " now"],
+  "5fcf9ec50ded19b5": ["Toggle ", ["title"]],
   "891b5a9ab2a457fa": "Auto-accept",
   "782f53e41d8cb118": "Full access",
+  "89dbdb4e59a009c0": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " failed"
+  ],
   "f050591adda94690": [
     "Bot collaboration · ",
     {
@@ -9314,7 +9327,25 @@
       "v": "v"
     }
   ],
-  "efee392ab0f7d524": "Configure bot model, thinking effort & dispatch policy",
+  "6d0ff14d60e84032": "Edit bot",
+  "4b1a7798d8c57eed": "Update model, role instructions, or dispatch policy",
+  "1341e09423457c1f": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " task waiting for input"
+  ],
+  "e39a57514be028e9": "Review",
+  "3c866e8627318229": [
+    "Host machine · Dispatches coding tasks to",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "6d8ebbfe9eb5b9fa": "Host machine running this bot's workspace",
   "8e370537f1c28370": "App only",
   "4f368c7c0fc07437": [
     {
@@ -9351,27 +9382,6 @@
   "cacecce216f663de": "Unbind channel from this chat",
   "e5e51879f9ab517f": "The next message from IM will rebind cleanly",
   "a3456bccada46f00": "Collaborations",
-  "60d0b30642b6a0bc": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " waiting"
-  ],
-  "75f16d657263dc00": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " running"
-  ],
-  "89dbdb4e59a009c0": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " failed"
-  ],
   "28d123ab4d64cf98": [
     "Show ",
     {
@@ -9401,6 +9411,7 @@
     " ",
     "active"
   ],
+  "c0b34fa612714e1c": "Manage schedules",
   "03027d58fe8e299a": "Bots",
   "6abb4d66d16cb132": "Pick a bot to chat",
   "fead2da31d774527": "No bots yet",
@@ -9418,7 +9429,6 @@
   "426df1de18b74783": "Could not save bot",
   "b0b94b3c193ed2e9": "Bot updated",
   "c0dc0dc0400d3330": "Bot created",
-  "33c1c64b13b7c2ba": "Edit bot",
   "22bce906cfb793b2": "New bot",
   "f6baebbae1ab0b47": "Where this bot & its IM channels run",
   "bc9f4633e0fdc36c": "Host machine",
@@ -9502,6 +9512,14 @@
   "9957b557a1d24758": "Group room not found",
   "ded63faf92c25ef3": "This group may have been deleted or its environment is disconnected.",
   "181bb62686f932c9": "Back to bots",
+  "c92657bb7f2293ff": "Needs approval",
+  "1d9dc6e01b83435d": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " replying…"
+  ],
   "3305867774a300d2": "Mention one or more bots with @Name to run them in parallel, or send a message directly to the default responder.",
   "b506051a16983f66": [
     "Relay #",
@@ -9538,9 +9556,30 @@
   "7f87c9c0f051be86": "No bots configured on connected environments yet.",
   "f05da3f95ff274ad": "Set up your first bot",
   "9188f0608a8ebb58": "No matching bots",
-  "c92657bb7f2293ff": "Needs approval",
+  "051c299faaea96d1": "Groups",
   "4ded69266072369e": "Working…",
+  "b6363a52eb8619d8": "Bots",
   "8a2e151cb9d41617": "Needs input",
+  "75f16d657263dc00": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " running"
+  ],
+  "6b49f00077eb3f8e": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "/",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " ",
+    "online"
+  ],
   "ab4347886f19c4cf": "Could not open bot chat",
   "bbe0206d49272e4b": ["Delete \"", ["name"], "\"?"],
   "9bde6407dffb803c": "Its channels will be disconnected and its workspace will be removed.",
@@ -9728,6 +9767,7 @@
   "5ccdfad88d67abce": "Thread breadcrumb",
   "e250dd3ecc9f364a": ["Open parent thread: ", ["title"]],
   "8db02b98d4297404": ["Thread actions for ", ["title"]],
+  "57886ae9c159ba86": "Needs attention",
   "6776c8c65bce6d94": [
     "New thread in ",
     {
@@ -10694,7 +10734,6 @@
   "78807d2cfb173b59": "Automations",
   "3077560fdab78024": "Manage scheduled tasks",
   "381a989d1c911bf6": ["Edit ", ["title"]],
-  "c45431083208136c": ["Run ", ["title"], " now"],
   "f5c63577e3b049cb": ["Pause ", ["title"]],
   "12dba92e457057bd": ["Resume ", ["title"]],
   "4a98174d589dc462": [
@@ -17618,6 +17657,7 @@
   "f5293dc1049d47c1": "Composer",
   "356ea4cc1804d63c": "Preview & diff",
   "4b286598d9c558e5": "Other",
+  "90de2dd2499ccc03": "Workspace: Toggle T3 Code / T3 Bot",
   "4a8e8711b4bc9801": "Composer: Opposite Queue or Steer Action",
   "e576e5296c0e150a": "Composer: Start in Background",
   "306462f7543ee037": "Composer: Send and Start New Thread",
@@ -19680,7 +19720,6 @@
   "3f03f3e80b3c8c28": "How we handle your data, including the pseudonymous product usage data T3 Code collects.",
   "839480a750be0623": ["How we handle your data. ", ["telemetryOff"]],
   "54519fa37a8ba2b2": "Notices for dependencies, assets, and optional tools used by T3 Code.",
-  "e39a57514be028e9": "Review",
   "7c0512387c3a42ea": "Stable",
   "3476687eaa175b32": "Nightly",
   "0dde92a0e2d0258a": "Latest",

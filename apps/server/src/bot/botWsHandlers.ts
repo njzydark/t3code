@@ -3,9 +3,12 @@ import {
   type BotDeleteChannelInput,
   type BotDeleteProfileInput,
   type BotDeleteRoomInput,
+  type BotDeleteWorkspaceFileInput,
   type BotListDeliveriesInput,
   type BotListRoomMessagesInput,
+  type BotListWorkspaceFilesInput,
   type BotOpenMainThreadInput,
+  type BotReadWorkspaceFileInput,
   type BotResolveEscalationInput,
   type BotResolvePairingInput,
   type BotRotateExternalTokenInput,
@@ -18,6 +21,7 @@ import {
   type BotUpsertChannelInput,
   type BotUpsertProfileInput,
   type BotUpsertRoomInput,
+  type BotWriteWorkspaceFileInput,
 } from "@t3tools/contracts";
 import type * as BotService from "./BotService.ts";
 
@@ -49,5 +53,13 @@ export function makeBotWsHandlers(bots: BotService.BotServiceShape) {
       bots.listRoomMessages(input),
     [BOT_WS_METHODS.botsSendRoomMessage]: (input: BotSendRoomMessageInput) =>
       bots.sendRoomMessage(input),
+    [BOT_WS_METHODS.botsListWorkspaceFiles]: (input: BotListWorkspaceFilesInput) =>
+      bots.listWorkspaceFiles(input),
+    [BOT_WS_METHODS.botsReadWorkspaceFile]: (input: BotReadWorkspaceFileInput) =>
+      bots.readWorkspaceFile(input),
+    [BOT_WS_METHODS.botsWriteWorkspaceFile]: (input: BotWriteWorkspaceFileInput) =>
+      bots.writeWorkspaceFile(input),
+    [BOT_WS_METHODS.botsDeleteWorkspaceFile]: (input: BotDeleteWorkspaceFileInput) =>
+      bots.deleteWorkspaceFile(input),
   };
 }

@@ -6849,7 +6849,7 @@
   "dd2bf8db8f44ab76": "Ej committat",
   "bdad1a43dd00bd8f": "Ändringar",
   "47e42af053fd291e": ["Omgång ", ["count"]],
-  "08ee131f304c3cfa": "Committa",
+  "08ee131f304c3cfa": "Commit",
   "7a5d1c9379d91c1d": "Senaste omgången",
   "44ef16f15cee8fc2": "Projektmapp",
   "e1672565cc9545a3": "Läser in diff för verktygsanropet...",
@@ -6948,7 +6948,7 @@
   "fb8a1e48976d91c6": "Alla repon",
   "b05ec52a0eda3bc3": "mot",
   "9c21691ac8882b97": "Gren",
-  "b829a31946e29c7d": "Fjärr",
+  "b829a31946e29c7d": "Remote",
   "9cc4c84be333328c": "Inga matchande refs.",
   "98ff214e63fcf542": "Automatisk",
   "e5463739226a8465": "Bara fjärrgren",
@@ -7250,7 +7250,7 @@
   "2c9f15303f6643dd": "Leverantör",
   "662ee5f0f9e31760": "Synlighet",
   "18c4c0ec6803e392": "Avancerat",
-  "3c6d1caef66f3135": "Fjärr",
+  "3c6d1caef66f3135": "Remote",
   "3309a41a16389eaa": "Protokoll",
   "52f7c129588fb5af": [
     "Publicerar repot till ",
@@ -8518,7 +8518,7 @@
   "ac6056a72d92d747": "Kommando krävs.",
   "5a1e279044183e5f": "Det gick inte att spara åtgärden.",
   "62f028f671eb6131": "Välj ikon",
-  "beb87ea1e0d728a0": "Testa",
+  "beb87ea1e0d728a0": "Test",
   "c1ba0779be6482c2": "Tryck på kortkommando",
   "c0018424e1f46ddb": [
     "Ta bort åtgärden ”",
@@ -9095,6 +9095,8 @@
       }
     ]
   ],
+  "9eb1cf28f4ed2af8": "Switched to T3 Bot",
+  "2b8966392f829a62": "Switched to T3 Code",
   "81f473568aa60ee9": ["Mikrofon ", ["number"]],
   "a4f79a86f16abbaf": "Rösttranskribering är inte förberedd.",
   "23b31ad724242aba": "Mikrofonbearbetningen misslyckades.",
@@ -9372,8 +9374,9 @@
   "fdb07d6509f37d90": "Bot",
   "8ecb601325fea12b": ["Öppna ", ["title"]],
   "a400c4040bb2a105": "Approval",
+  "fc0e27daedef017b": ["Started \"", ["title"], "\""],
   "f25471213ca96994": "Bot configuration",
-  "5d41a28f73d0aa04": "Configure bot",
+  "33c1c64b13b7c2ba": "Edit bot",
   "a0d15a596fa4acb4": "Manage bot channels",
   "2be4791c4a74efb8": ["Mirror replies to ", ["channel"]],
   "7700393d622812ed": ["Unbind ", ["channel"]],
@@ -9386,8 +9389,18 @@
   "5e4ba6ce03a0548c": "Group",
   "82a3df936f84a7e2": "Workspace files",
   "89257a5d2d21ec89": "Schedules",
+  "a5ad3d09b674df3b": "Bot schedules",
+  "c45431083208136c": ["Kör ", ["title"], " nu"],
+  "5fcf9ec50ded19b5": ["Toggle ", ["title"]],
   "891b5a9ab2a457fa": "Auto-accept",
   "782f53e41d8cb118": "Full åtkomst",
+  "89dbdb4e59a009c0": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " misslyckades"
+  ],
   "f050591adda94690": [
     "Bot collaboration · ",
     {
@@ -9413,7 +9426,25 @@
       "v": "v"
     }
   ],
-  "efee392ab0f7d524": "Configure bot model, thinking effort & dispatch policy",
+  "6d0ff14d60e84032": "Edit bot",
+  "4b1a7798d8c57eed": "Update model, role instructions, or dispatch policy",
+  "1341e09423457c1f": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " task waiting for input"
+  ],
+  "e39a57514be028e9": "Granska",
+  "3c866e8627318229": [
+    "Host machine · Dispatches coding tasks to",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "6d8ebbfe9eb5b9fa": "Host machine running this bot's workspace",
   "8e370537f1c28370": "App only",
   "4f368c7c0fc07437": [
     {
@@ -9450,27 +9481,6 @@
   "cacecce216f663de": "Unbind channel from this chat",
   "e5e51879f9ab517f": "The next message from IM will rebind cleanly",
   "a3456bccada46f00": "Collaborations",
-  "60d0b30642b6a0bc": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " waiting"
-  ],
-  "75f16d657263dc00": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " running"
-  ],
-  "89dbdb4e59a009c0": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " misslyckades"
-  ],
   "28d123ab4d64cf98": [
     "Visa ",
     {
@@ -9500,6 +9510,7 @@
     " ",
     "active"
   ],
+  "c0b34fa612714e1c": "Manage schedules",
   "03027d58fe8e299a": "Bots",
   "6abb4d66d16cb132": "Pick a bot to chat",
   "fead2da31d774527": "No bots yet",
@@ -9517,7 +9528,6 @@
   "426df1de18b74783": "Could not save bot",
   "b0b94b3c193ed2e9": "Bot updated",
   "c0dc0dc0400d3330": "Bot created",
-  "33c1c64b13b7c2ba": "Edit bot",
   "22bce906cfb793b2": "New bot",
   "f6baebbae1ab0b47": "Where this bot & its IM channels run",
   "bc9f4633e0fdc36c": "Host machine",
@@ -9601,6 +9611,14 @@
   "9957b557a1d24758": "Group room not found",
   "ded63faf92c25ef3": "This group may have been deleted or its environment is disconnected.",
   "181bb62686f932c9": "Back to bots",
+  "c92657bb7f2293ff": "Behöver godkännande",
+  "1d9dc6e01b83435d": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " replying…"
+  ],
   "3305867774a300d2": "Mention one or more bots with @Name to run them in parallel, or send a message directly to the default responder.",
   "b506051a16983f66": [
     "Relay #",
@@ -9637,9 +9655,30 @@
   "7f87c9c0f051be86": "No bots configured on connected environments yet.",
   "f05da3f95ff274ad": "Set up your first bot",
   "9188f0608a8ebb58": "No matching bots",
-  "c92657bb7f2293ff": "Behöver godkännande",
+  "051c299faaea96d1": "Groups",
   "4ded69266072369e": "Working…",
+  "b6363a52eb8619d8": "Bots",
   "8a2e151cb9d41617": "Needs input",
+  "75f16d657263dc00": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " running"
+  ],
+  "6b49f00077eb3f8e": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "/",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " ",
+    "online"
+  ],
   "ab4347886f19c4cf": "Could not open bot chat",
   "bbe0206d49272e4b": ["Delete \"", ["name"], "\"?"],
   "9bde6407dffb803c": "Its channels will be disconnected and its workspace will be removed.",
@@ -9827,6 +9866,7 @@
   "5ccdfad88d67abce": "Trådens sökväg",
   "e250dd3ecc9f364a": ["Öppna överordnad tråd: ", ["title"]],
   "8db02b98d4297404": ["Trådåtgärder för ", ["title"]],
+  "57886ae9c159ba86": "Needs attention",
   "6776c8c65bce6d94": [
     "Ny tråd i ",
     {
@@ -10571,7 +10611,7 @@
   "0cd7bc65f49511c7": "Planen sparades i arbetsytan",
   "63dd1b5421a581ed": "Kunde inte spara planen",
   "a5f71ece2dcb7510": "Ett fel uppstod när den skulle sparas.",
-  "aa777039f667dfd0": "Abonnemang",
+  "aa777039f667dfd0": "Plan",
   "edc383735f7efaa6": "Planåtgärder",
   "b873028b281c2720": "Kopierat!",
   "493f112918702671": "Kopiera till urklipp",
@@ -10816,7 +10856,6 @@
   "78807d2cfb173b59": "Automatiseringar",
   "3077560fdab78024": "Hantera schemalagda uppgifter",
   "381a989d1c911bf6": ["Redigera ", ["title"]],
-  "c45431083208136c": ["Kör ", ["title"], " nu"],
   "f5c63577e3b049cb": ["Pausa ", ["title"]],
   "12dba92e457057bd": ["Återuppta ", ["title"]],
   "4a98174d589dc462": [
@@ -12400,7 +12439,7 @@
   "6e22cbe17bed242f": "Tältställ",
   "c509b6002233722d": "Stängd",
   "e76f188dfd2b698f": "Bok",
-  "cc19ede7fb92f4ed": "Bärbar dator",
+  "cc19ede7fb92f4ed": "Laptop",
   "02580e4a29a07979": "Öppen",
   "baee9cb9a8a0b76c": "Ställ för iPhone Duo",
   "42da23aaecb3b0db": "Vikform",
@@ -17728,6 +17767,7 @@
   "f5293dc1049d47c1": "Inmatningsfält",
   "356ea4cc1804d63c": "Förhandsvisning och diff",
   "4b286598d9c558e5": "Övrigt",
+  "90de2dd2499ccc03": "Workspace: Toggle T3 Code / T3 Bot",
   "4a8e8711b4bc9801": "Inmatningsfält: motsatt köa- eller styr om-åtgärd",
   "e576e5296c0e150a": "Inmatningsfält: starta i bakgrunden",
   "306462f7543ee037": "Inmatningsfält: skicka och starta ny tråd",
@@ -19789,7 +19829,6 @@
   "3f03f3e80b3c8c28": "Hur vi hanterar dina data, inklusive de pseudonyma produktanvändningsdata som T3 Code samlar in.",
   "839480a750be0623": ["Hur vi hanterar dina data. ", ["telemetryOff"]],
   "54519fa37a8ba2b2": "Meddelanden för beroenden, resurser och valfria verktyg som T3 Code använder.",
-  "e39a57514be028e9": "Granska",
   "7c0512387c3a42ea": "Stable",
   "3476687eaa175b32": "Nightly",
   "0dde92a0e2d0258a": "Senaste",
@@ -21458,8 +21497,8 @@
   "6c454ad3dfb0f8f3": "Tänkande",
   "3b240ec4e6df5717": "Av",
   "a520461deea14bce": "Minimal",
-  "9c53bd6985434b6b": "Bygg",
-  "6ed51e90d2c55baf": "Abonnemang",
+  "9c53bd6985434b6b": "Build",
+  "6ed51e90d2c55baf": "Plan",
   "9e38d44d094d1f21": ["Alternativ ", ["position"], " behöver ett id."],
   "83a7ec0c25191300": ["Alternativ ", ["position"], ": id:t ”", ["id"], "” används två gånger."],
   "be47f6895a3c32ec": ["Alternativ ", ["position"], " behöver en etikett."],

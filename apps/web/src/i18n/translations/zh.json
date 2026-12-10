@@ -8351,6 +8351,8 @@
       }
     ]
   ],
+  "9eb1cf28f4ed2af8": "已切换到 T3 Bot",
+  "2b8966392f829a62": "已切换到 T3 Code",
   "81f473568aa60ee9": ["麦克风 ", ["number"]],
   "a4f79a86f16abbaf": "语音转写尚未准备好。",
   "23b31ad724242aba": "麦克风处理失败。",
@@ -8618,8 +8620,9 @@
   "fdb07d6509f37d90": "Bot",
   "8ecb601325fea12b": ["打开 ", ["title"]],
   "a400c4040bb2a105": "Approval",
+  "fc0e27daedef017b": ["已开始执行“", ["title"], "”"],
   "f25471213ca96994": "Bot configuration",
-  "5d41a28f73d0aa04": "Configure bot",
+  "33c1c64b13b7c2ba": "Edit bot",
   "a0d15a596fa4acb4": "Manage bot channels",
   "2be4791c4a74efb8": ["Mirror replies to ", ["channel"]],
   "7700393d622812ed": ["Unbind ", ["channel"]],
@@ -8632,8 +8635,18 @@
   "5e4ba6ce03a0548c": "群聊",
   "82a3df936f84a7e2": "Workspace files",
   "89257a5d2d21ec89": "定时任务",
+  "a5ad3d09b674df3b": "Bot 定时任务",
+  "c45431083208136c": ["立即运行 ", ["title"]],
+  "5fcf9ec50ded19b5": ["切换 ", ["title"]],
   "891b5a9ab2a457fa": "Auto-accept",
   "782f53e41d8cb118": "完全访问",
+  "89dbdb4e59a009c0": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " 失败"
+  ],
   "f050591adda94690": [
     "Bot 协作 · ",
     {
@@ -8659,7 +8672,25 @@
       "v": "v"
     }
   ],
-  "efee392ab0f7d524": "Configure bot model, thinking effort & dispatch policy",
+  "6d0ff14d60e84032": "编辑 Bot",
+  "4b1a7798d8c57eed": "更新模型、角色指令或派发策略",
+  "1341e09423457c1f": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " 个任务等待处理"
+  ],
+  "e39a57514be028e9": "查看",
+  "3c866e8627318229": [
+    "宿主机 · 派发编码任务至",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "6d8ebbfe9eb5b9fa": "运行此 Bot 工作区的宿主机",
   "8e370537f1c28370": "App only",
   "4f368c7c0fc07437": [
     {
@@ -8696,27 +8727,6 @@
   "cacecce216f663de": "Unbind channel from this chat",
   "e5e51879f9ab517f": "The next message from IM will rebind cleanly",
   "a3456bccada46f00": "Bot 协作",
-  "60d0b30642b6a0bc": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " waiting"
-  ],
-  "75f16d657263dc00": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " running"
-  ],
-  "89dbdb4e59a009c0": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " 失败"
-  ],
   "28d123ab4d64cf98": [
     "再显示 ",
     {
@@ -8746,6 +8756,7 @@
     " ",
     "active"
   ],
+  "c0b34fa612714e1c": "管理定时任务",
   "03027d58fe8e299a": "Bots",
   "6abb4d66d16cb132": "选择一个 Bot 开始对话",
   "fead2da31d774527": "还没有 Bot",
@@ -8763,7 +8774,6 @@
   "426df1de18b74783": "Could not save bot",
   "b0b94b3c193ed2e9": "Bot updated",
   "c0dc0dc0400d3330": "Bot created",
-  "33c1c64b13b7c2ba": "Edit bot",
   "22bce906cfb793b2": "New bot",
   "f6baebbae1ab0b47": "运行此 Bot 与 IM 渠道的机器",
   "bc9f4633e0fdc36c": "宿主机器",
@@ -8847,6 +8857,14 @@
   "9957b557a1d24758": "未找到该群组",
   "ded63faf92c25ef3": "该群组可能已被删除，或对应环境已断开连接。",
   "181bb62686f932c9": "返回 Bot 首页",
+  "c92657bb7f2293ff": "待批准",
+  "1d9dc6e01b83435d": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " 正在回复…"
+  ],
   "3305867774a300d2": "Mention one or more bots with @Name to run them in parallel, or send a message directly to the default responder.",
   "b506051a16983f66": [
     "Relay #",
@@ -8883,9 +8901,30 @@
   "7f87c9c0f051be86": "No bots configured on connected environments yet.",
   "f05da3f95ff274ad": "Set up your first bot",
   "9188f0608a8ebb58": "No matching bots",
-  "c92657bb7f2293ff": "待批准",
+  "051c299faaea96d1": "群聊",
   "4ded69266072369e": "Working…",
+  "b6363a52eb8619d8": "Bots",
   "8a2e151cb9d41617": "Needs input",
+  "75f16d657263dc00": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " running"
+  ],
+  "6b49f00077eb3f8e": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "/",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " ",
+    "在线"
+  ],
   "ab4347886f19c4cf": "Could not open bot chat",
   "bbe0206d49272e4b": ["Delete \"", ["name"], "\"?"],
   "9bde6407dffb803c": "其渠道将断开连接，工作区也会一并清理。",
@@ -9071,6 +9110,7 @@
   "5ccdfad88d67abce": "会话路径导航",
   "e250dd3ecc9f364a": ["打开父会话：", ["title"]],
   "8db02b98d4297404": [["title"], " 的会话操作"],
+  "57886ae9c159ba86": "待处理",
   "6776c8c65bce6d94": [
     "在 ",
     {
@@ -10015,7 +10055,6 @@
   "78807d2cfb173b59": "自动化",
   "3077560fdab78024": "管理定时任务",
   "381a989d1c911bf6": ["编辑 ", ["title"]],
-  "c45431083208136c": ["立即运行 ", ["title"]],
   "f5c63577e3b049cb": ["暂停 ", ["title"]],
   "12dba92e457057bd": ["恢复 ", ["title"]],
   "4a98174d589dc462": [
@@ -16577,6 +16616,7 @@
   "f5293dc1049d47c1": "输入框",
   "356ea4cc1804d63c": "预览与差异",
   "4b286598d9c558e5": "其他",
+  "90de2dd2499ccc03": "工作区：切换 T3 Code / T3 Bot",
   "4a8e8711b4bc9801": "输入框：使用相反的排队或引导操作",
   "e576e5296c0e150a": "输入框：在后台启动",
   "306462f7543ee037": "输入框：发送并新建会话",
@@ -18237,7 +18277,7 @@
   "9acee6be392be755": "无法创建 MCP 令牌。",
   "4ba7a140f8a77036": "选择智能体的权限。令牌仅显示一次。",
   "e1fef0da34f6ea99": ["Expires: ", ["date"]],
-  "cbd886a9eb4918dc": "MCP 地址",
+  "cbd886a9eb4918dc": "MCP URL",
   "47fe7f308d5c6c26": "MCP 令牌",
   "3191a2717a59fdb5": "无法复制 MCP 令牌。",
   "9dbbdb02023a5ee2": "复制地址和令牌",
@@ -18568,7 +18608,6 @@
   "3f03f3e80b3c8c28": "我们如何处理你的数据，包括 T3 Code 收集的假名化产品使用数据。",
   "839480a750be0623": ["我们如何处理你的数据。", ["telemetryOff"]],
   "54519fa37a8ba2b2": "T3 Code 使用的依赖项、素材和可选工具的声明。",
-  "e39a57514be028e9": "查看",
   "7c0512387c3a42ea": "稳定版",
   "3476687eaa175b32": "Nightly 版",
   "0dde92a0e2d0258a": "最新版",

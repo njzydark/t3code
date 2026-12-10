@@ -1,12 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { type EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { type BotProfile, type EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
 import {
   BotIcon,
   CheckIcon,
   MessageCircleQuestionIcon,
+  PencilIcon,
   PlusIcon,
   RadioIcon,
   SearchIcon,
@@ -229,6 +230,10 @@ export function BotSidebarList({ searchQuery = "" }: { readonly searchQuery?: st
   const openMainThread = useAtomCommand(botClients.openMainThread, { reportFailure: false });
   const resolvePairing = useAtomCommand(botClients.resolvePairing, { reportFailure: false });
   const resolveEscalation = useAtomCommand(botClients.resolveEscalation, { reportFailure: false });
+  const [editingBot, setEditingBot] = useState<{
+    readonly environmentId: EnvironmentId;
+    readonly profile: BotProfile;
+  } | null>(null);
 
   const shellByKey = new Map(
     visibleShells.map((shell) => [`${shell.environmentId}:${shell.id}`, shell] as const),
@@ -380,6 +385,14 @@ export function BotSidebarList({ searchQuery = "" }: { readonly searchQuery?: st
         </p>
       ) : (
         <div className="flex flex-col gap-0.5">
+          {filteredRooms.length > 0 && filteredBots.length > 0 ? (
+            <div className="flex items-center justify-between px-2 pt-1 pb-0.5 text-2xs font-medium uppercase tracking-wide text-muted-foreground/75">
+              <span>
+                <T>Groups</T>
+              </span>
+              <span className="tabular-nums">{filteredRooms.length}</span>
+            </div>
+          ) : null}
           {filteredRooms.map(({ environmentId, room, members }) => {
             const isRoomSelected = decodedPathname.includes(room.id);
             const roomShells = members.flatMap((member) => {
@@ -451,6 +464,15 @@ export function BotSidebarList({ searchQuery = "" }: { readonly searchQuery?: st
               </button>
             );
           })}
+
+          {filteredRooms.length > 0 && filteredBots.length > 0 ? (
+            <div className="flex items-center justify-between px-2 pt-2.5 pb-0.5 text-2xs font-medium uppercase tracking-wide text-muted-foreground/75">
+              <span>
+                <T>Bots</T>
+              </span>
+              <span className="tabular-nums">{filteredBots.length}</span>
+            </div>
+          ) : null}
 
           {filteredBots.map((item) => {
             const bindingThreadIds = new Set(item.bindings.map((binding) => binding.threadId));
@@ -563,87 +585,125 @@ export function BotSidebarList({ searchQuery = "" }: { readonly searchQuery?: st
             const hostLabel = showHostLabel ? envLabelById.get(item.environmentId) : undefined;
 
             return (
-              <button
+              <div
                 className={cn(
-                  "flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left transition-colors hover:bg-sidebar-row-hover",
+                  "group relative flex items-center rounded-lg transition-colors hover:bg-sidebar-row-hover",
                   isSelected && "bg-sidebar-row-selected",
                 )}
                 key={`${item.environmentId}:${item.profile.id}`}
-                onClick={() => void handleOpenBot(item.environmentId, item.profile.id)}
-                type="button"
               >
-                <BotAvatar
-                  avatar={item.profile.avatar}
-                  className="shrink-0"
-                  size={30}
-                  state={avatarState}
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
-                    <span className="truncate text-sm font-medium">{item.profile.name}</span>
-                    {totalAlertCount > 0 ? (
-                      <Badge size="sm" variant="warning">
-                        {totalAlertCount}
-                      </Badge>
-                    ) : runningTasks > 0 ? (
-                      <Badge size="sm" variant="info">
-                        {runningTasks}
-                      </Badge>
-                    ) : null}
-                  </div>
-                  <div className="flex items-center gap-1.5 text-2xs text-muted-foreground">
-                    {approvalShellCount > 0 ||
-                    remoteCollabAwaitingCount > 0 ||
-                    pendingGovernanceCount > 0 ? (
-                      <>
-                        <ShieldAlertIcon className="size-3 shrink-0 text-warning" />
-                        <span className="truncate font-medium text-warning-foreground">
-                          <T>Needs approval</T>
+                <button
+                  className="flex min-w-0 flex-1 items-center gap-2.5 px-2 py-2 text-left"
+                  onClick={() => void handleOpenBot(item.environmentId, item.profile.id)}
+                  type="button"
+                >
+                  <BotAvatar
+                    avatar={item.profile.avatar}
+                    className="shrink-0"
+                    size={30}
+                    state={avatarState}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate text-sm font-medium">{item.profile.name}</span>
+                      {totalAlertCount > 0 ? (
+                        <Badge className="ms-auto" size="sm" variant="warning">
+                          {totalAlertCount}
+                        </Badge>
+                      ) : runningTasks > 0 ? (
+                        <Badge className="ms-auto" size="sm" variant="info">
+                          {runningTasks}
+                        </Badge>
+                      ) : null}
+                    </div>
+                    <div className="flex items-center gap-1.5 text-2xs text-muted-foreground">
+                      {approvalShellCount > 0 ||
+                      remoteCollabAwaitingCount > 0 ||
+                      pendingGovernanceCount > 0 ? (
+                        <>
+                          <ShieldAlertIcon className="size-3 shrink-0 text-warning" />
+                          <span className="truncate font-medium text-warning-foreground">
+                            <T>Needs approval</T>
+                          </span>
+                        </>
+                      ) : userInputShellCount > 0 ? (
+                        <>
+                          <MessageCircleQuestionIcon className="size-3 shrink-0 text-warning" />
+                          <span className="truncate font-medium text-warning-foreground">
+                            <T>Needs input</T>
+                          </span>
+                        </>
+                      ) : isBotThreadWorking ? (
+                        <span className="truncate text-info">
+                          <T>Working…</T>
                         </span>
-                      </>
-                    ) : userInputShellCount > 0 ? (
-                      <>
-                        <MessageCircleQuestionIcon className="size-3 shrink-0 text-warning" />
-                        <span className="truncate font-medium text-warning-foreground">
-                          <T>Needs input</T>
-                        </span>
-                      </>
-                    ) : isBotThreadWorking ? (
-                      <span className="truncate text-info">
-                        <T>Working…</T>
-                      </span>
-                    ) : runningTasks > 0 ? (
-                      <span className="truncate text-info">
-                        <T>
-                          <Var>{runningTasks}</Var> running
-                        </T>
-                      </span>
-                    ) : item.channels.length > 0 ? (
-                      <>
-                        <RadioIcon
-                          className={cn(
-                            "size-3 shrink-0",
-                            connectedChannels > 0 ? "text-success" : "text-muted-foreground/60",
-                          )}
-                        />
-                        <span className="truncate">
+                      ) : runningTasks > 0 ? (
+                        <span className="truncate text-info">
                           <T>
-                            <Var>{connectedChannels}</Var>/<Var>{item.channels.length}</Var> online
+                            <Var>{runningTasks}</Var> running
                           </T>
                         </span>
-                      </>
-                    ) : (
-                      <span className="truncate">
-                        {hostLabel ? `${hostLabel} · ${modelDisplayName}` : modelDisplayName}
-                      </span>
-                    )}
+                      ) : item.channels.length > 0 ? (
+                        <>
+                          <RadioIcon
+                            className={cn(
+                              "size-3 shrink-0",
+                              connectedChannels > 0 ? "text-success" : "text-muted-foreground/60",
+                            )}
+                          />
+                          <span className="truncate">
+                            <T>
+                              <Var>{connectedChannels}</Var>/<Var>{item.channels.length}</Var>{" "}
+                              online
+                            </T>
+                          </span>
+                        </>
+                      ) : (
+                        <span className="truncate">
+                          {hostLabel ? `${hostLabel} · ${modelDisplayName}` : modelDisplayName}
+                        </span>
+                      )}
+                    </div>
                   </div>
+                </button>
+                <div className="shrink-0 pe-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+                  <Button
+                    aria-label={gt`Edit ${{ name: item.profile.name }}`}
+                    onClick={() =>
+                      setEditingBot({
+                        environmentId: item.environmentId,
+                        profile: item.profile,
+                      })
+                    }
+                    size="icon-xs"
+                    variant="ghost"
+                  >
+                    <PencilIcon className="size-3 text-muted-foreground" />
+                  </Button>
                 </div>
-              </button>
+              </div>
             );
           })}
         </div>
       )}
+
+      <Dialog
+        onOpenChange={(open) => {
+          if (!open) setEditingBot(null);
+        }}
+        open={editingBot !== null}
+      >
+        <DialogPopup className="max-w-lg">
+          {editingBot !== null ? (
+            <BotEditorDialog
+              environmentId={editingBot.environmentId}
+              environments={environments}
+              onClose={() => setEditingBot(null)}
+              profile={editingBot.profile}
+            />
+          ) : null}
+        </DialogPopup>
+      </Dialog>
     </div>
   );
 }

@@ -13,6 +13,7 @@ import { toastManager } from "../components/ui/toast";
 import { getThemeSnapshot, setAppearanceMode } from "../hooks/useTheme";
 import { m } from "../i18n/messages";
 import { isRightPanelOpen, selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
+import { useSidebarWorkspaceModeStore } from "../state/bots";
 import { type CommandHandler, type CommandScopeOptions, registerCommands } from "./dispatcher";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { resolveThreadRouteTarget } from "../threadRoutes";
@@ -114,6 +115,21 @@ export function installCommandPaletteCommands(
         if (event.repeat) return;
         dispatchCommandPalette({ _tag: "SetOpen", open: false });
         void router.navigate({ to: "/usage" });
+      },
+      "workspace.toggleBotMode": (event) => {
+        consume(event);
+        if (event.repeat) return;
+        const store = useSidebarWorkspaceModeStore.getState();
+        const nextMode = store.mode === "bot" ? "code" : "bot";
+        store.setMode(nextMode);
+        if (nextMode === "code" && router.state.location.pathname.startsWith("/bots/")) {
+          void router.navigate({ to: "/" });
+        }
+        toastManager.add({
+          id: "workspace-mode-toggle",
+          title: nextMode === "bot" ? m(msg("Switched to T3 Bot")) : m(msg("Switched to T3 Code")),
+          timeout: 1400,
+        });
       },
       "commandPalette.toggle": toggleOverlay("commandPalette.toggle"),
       "filePicker.toggle": toggleOverlay("filePicker.toggle"),

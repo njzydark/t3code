@@ -554,6 +554,22 @@ export function createBotAtoms<R, E>(input: {
     label: "bots:sendRoomMessage",
     tag: WS_METHODS.botsSendRoomMessage,
   });
+  const listWorkspaceFiles = createEnvironmentRpcCommand(input.runtime, {
+    label: "bots:listWorkspaceFiles",
+    tag: WS_METHODS.botsListWorkspaceFiles,
+  });
+  const readWorkspaceFile = createEnvironmentRpcCommand(input.runtime, {
+    label: "bots:readWorkspaceFile",
+    tag: WS_METHODS.botsReadWorkspaceFile,
+  });
+  const writeWorkspaceFile = createEnvironmentRpcCommand(input.runtime, {
+    label: "bots:writeWorkspaceFile",
+    tag: WS_METHODS.botsWriteWorkspaceFile,
+  });
+  const deleteWorkspaceFile = createEnvironmentRpcCommand(input.runtime, {
+    label: "bots:deleteWorkspaceFile",
+    tag: WS_METHODS.botsDeleteWorkspaceFile,
+  });
 
   return {
     snapshot,
@@ -575,6 +591,10 @@ export function createBotAtoms<R, E>(input: {
     deleteRoom,
     listRoomMessages,
     sendRoomMessage,
+    listWorkspaceFiles,
+    readWorkspaceFile,
+    writeWorkspaceFile,
+    deleteWorkspaceFile,
   };
 }
 

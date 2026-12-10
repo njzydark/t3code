@@ -6912,7 +6912,7 @@
   "dd2bf8db8f44ab76": "Sem commit",
   "bdad1a43dd00bd8f": "Alterações",
   "47e42af053fd291e": ["Turno ", ["count"]],
-  "08ee131f304c3cfa": "Fazer commit",
+  "08ee131f304c3cfa": "Commit",
   "7a5d1c9379d91c1d": "Último turno",
   "44ef16f15cee8fc2": "Pasta do projeto",
   "e1672565cc9545a3": "Carregando o diff da chamada de ferramenta...",
@@ -9179,6 +9179,8 @@
       }
     ]
   ],
+  "9eb1cf28f4ed2af8": "Switched to T3 Bot",
+  "2b8966392f829a62": "Switched to T3 Code",
   "81f473568aa60ee9": ["Microfone ", ["number"]],
   "a4f79a86f16abbaf": "A transcrição de voz não está preparada.",
   "23b31ad724242aba": "Falha no processamento do microfone.",
@@ -9456,8 +9458,9 @@
   "fdb07d6509f37d90": "Bot",
   "8ecb601325fea12b": ["Abrir ", ["title"]],
   "a400c4040bb2a105": "Approval",
+  "fc0e27daedef017b": ["Started \"", ["title"], "\""],
   "f25471213ca96994": "Bot configuration",
-  "5d41a28f73d0aa04": "Configure bot",
+  "33c1c64b13b7c2ba": "Edit bot",
   "a0d15a596fa4acb4": "Manage bot channels",
   "2be4791c4a74efb8": ["Mirror replies to ", ["channel"]],
   "7700393d622812ed": ["Unbind ", ["channel"]],
@@ -9470,8 +9473,18 @@
   "5e4ba6ce03a0548c": "Group",
   "82a3df936f84a7e2": "Workspace files",
   "89257a5d2d21ec89": "Schedules",
+  "a5ad3d09b674df3b": "Bot schedules",
+  "c45431083208136c": ["Executar ", ["title"], " agora"],
+  "5fcf9ec50ded19b5": ["Toggle ", ["title"]],
   "891b5a9ab2a457fa": "Auto-accept",
   "782f53e41d8cb118": "Acesso total",
+  "89dbdb4e59a009c0": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " falhou"
+  ],
   "f050591adda94690": [
     "Bot collaboration · ",
     {
@@ -9497,7 +9510,25 @@
       "v": "v"
     }
   ],
-  "efee392ab0f7d524": "Configure bot model, thinking effort & dispatch policy",
+  "6d0ff14d60e84032": "Edit bot",
+  "4b1a7798d8c57eed": "Update model, role instructions, or dispatch policy",
+  "1341e09423457c1f": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " task waiting for input"
+  ],
+  "e39a57514be028e9": "Revisar",
+  "3c866e8627318229": [
+    "Host machine · Dispatches coding tasks to",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "6d8ebbfe9eb5b9fa": "Host machine running this bot's workspace",
   "8e370537f1c28370": "App only",
   "4f368c7c0fc07437": [
     {
@@ -9534,27 +9565,6 @@
   "cacecce216f663de": "Unbind channel from this chat",
   "e5e51879f9ab517f": "The next message from IM will rebind cleanly",
   "a3456bccada46f00": "Collaborations",
-  "60d0b30642b6a0bc": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " waiting"
-  ],
-  "75f16d657263dc00": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " running"
-  ],
-  "89dbdb4e59a009c0": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " falhou"
-  ],
   "28d123ab4d64cf98": [
     "Mostrar mais ",
     {
@@ -9583,6 +9593,7 @@
     " ",
     "active"
   ],
+  "c0b34fa612714e1c": "Manage schedules",
   "03027d58fe8e299a": "Bots",
   "6abb4d66d16cb132": "Pick a bot to chat",
   "fead2da31d774527": "No bots yet",
@@ -9600,7 +9611,6 @@
   "426df1de18b74783": "Could not save bot",
   "b0b94b3c193ed2e9": "Bot updated",
   "c0dc0dc0400d3330": "Bot created",
-  "33c1c64b13b7c2ba": "Edit bot",
   "22bce906cfb793b2": "New bot",
   "f6baebbae1ab0b47": "Where this bot & its IM channels run",
   "bc9f4633e0fdc36c": "Host machine",
@@ -9684,6 +9694,14 @@
   "9957b557a1d24758": "Group room not found",
   "ded63faf92c25ef3": "This group may have been deleted or its environment is disconnected.",
   "181bb62686f932c9": "Back to bots",
+  "c92657bb7f2293ff": "Precisa de aprovação",
+  "1d9dc6e01b83435d": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " replying…"
+  ],
   "3305867774a300d2": "Mention one or more bots with @Name to run them in parallel, or send a message directly to the default responder.",
   "b506051a16983f66": [
     "Relay #",
@@ -9720,9 +9738,30 @@
   "7f87c9c0f051be86": "No bots configured on connected environments yet.",
   "f05da3f95ff274ad": "Set up your first bot",
   "9188f0608a8ebb58": "No matching bots",
-  "c92657bb7f2293ff": "Precisa de aprovação",
+  "051c299faaea96d1": "Groups",
   "4ded69266072369e": "Working…",
+  "b6363a52eb8619d8": "Bots",
   "8a2e151cb9d41617": "Needs input",
+  "75f16d657263dc00": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " running"
+  ],
+  "6b49f00077eb3f8e": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "/",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " ",
+    "online"
+  ],
   "ab4347886f19c4cf": "Could not open bot chat",
   "bbe0206d49272e4b": ["Delete \"", ["name"], "\"?"],
   "9bde6407dffb803c": "Its channels will be disconnected and its workspace will be removed.",
@@ -9910,6 +9949,7 @@
   "5ccdfad88d67abce": "Trilha da thread",
   "e250dd3ecc9f364a": ["Abrir a thread principal: ", ["title"]],
   "8db02b98d4297404": ["Ações da thread ", ["title"]],
+  "57886ae9c159ba86": "Needs attention",
   "6776c8c65bce6d94": [
     "Nova thread em ",
     {
@@ -10891,7 +10931,6 @@
   "78807d2cfb173b59": "Automações",
   "3077560fdab78024": "Gerenciar tarefas agendadas",
   "381a989d1c911bf6": ["Editar ", ["title"]],
-  "c45431083208136c": ["Executar ", ["title"], " agora"],
   "f5c63577e3b049cb": ["Pausar ", ["title"]],
   "12dba92e457057bd": ["Retomar ", ["title"]],
   "4a98174d589dc462": [
@@ -11782,7 +11821,7 @@
   "bd992b8d589981a8": "Supervisionado",
   "112aa42155af0019": "Pergunta antes de comandos e alterações de arquivos.",
   "3f046b9e4db36b46": "Aprova edições automaticamente e pergunta antes de outras ações.",
-  "575aecafdb7dbe30": "Automático",
+  "575aecafdb7dbe30": "Auto",
   "9fcf43f2644e7fe9": "Os provedores compatíveis aprovam ações rotineiras; os outros continuam perguntando.",
   "6420d1b544e25bc0": "Permite comandos e edições sem perguntar.",
   "f3e628efe079a3fc": [["organization"], " limita as threads a ", ["mode"], "."],
@@ -14052,7 +14091,7 @@
   "25aabb11cf5057a7": "Testes",
   "5adf6b20efd9050f": "Mocks",
   "a797a614624e676b": "Gerados",
-  "287c3a4af473530e": "Documentação",
+  "287c3a4af473530e": "Docs",
   "9ede48a932e48a47": "Total",
   "a4c17fd463f82866": "Não foi possível vincular o pull request.",
   "074b2e6983bd5858": "Cole a URL de um pull request ou digite 123 / #123.",
@@ -15813,7 +15852,7 @@
     ],
     ", então o código pode ser diferente. Commits locais ou trabalho sem commit mantêm um checkout onde ele está."
   ],
-  "c16daa997ef15f38": "Mesclar",
+  "c16daa997ef15f38": "Merge",
   "6cc017d9a8cb9ab3": "Squash e merge",
   "04d5b11def8ab0fe": "Rebase e merge",
   "861dd46ff249853c": "Merge fast-forward",
@@ -17855,6 +17894,7 @@
   "f5293dc1049d47c1": "Editor de mensagens",
   "356ea4cc1804d63c": "Pré-visualização e diff",
   "4b286598d9c558e5": "Outros",
+  "90de2dd2499ccc03": "Workspace: Toggle T3 Code / T3 Bot",
   "4a8e8711b4bc9801": "Editor: ação oposta de enfileirar ou direcionar",
   "e576e5296c0e150a": "Editor: iniciar em segundo plano",
   "306462f7543ee037": "Editor: enviar e iniciar nova thread",
@@ -19924,7 +19964,6 @@
   "3f03f3e80b3c8c28": "Como tratamos seus dados, incluindo os dados de uso do produto pseudonimizados que o T3 Code coleta.",
   "839480a750be0623": ["Como tratamos seus dados. ", ["telemetryOff"]],
   "54519fa37a8ba2b2": "Avisos de dependências, recursos e ferramentas opcionais usados pelo T3 Code.",
-  "e39a57514be028e9": "Revisar",
   "7c0512387c3a42ea": "Estável",
   "3476687eaa175b32": "Nightly",
   "0dde92a0e2d0258a": "Mais recente",
@@ -21586,7 +21625,7 @@
   "3b240ec4e6df5717": "Desativado",
   "a520461deea14bce": "Mínimo",
   "9c53bd6985434b6b": "Build",
-  "6ed51e90d2c55baf": "Plano",
+  "6ed51e90d2c55baf": "Plan",
   "9e38d44d094d1f21": ["A opção ", ["position"], " precisa de um ID."],
   "83a7ec0c25191300": [
     "Opção ",

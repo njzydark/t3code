@@ -182,7 +182,6 @@ export function makeBotRoomCoordinator(input: {
           workspaceRoot: workspace.workspacePath(params.targetProfile.id),
         })),
       );
-    yield* workspace.syncDispatchGuide(params.targetProfile).pipe(Effect.ignore);
 
     const threadId = botRoomThreadId(params.room.id, params.targetProfile.id);
     const existingShell = yield* threads

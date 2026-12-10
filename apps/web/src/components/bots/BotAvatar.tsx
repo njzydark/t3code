@@ -66,18 +66,39 @@ export function BotAvatar({
 
   const badgeDotClass =
     effectiveState === "alert"
-      ? "bg-warning"
-      : effectiveState === "done"
-        ? "bg-success"
-        : effectiveState === "notify"
-          ? "bg-primary"
+      ? "bg-warning motion-safe:animate-status-pulse"
+      : effectiveState === "thinking"
+        ? "bg-info motion-safe:animate-status-pulse"
+        : effectiveState === "done"
+          ? "bg-success"
+          : effectiveState === "notify"
+            ? "bg-primary"
+            : null;
+  const activeRingClass =
+    effectiveState === "thinking"
+      ? "ring-1 ring-info/40"
+      : effectiveState === "alert"
+        ? "ring-1 ring-warning/50"
+        : effectiveState === "done"
+          ? "ring-1 ring-success/45"
           : null;
+  const shapeRadiusClass =
+    resolved.shape === "square"
+      ? "rounded-sm"
+      : resolved.shape === "squircle"
+        ? "rounded-lg"
+        : "rounded-full";
   const dotSize = Math.max(6, Math.round(size * 0.28));
 
   return (
     <span
       aria-hidden="true"
-      className={cn("relative inline-flex shrink-0 items-center justify-center", className)}
+      className={cn(
+        "relative inline-flex shrink-0 items-center justify-center transition-shadow",
+        activeRingClass && shapeRadiusClass,
+        activeRingClass,
+        className,
+      )}
       style={{ width: size, height: size }}
     >
       <Avatar

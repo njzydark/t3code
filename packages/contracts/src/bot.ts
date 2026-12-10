@@ -819,6 +819,88 @@ export const BotSendRoomMessageResult = Schema.Struct({
 });
 export type BotSendRoomMessageResult = typeof BotSendRoomMessageResult.Type;
 
+export const BotSha256Hex = TrimmedNonEmptyString.check(Schema.isPattern(/^[0-9a-f]{64}$/));
+export type BotSha256Hex = typeof BotSha256Hex.Type;
+
+export const BotWorkspaceFileKind = Schema.Literals([
+  "soul",
+  "identity",
+  "memory",
+  "preferences",
+  "topic",
+]);
+export type BotWorkspaceFileKind = typeof BotWorkspaceFileKind.Type;
+
+export const BotWorkspaceFile = Schema.Struct({
+  relativePath: TrimmedNonEmptyString,
+  kind: BotWorkspaceFileKind,
+  content: Schema.String,
+  sha256: BotSha256Hex,
+  updatedAt: IsoDateTime,
+});
+export type BotWorkspaceFile = typeof BotWorkspaceFile.Type;
+
+export const BotListWorkspaceFilesInput = Schema.Struct({
+  botId: BotId,
+});
+export type BotListWorkspaceFilesInput = typeof BotListWorkspaceFilesInput.Type;
+
+export const BotListWorkspaceFilesResult = Schema.Struct({
+  files: Schema.Array(BotWorkspaceFile),
+});
+export type BotListWorkspaceFilesResult = typeof BotListWorkspaceFilesResult.Type;
+
+export const BotReadWorkspaceFileInput = Schema.Struct({
+  botId: BotId,
+  relativePath: TrimmedNonEmptyString,
+});
+export type BotReadWorkspaceFileInput = typeof BotReadWorkspaceFileInput.Type;
+
+export const BotReadWorkspaceFileResult = Schema.Struct({
+  file: Schema.NullOr(BotWorkspaceFile),
+});
+export type BotReadWorkspaceFileResult = typeof BotReadWorkspaceFileResult.Type;
+
+export const BotWriteWorkspaceFileInput = Schema.Struct({
+  botId: BotId,
+  relativePath: TrimmedNonEmptyString,
+  content: Schema.String,
+  expectedSha256: Schema.optional(Schema.NullOr(BotSha256Hex)),
+});
+export type BotWriteWorkspaceFileInput = typeof BotWriteWorkspaceFileInput.Type;
+
+export const BotWriteWorkspaceFileResult = Schema.Struct({
+  file: BotWorkspaceFile,
+});
+export type BotWriteWorkspaceFileResult = typeof BotWriteWorkspaceFileResult.Type;
+
+export const BotDeleteWorkspaceFileInput = Schema.Struct({
+  botId: BotId,
+  relativePath: TrimmedNonEmptyString,
+});
+export type BotDeleteWorkspaceFileInput = typeof BotDeleteWorkspaceFileInput.Type;
+
+export const BotDeleteWorkspaceFileResult = Schema.Struct({
+  deleted: Schema.Boolean,
+});
+export type BotDeleteWorkspaceFileResult = typeof BotDeleteWorkspaceFileResult.Type;
+
+export const BotMcpCreateResult = Schema.Struct({
+  botId: BotId,
+  name: TrimmedNonEmptyString,
+  workspaceProjectId: ProjectId,
+  mainThreadId: ThreadId,
+  link: Schema.String,
+});
+export type BotMcpCreateResult = typeof BotMcpCreateResult.Type;
+
+export const BotMcpUpdateResult = Schema.Struct({
+  botId: BotId,
+  name: TrimmedNonEmptyString,
+  workspaceProjectId: ProjectId,
+});
+export type BotMcpUpdateResult = typeof BotMcpUpdateResult.Type;
+
 export class BotError extends Schema.TaggedError<BotError>()("BotError", {
   code: Schema.Literals([
     "not_found",

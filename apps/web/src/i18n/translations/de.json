@@ -6985,7 +6985,7 @@
   "dd2bf8db8f44ab76": "Lokal",
   "bdad1a43dd00bd8f": "Änderungen",
   "47e42af053fd291e": ["Runde ", ["count"]],
-  "08ee131f304c3cfa": "Committen",
+  "08ee131f304c3cfa": "Commit",
   "7a5d1c9379d91c1d": "Letzte Runde",
   "44ef16f15cee8fc2": "Projektordner",
   "e1672565cc9545a3": "Diff des Tool-Aufrufs wird geladen...",
@@ -8616,7 +8616,7 @@
   "cfd874b32f0c1855": "Mehr erfahren",
   "9592253e7bd2bc04": "Starte die App über die Update-Schaltfläche neu, um es zu installieren.",
   "d79fec3060cebf1f": "Abspielen",
-  "4bd6d5c945dae995": "Testen",
+  "4bd6d5c945dae995": "Test",
   "e31ab43e664b6759": "Lint",
   "6fe02f72ebeedc56": "Konfigurieren",
   "1a1f6c37865a03ce": "Build",
@@ -8627,7 +8627,7 @@
   "ac6056a72d92d747": "Befehl ist erforderlich.",
   "5a1e279044183e5f": "Aktion konnte nicht gespeichert werden.",
   "62f028f671eb6131": "Symbol auswählen",
-  "beb87ea1e0d728a0": "Testen",
+  "beb87ea1e0d728a0": "Test",
   "c1ba0779be6482c2": "Tastenkürzel drücken",
   "c0018424e1f46ddb": [
     "Aktion „",
@@ -9229,6 +9229,8 @@
       }
     ]
   ],
+  "9eb1cf28f4ed2af8": "Switched to T3 Bot",
+  "2b8966392f829a62": "Switched to T3 Code",
   "81f473568aa60ee9": ["Mikrofon ", ["number"]],
   "a4f79a86f16abbaf": "Die Sprachtranskription ist nicht vorbereitet.",
   "23b31ad724242aba": "Verarbeitung des Mikrofons fehlgeschlagen.",
@@ -9506,8 +9508,9 @@
   "fdb07d6509f37d90": "Bot",
   "8ecb601325fea12b": [["title"], " öffnen"],
   "a400c4040bb2a105": "Approval",
+  "fc0e27daedef017b": ["Started \"", ["title"], "\""],
   "f25471213ca96994": "Bot configuration",
-  "5d41a28f73d0aa04": "Configure bot",
+  "33c1c64b13b7c2ba": "Edit bot",
   "a0d15a596fa4acb4": "Manage bot channels",
   "2be4791c4a74efb8": ["Mirror replies to ", ["channel"]],
   "7700393d622812ed": ["Unbind ", ["channel"]],
@@ -9520,8 +9523,18 @@
   "5e4ba6ce03a0548c": "Group",
   "82a3df936f84a7e2": "Workspace files",
   "89257a5d2d21ec89": "Schedules",
+  "a5ad3d09b674df3b": "Bot schedules",
+  "c45431083208136c": [["title"], " jetzt ausführen"],
+  "5fcf9ec50ded19b5": ["Toggle ", ["title"]],
   "891b5a9ab2a457fa": "Auto-accept",
   "782f53e41d8cb118": "Vollzugriff",
+  "89dbdb4e59a009c0": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " fehlgeschlagen"
+  ],
   "f050591adda94690": [
     "Bot collaboration · ",
     {
@@ -9547,7 +9560,25 @@
       "v": "v"
     }
   ],
-  "efee392ab0f7d524": "Configure bot model, thinking effort & dispatch policy",
+  "6d0ff14d60e84032": "Edit bot",
+  "4b1a7798d8c57eed": "Update model, role instructions, or dispatch policy",
+  "1341e09423457c1f": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " task waiting for input"
+  ],
+  "e39a57514be028e9": "Review",
+  "3c866e8627318229": [
+    "Host machine · Dispatches coding tasks to",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "6d8ebbfe9eb5b9fa": "Host machine running this bot's workspace",
   "8e370537f1c28370": "App only",
   "4f368c7c0fc07437": [
     {
@@ -9584,27 +9615,6 @@
   "cacecce216f663de": "Unbind channel from this chat",
   "e5e51879f9ab517f": "The next message from IM will rebind cleanly",
   "a3456bccada46f00": "Collaborations",
-  "60d0b30642b6a0bc": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " waiting"
-  ],
-  "75f16d657263dc00": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " running"
-  ],
-  "89dbdb4e59a009c0": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " fehlgeschlagen"
-  ],
   "28d123ab4d64cf98": [
     {
       "i": 1,
@@ -9633,6 +9643,7 @@
     " ",
     "active"
   ],
+  "c0b34fa612714e1c": "Manage schedules",
   "03027d58fe8e299a": "Bots",
   "6abb4d66d16cb132": "Pick a bot to chat",
   "fead2da31d774527": "No bots yet",
@@ -9650,7 +9661,6 @@
   "426df1de18b74783": "Could not save bot",
   "b0b94b3c193ed2e9": "Bot updated",
   "c0dc0dc0400d3330": "Bot created",
-  "33c1c64b13b7c2ba": "Edit bot",
   "22bce906cfb793b2": "New bot",
   "f6baebbae1ab0b47": "Where this bot & its IM channels run",
   "bc9f4633e0fdc36c": "Host machine",
@@ -9673,7 +9683,7 @@
   "88444a47ed743c5b": "Doodles",
   "8b3732b19225bb15": "Bloom",
   "c1686e1830394685": "Profiles",
-  "bad8d825cfbc6c4c": "Automatisch",
+  "bad8d825cfbc6c4c": "Auto",
   "626bb49b99ec3ab9": "Circle",
   "1854323b0bc2245b": "Squircle",
   "d24a1fc5120a3502": "Square",
@@ -9734,6 +9744,14 @@
   "9957b557a1d24758": "Group room not found",
   "ded63faf92c25ef3": "This group may have been deleted or its environment is disconnected.",
   "181bb62686f932c9": "Back to bots",
+  "c92657bb7f2293ff": "Genehmigung nötig",
+  "1d9dc6e01b83435d": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " replying…"
+  ],
   "3305867774a300d2": "Mention one or more bots with @Name to run them in parallel, or send a message directly to the default responder.",
   "b506051a16983f66": [
     "Relay #",
@@ -9770,9 +9788,30 @@
   "7f87c9c0f051be86": "No bots configured on connected environments yet.",
   "f05da3f95ff274ad": "Set up your first bot",
   "9188f0608a8ebb58": "No matching bots",
-  "c92657bb7f2293ff": "Genehmigung nötig",
+  "051c299faaea96d1": "Groups",
   "4ded69266072369e": "Working…",
+  "b6363a52eb8619d8": "Bots",
   "8a2e151cb9d41617": "Needs input",
+  "75f16d657263dc00": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " running"
+  ],
+  "6b49f00077eb3f8e": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "/",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " ",
+    "online"
+  ],
   "ab4347886f19c4cf": "Could not open bot chat",
   "bbe0206d49272e4b": ["Delete \"", ["name"], "\"?"],
   "9bde6407dffb803c": "Its channels will be disconnected and its workspace will be removed.",
@@ -9960,6 +9999,7 @@
   "5ccdfad88d67abce": "Thread-Pfad",
   "e250dd3ecc9f364a": ["Übergeordneten Thread öffnen: ", ["title"]],
   "8db02b98d4297404": ["Thread-Aktionen für ", ["title"]],
+  "57886ae9c159ba86": "Needs attention",
   "6776c8c65bce6d94": [
     "Neuer Thread in ",
     {
@@ -10707,7 +10747,7 @@
   "0cd7bc65f49511c7": "Plan im Arbeitsbereich gespeichert",
   "63dd1b5421a581ed": "Plan konnte nicht gespeichert werden",
   "a5f71ece2dcb7510": "Beim Speichern ist ein Fehler aufgetreten.",
-  "aa777039f667dfd0": "Tarif",
+  "aa777039f667dfd0": "Plan",
   "edc383735f7efaa6": "Planaktionen",
   "b873028b281c2720": "Kopiert!",
   "493f112918702671": "In die Zwischenablage kopieren",
@@ -10962,7 +11002,6 @@
   "78807d2cfb173b59": "Automatisierungen",
   "3077560fdab78024": "Geplante Aufgaben verwalten",
   "381a989d1c911bf6": [["title"], " bearbeiten"],
-  "c45431083208136c": [["title"], " jetzt ausführen"],
   "f5c63577e3b049cb": [["title"], " pausieren"],
   "12dba92e457057bd": [["title"], " fortsetzen"],
   "4a98174d589dc462": [
@@ -11793,7 +11832,7 @@
   "8747248ce40d33be": "Branch",
   "6769d95831ddd2d2": "Basis",
   "8a26eab2f53bfc4e": "Pfad",
-  "dc60a55261658ce6": "Einrichtung",
+  "dc60a55261658ce6": "Setup",
   "23b8c1f7de1c0d65": "Terminal öffnen",
   "d493907255bf9f03": "Lokal arbeiten",
   "ca5397d714dca11e": [["name"], ", zoombares Bild"],
@@ -11877,7 +11916,7 @@
   "bd992b8d589981a8": "Beaufsichtigt",
   "112aa42155af0019": "Vor Befehlen und Dateiänderungen nachfragen.",
   "3f046b9e4db36b46": "Änderungen automatisch genehmigen, vor anderen Aktionen nachfragen.",
-  "575aecafdb7dbe30": "Automatisch",
+  "575aecafdb7dbe30": "Auto",
   "9fcf43f2644e7fe9": "Unterstützte Anbieter genehmigen Routineaktionen; andere fragen weiterhin nach.",
   "6420d1b544e25bc0": "Befehle und Änderungen ohne Nachfrage erlauben.",
   "f3e628efe079a3fc": [["organization"], " beschränkt Threads auf ", ["mode"], "."],
@@ -12547,7 +12586,7 @@
   "42939dde597c8912": "Gerät falten",
   "497d24b440a0a956": "Gerät aufklappen",
   "778996e87f60995b": "Gerätesteuerung",
-  "31951cb0a84889e1": "Start",
+  "31951cb0a84889e1": "Home",
   "181100a4197f076c": "Zurück",
   "64fa1bde8774e016": "Letzte Apps",
   "a9a7f56f27a80bf6": "Gerät drehen",
@@ -14557,7 +14596,7 @@
   ],
   "6c2d0fc2a693a5d9": "Modus des Eingabefelds",
   "628f5a2b4d213790": ["Review (", ["count"], ")"],
-  "d5028d0a82898ae7": "Prüfen",
+  "d5028d0a82898ae7": "Review",
   "23185f14edb9c8ae": "Ausstehende Zeilenkommentare verwerfen",
   "9864e63ca4ff358a": "Eingabefeld schließen",
   "29fb3b6df867952f": "Kommentar",
@@ -15070,7 +15109,7 @@
   ],
   "fe4d961437e66da1": "Status",
   "336454176dc64618": "Entwurf",
-  "724d858915fac684": "Prüfen",
+  "724d858915fac684": "Review",
   "0437621fc311ddec": "Checks",
   "7ae07df831e1bf38": "Host",
   "600af0916cb5b73a": "Server",
@@ -17904,6 +17943,7 @@
   "f5293dc1049d47c1": "Eingabefeld",
   "356ea4cc1804d63c": "Vorschau & Diff",
   "4b286598d9c558e5": "Sonstiges",
+  "90de2dd2499ccc03": "Workspace: Toggle T3 Code / T3 Bot",
   "4a8e8711b4bc9801": "Eingabefeld: Gegenteilige Aktion (Einreihen oder Umlenken)",
   "e576e5296c0e150a": "Eingabefeld: Im Hintergrund starten",
   "306462f7543ee037": "Eingabefeld: Senden und neuen Thread starten",
@@ -19965,7 +20005,6 @@
   "3f03f3e80b3c8c28": "Wie wir mit deinen Daten umgehen, einschließlich der pseudonymen Produktnutzungsdaten, die T3 Code erfasst.",
   "839480a750be0623": ["Wie wir mit deinen Daten umgehen. ", ["telemetryOff"]],
   "54519fa37a8ba2b2": "Hinweise zu Abhängigkeiten, Assets und optionalen Tools, die T3 Code verwendet.",
-  "e39a57514be028e9": "Prüfen",
   "7c0512387c3a42ea": "Stable",
   "3476687eaa175b32": "Nightly",
   "0dde92a0e2d0258a": "Neueste",
@@ -21637,13 +21676,13 @@
   "e3b9b812bf577bde": "Geschwindigkeit",
   "cbe8fe54536d2f1a": "Standard",
   "b708198b57dd1531": "Schnell",
-  "a2095e1dd5ceb0a2": "Max.",
+  "a2095e1dd5ceb0a2": "Max",
   "21c4783f565470ea": "Schnellmodus",
   "6c454ad3dfb0f8f3": "Denkmodus",
   "3b240ec4e6df5717": "Aus",
   "a520461deea14bce": "Minimal",
   "9c53bd6985434b6b": "Build",
-  "6ed51e90d2c55baf": "Tarif",
+  "6ed51e90d2c55baf": "Plan",
   "9e38d44d094d1f21": ["Option ", ["position"], " braucht eine ID."],
   "83a7ec0c25191300": ["Option ", ["position"], ": ID „", ["id"], "“ wird doppelt verwendet."],
   "be47f6895a3c32ec": ["Option ", ["position"], " braucht eine Bezeichnung."],

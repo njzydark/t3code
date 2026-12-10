@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { BotAvatarVisualState } from "@t3tools/client-runtime/bot-avatar";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   isAtomCommandInterrupted,
@@ -22,6 +23,7 @@ import { cn } from "../../lib/utils";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import type { MarkdownExtensions } from "../../markdown/wordsHast";
 import { botClients, useSidebarWorkspaceModeStore } from "../../state/bots";
+import { useVisibleThreadShells } from "../../state/entities";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import ChatMarkdown from "../ChatMarkdown";
@@ -31,6 +33,7 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Dialog, DialogPopup } from "../ui/dialog";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SidebarInset } from "../ui/sidebar";
 import { Spinner } from "../ui/spinner";
 import { stackedThreadToast, toastManager } from "../ui/toast";
@@ -54,6 +57,7 @@ export function BotRoomView({
   const gt = useGT();
   const navigate = useNavigate();
   const aggregated = useAtomValue(botClients.aggregated);
+  const visibleShells = useVisibleThreadShells();
   const listRoomMessages = useAtomCommand(botClients.listRoomMessages, { reportFailure: false });
   const sendRoomMessage = useAtomCommand(botClients.sendRoomMessage, { reportFailure: false });
   const deleteRoom = useAtomCommand(botClients.deleteRoom, { reportFailure: false });
@@ -210,6 +214,43 @@ export function BotRoomView({
   }
 
   const canSend = !sending && draft.trim().length > 0;
+  const roomShellByBotId = new Map(
+    visibleShells
+      .filter(
+        (shell) =>
+          shell.environmentId === environmentId &&
+          String(shell.id).startsWith(`bot-room:${roomId}:`),
+      )
+      .map((shell) => [String(shell.id).slice(`bot-room:${roomId}:`.length), shell] as const),
+  );
+  const runningMessageBotIds = new Set(
+    visibleMessages
+      .filter((msg) => msg.status === "running" && msg.senderBotId !== null)
+      .map((msg) => msg.senderBotId!),
+  );
+  const memberStateById = new Map<string, BotAvatarVisualState>(
+    scopedRoom.members.map((member) => {
+      const shell = roomShellByBotId.get(member.id);
+      if (shell?.hasPendingApprovals || shell?.hasPendingUserInput) {
+        return [member.id, "alert"] as const;
+      }
+      const runStatus = shell?.latestRun?.status;
+      const shellActive =
+        runStatus === "queued" ||
+        runStatus === "preparing" ||
+        runStatus === "starting" ||
+        runStatus === "running" ||
+        runStatus === "waiting";
+      if (runningMessageBotIds.has(member.id) || shellActive) {
+        return [member.id, "thinking"] as const;
+      }
+      return [member.id, "idle"] as const;
+    }),
+  );
+  const alertMembers = scopedRoom.members.filter((m) => memberStateById.get(m.id) === "alert");
+  const thinkingMembers = scopedRoom.members.filter(
+    (m) => memberStateById.get(m.id) === "thinking",
+  );
 
   return (
     <SidebarInset
@@ -220,19 +261,54 @@ export function BotRoomView({
       <div className="flex h-full min-h-0 flex-1 flex-col bg-background">
         <WorkspacePageHeader className="justify-between bg-background" electron={isElectron}>
           <div className="flex min-w-0 items-center gap-2.5">
-            <BotAvatarGroup
-              interactive
-              max={4}
-              members={scopedRoom.members}
-              motion="hover"
-              ringColor="var(--background)"
-              ringWidth={2}
-              size={24}
-            />
+            <div className="flex shrink-0 items-center">
+              {scopedRoom.members.slice(0, 5).map((member, index) => {
+                const state = memberStateById.get(member.id) ?? "idle";
+                return (
+                  <SharedTooltipTrigger
+                    key={member.id}
+                    label={member.name}
+                    render={
+                      <span
+                        className={cn(
+                          "relative inline-flex rounded-full ring-2 ring-background",
+                          index > 0 && "-ml-1.5",
+                          state !== "idle" && "z-10",
+                        )}
+                      />
+                    }
+                  >
+                    <BotAvatar avatar={member.avatar} interactive={false} size={24} state={state} />
+                  </SharedTooltipTrigger>
+                );
+              })}
+            </div>
             <h1 className="truncate text-sm font-medium text-foreground">{scopedRoom.room.name}</h1>
-            <span className="hidden truncate text-xs text-muted-foreground sm:inline">
-              {scopedRoom.members.map((m) => `@${m.name}`).join(" · ")}
-            </span>
+            {alertMembers.length > 0 ? (
+              <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-warning-foreground">
+                <span
+                  aria-hidden="true"
+                  className="size-1.5 rounded-full bg-warning motion-safe:animate-status-pulse"
+                />
+                <T>Needs approval</T>
+              </span>
+            ) : thinkingMembers.length > 0 ? (
+              <span className="inline-flex min-w-0 items-center gap-1 truncate text-xs text-info">
+                <span
+                  aria-hidden="true"
+                  className="size-1.5 shrink-0 rounded-full bg-info motion-safe:animate-status-pulse"
+                />
+                <span className="truncate">
+                  <T>
+                    <Var>{thinkingMembers.map((m) => m.name).join(", ")}</Var> replying…
+                  </T>
+                </span>
+              </span>
+            ) : (
+              <span className="hidden truncate text-xs text-muted-foreground sm:inline">
+                {scopedRoom.members.map((m) => `@${m.name}`).join(" · ")}
+              </span>
+            )}
           </div>
 
           <div className="flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]">
@@ -403,24 +479,33 @@ export function BotRoomView({
 
                   <div className="flex items-center justify-between gap-2 px-2 pb-2">
                     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
-                      {scopedRoom.members.map((member) => (
-                        <button
-                          className={cn(
-                            "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
-                          )}
-                          key={member.id}
-                          onClick={() => handleInsertMention(member.name)}
-                          type="button"
-                        >
-                          <BotAvatar
-                            avatar={member.avatar}
-                            interactive={false}
-                            motion="off"
-                            size={15}
-                          />
-                          <span className="truncate">@{member.name}</span>
-                        </button>
-                      ))}
+                      {scopedRoom.members.map((member) => {
+                        const memberState = memberStateById.get(member.id) ?? "idle";
+                        return (
+                          <button
+                            className={cn(
+                              "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full px-2 text-xs font-medium transition-colors hover:bg-accent hover:text-foreground",
+                              memberState === "alert"
+                                ? "text-warning-foreground"
+                                : memberState === "thinking"
+                                  ? "text-info"
+                                  : "text-muted-foreground",
+                            )}
+                            key={member.id}
+                            onClick={() => handleInsertMention(member.name)}
+                            type="button"
+                          >
+                            <BotAvatar
+                              avatar={member.avatar}
+                              interactive={false}
+                              motion={memberState === "idle" ? "off" : "always"}
+                              size={16}
+                              state={memberState}
+                            />
+                            <span className="truncate">@{member.name}</span>
+                          </button>
+                        );
+                      })}
                     </div>
 
                     <button

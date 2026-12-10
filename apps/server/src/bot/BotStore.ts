@@ -605,6 +605,22 @@ export class BotStore extends Context.Service<
     readonly listRoomDispatchedThreadIds: (
       roomId: BotRoomId,
     ) => Effect.Effect<ReadonlyArray<ThreadId>, BotStoreError>;
+
+    readonly getEventCursor: (key: string) => Effect.Effect<number, BotStoreError>;
+    readonly advanceEventCursor: (
+      key: string,
+      sequence: number,
+    ) => Effect.Effect<number, BotStoreError>;
+
+    readonly recordFactoryCreation: (input: {
+      readonly botId: BotId;
+      readonly callerThreadId: ThreadId;
+      readonly createdAt: IsoDateTime;
+    }) => Effect.Effect<void, BotStoreError>;
+    readonly countFactoryCreationsSince: (input: {
+      readonly callerThreadId: ThreadId;
+      readonly sinceIso: string;
+    }) => Effect.Effect<number, BotStoreError>;
   }
 >()("t3/bot/BotStore") {}
 
@@ -936,6 +952,27 @@ const ensureBotSchema = Effect.fn("BotStore.ensureBotSchema")(function* (sql: Sq
   yield* sql`
     CREATE INDEX IF NOT EXISTS idx_bot_room_messages_room
     ON bot_room_messages(room_id, created_at ASC)
+  `;
+
+  yield* sql`
+    CREATE TABLE IF NOT EXISTS bot_event_cursor (
+      key TEXT PRIMARY KEY,
+      last_sequence INTEGER NOT NULL,
+      updated_at TEXT NOT NULL
+    )
+  `;
+
+  yield* sql`
+    CREATE TABLE IF NOT EXISTS bot_factory_creations (
+      bot_id TEXT PRIMARY KEY,
+      caller_thread_id TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    )
+  `;
+
+  yield* sql`
+    CREATE INDEX IF NOT EXISTS idx_bot_factory_creations_thread
+    ON bot_factory_creations(caller_thread_id, created_at)
   `;
 
   yield* sql`
@@ -1677,6 +1714,50 @@ const make = Effect.gen(function* () {
     return rows.map((row) => ThreadId.make(row.dispatched_thread_id));
   });
 
+  const getEventCursor = Effect.fn("BotStore.getEventCursor")(function* (key: string) {
+    const rows = yield* sql<{ readonly last_sequence: number | bigint }>`
+      SELECT last_sequence FROM bot_event_cursor WHERE key = ${key} LIMIT 1
+    `.pipe(wrap("getEventCursor"));
+    return Number(rows[0]?.last_sequence ?? 0);
+  });
+
+  const advanceEventCursor = Effect.fn("BotStore.advanceEventCursor")(function* (
+    key: string,
+    sequence: number,
+  ) {
+    const nowIso = DateTime.formatIso(yield* DateTime.now);
+    const normalized = Math.max(0, Math.floor(sequence));
+    yield* sql`
+      INSERT INTO bot_event_cursor (key, last_sequence, updated_at)
+      VALUES (${key}, ${normalized}, ${nowIso})
+      ON CONFLICT(key) DO UPDATE SET
+        last_sequence = MAX(bot_event_cursor.last_sequence, excluded.last_sequence),
+        updated_at = excluded.updated_at
+    `.pipe(wrap("advanceEventCursor"));
+    return yield* getEventCursor(key);
+  });
+
+  const recordFactoryCreation = Effect.fn("BotStore.recordFactoryCreation")(function* (input: {
+    readonly botId: BotId;
+    readonly callerThreadId: ThreadId;
+    readonly createdAt: IsoDateTime;
+  }) {
+    yield* sql`
+      INSERT OR REPLACE INTO bot_factory_creations (bot_id, caller_thread_id, created_at)
+      VALUES (${input.botId}, ${input.callerThreadId}, ${input.createdAt})
+    `.pipe(wrap("recordFactoryCreation"));
+  });
+
+  const countFactoryCreationsSince = Effect.fn("BotStore.countFactoryCreationsSince")(
+    function* (input: { readonly callerThreadId: ThreadId; readonly sinceIso: string }) {
+      const rows = yield* sql<{ readonly count: number | bigint }>`
+        SELECT COUNT(*) AS count FROM bot_factory_creations
+        WHERE caller_thread_id = ${input.callerThreadId} AND created_at >= ${input.sinceIso}
+      `.pipe(wrap("countFactoryCreationsSince"));
+      return Number(rows[0]?.count ?? 0);
+    },
+  );
+
   return BotStore.of({
     listProfiles,
     getProfile,
@@ -1725,6 +1806,10 @@ const make = Effect.gen(function* () {
     upsertRoomMessage,
     getRoomMessageByDispatchedThread,
     listRoomDispatchedThreadIds,
+    getEventCursor,
+    advanceEventCursor,
+    recordFactoryCreation,
+    countFactoryCreationsSince,
   });
 });
 
