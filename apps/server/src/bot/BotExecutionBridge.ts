@@ -24,16 +24,19 @@ import {
   type OrchestrationV2DomainEvent,
   type OrchestrationV2LinkOrigin,
   type OrchestrationV2Subagent,
+  type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
   ProjectId,
   ProviderInstanceId,
-  type RunId,
+  RunId,
   type RuntimeMode,
   ThreadId,
   type ThreadToolOverrides,
   isProviderSendTurnSupportedImageMimeType,
   isRuntimeModeAbove,
 } from "@t3tools/contracts";
+import { subagentHoldsCompletion } from "@t3tools/provider-core/server/subagentProjection";
+import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -275,6 +278,102 @@ function extractSessionRolloverHighlights(
   return highlights.slice(-4);
 }
 
+export const hasActiveBotChildWork = Effect.fn("BotExecutionBridge.hasActiveBotChildWork")(
+  function* (params: {
+    readonly threadId: ThreadId;
+    readonly projection:
+      | Pick<OrchestrationV2ThreadProjection, "runs" | "messages" | "subagents" | "providerThreads">
+      | null
+      | undefined;
+    readonly settledRunId?: RunId | undefined;
+    readonly store: BotStore.BotStore["Service"];
+    readonly threads: Pick<ThreadManagement.ThreadManagementService["Service"], "getThreadShell">;
+    readonly onSnapshotChanged?: () => Effect.Effect<void>;
+    readonly healDeletedChildren?: boolean;
+  }): Effect.fn.Return<boolean> {
+    const { threadId, projection, settledRunId, store, threads } = params;
+    const healDeletedChildren = params.healDeletedChildren !== false;
+
+    const subagents = projection?.subagents ?? [];
+    if (subagents.some(subagentHoldsCompletion)) {
+      return true;
+    }
+    const providerThreads = projection?.providerThreads ?? [];
+    if (
+      providerThreads.some((thread) =>
+        backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []),
+      )
+    ) {
+      return true;
+    }
+
+    // If a fast child already completed and queued a wake/continuation run before run 1 finalized,
+    // keep settlement deferred until that wake run finishes.
+    const runs = projection?.runs ?? [];
+    const messages = projection?.messages ?? [];
+    const settledRun =
+      settledRunId === undefined ? undefined : runs.find((r) => r.id === settledRunId);
+    for (const run of runs) {
+      if (run.id === settledRunId) continue;
+      if (settledRun !== undefined && run.ordinal <= settledRun.ordinal) continue;
+      const isHeld = run.status === "queued" && run.queueHeld === true;
+      if (ThreadManagement.isTerminalRunStatus(run.status) || isHeld) continue;
+      if (run.restartContinuationOfRunId !== undefined) return true;
+      if (String(run.userMessageId ?? "").startsWith("bot-wake-msg:")) return true;
+      const triggerMsg = messages.find(
+        (m) => m.id === run.userMessageId || (m.role === "user" && m.runId === run.id),
+      );
+      if (
+        triggerMsg !== undefined &&
+        (String(triggerMsg.id).startsWith("bot-wake-msg:") ||
+          triggerMsg.delegatedCompletion !== undefined)
+      ) {
+        return true;
+      }
+    }
+
+    const dispatchedChildren = yield* store
+      .listDispatchedByRoot(threadId)
+      .pipe(Effect.orElseSucceed(() => [] as const));
+    let healedAny = false;
+    let foundLiveChild = false;
+    for (const child of dispatchedChildren) {
+      if (child.status !== "running" || child.childThreadId === threadId) continue;
+      if (child.targetEnvironmentId !== null) {
+        const matchingRemote = subagents.find(
+          (subagent) => subagent.remoteChild?.threadId === child.childThreadId,
+        );
+        if (matchingRemote !== undefined && !subagentHoldsCompletion(matchingRemote)) {
+          continue;
+        }
+        foundLiveChild = true;
+        break;
+      }
+      const childShell = yield* threads
+        .getThreadShell(child.childThreadId)
+        .pipe(Effect.orElseSucceed(() => null));
+      if (childShell === null || childShell.deletedAt !== null) {
+        if (healDeletedChildren) {
+          const nowIso = IsoDateTime.make(DateTime.formatIso(yield* DateTime.now));
+          yield* store
+            .upsertDispatchedThread({ ...child, status: "cancelled", updatedAt: nowIso })
+            .pipe(Effect.ignore);
+          healedAny = true;
+        }
+        continue;
+      }
+      foundLiveChild = true;
+      break;
+    }
+    if (healedAny && params.onSnapshotChanged !== undefined) {
+      yield* params.onSnapshotChanged().pipe(Effect.ignore);
+    }
+    return foundLiveChild;
+  },
+);
+
+export type BotRoomSettlementResult = "settled" | "deferred" | "ignored";
+
 export function makeBotExecutionBridge(input: {
   readonly store: BotStore.BotStore["Service"];
   readonly workspace: BotWorkspaceService.BotWorkspaceService["Service"];
@@ -297,7 +396,7 @@ export function makeBotExecutionBridge(input: {
     readonly runId: RunId;
     readonly outcome: "completed" | "failed" | "interrupted" | "cancelled";
     readonly text: string;
-  }) => Effect.Effect<boolean>;
+  }) => Effect.Effect<BotRoomSettlementResult>;
 }) {
   const {
     store,
@@ -2245,13 +2344,60 @@ export function makeBotExecutionBridge(input: {
       .pipe(Effect.ignore);
   });
 
+  const wouldWakeCreateCycle = Effect.fnUntraced(function* (params: {
+    readonly sourceThreadId: ThreadId;
+    readonly targetThreadId: ThreadId;
+    readonly entryRootThreadId: ThreadId;
+    readonly wakeSenderThreadId: ThreadId | undefined;
+    readonly triggeredByWake: boolean;
+  }): Effect.fn.Return<boolean> {
+    if (params.targetThreadId === params.sourceThreadId) return true;
+    if (params.triggeredByWake) {
+      if (params.wakeSenderThreadId === undefined) return true;
+      if (
+        params.wakeSenderThreadId === params.targetThreadId ||
+        params.wakeSenderThreadId === params.entryRootThreadId ||
+        params.wakeSenderThreadId === params.sourceThreadId
+      ) {
+        return true;
+      }
+    }
+
+    const forbidden = new Set<ThreadId>([params.sourceThreadId]);
+    if (params.wakeSenderThreadId !== undefined) {
+      forbidden.add(params.wakeSenderThreadId);
+    }
+    const startNodes =
+      params.targetThreadId === params.entryRootThreadId
+        ? [params.targetThreadId]
+        : [params.targetThreadId, params.entryRootThreadId];
+
+    for (const start of startNodes) {
+      const visited = new Set<ThreadId>([start]);
+      let cursor: ThreadId | null = start;
+      for (let step = 0; step < MAX_LINEAGE_WALK_HOPS && cursor !== null; step += 1) {
+        const rowOpt: Option.Option<BotStore.StoredDispatchedThread> = yield* store
+          .getDispatchedThread(cursor)
+          .pipe(Effect.orElseSucceed(() => Option.none()));
+        if (Option.isNone(rowOpt)) break;
+        const parentId: ThreadId = rowOpt.value.rootThreadId;
+        if (forbidden.has(parentId) || visited.has(parentId)) {
+          return true;
+        }
+        visited.add(parentId);
+        cursor = parentId;
+      }
+    }
+    return false;
+  });
+
   const finalizeRun = Effect.fn("BotExecutionBridge.finalizeRun")(function* (
     threadId: ThreadId,
     runId: RunId,
     outcome: "completed" | "failed" | "interrupted" | "cancelled",
   ) {
-    // Both terminal `run.updated` events (which can fire multiple times) and `thread.run_settled`
-    // milestones invoke `finalizeRun`; guard at entry so each run settles exactly once.
+    // Terminal `run.updated` events can emit multiple times as metadata settles;
+    // guard at entry so each run settles once (deferred runs are un-marked until they actually settle).
     if (finalizedRuns.has(runId)) return;
     finalizedRuns.add(runId);
     if (finalizedRuns.size > 1024) {
@@ -2303,20 +2449,33 @@ export function makeBotExecutionBridge(input: {
       .pipe(Effect.orElseSucceed(() => Option.none()));
     if (Option.isSome(dispatchedOpt)) {
       const entry = dispatchedOpt.value;
+      const proj = yield* projections
+        .getThreadProjection(threadId)
+        .pipe(Effect.orElseSucceed(() => null));
+
+      // Defer settlement while this dispatched thread still has active child tasks/subagents so
+      // run 1 does not prematurely settle and wake upstream before run 2 produces the final summary.
+      if (
+        outcome === "completed" &&
+        (yield* hasActiveBotChildWork({
+          threadId,
+          projection: proj,
+          settledRunId: runId,
+          store,
+          threads,
+          onSnapshotChanged,
+        }))
+      ) {
+        finalizedRuns.delete(runId);
+        return;
+      }
+
       const isFollowUp =
         activeFollowUpDispatchedThreads.delete(threadId) || entry.status !== "running";
       const nowIso = IsoDateTime.make(DateTime.formatIso(yield* DateTime.now));
       const nextStatus =
         outcome === "completed" ? "completed" : outcome === "failed" ? "failed" : "cancelled";
-      yield* store
-        .upsertDispatchedThread({ ...entry, status: nextStatus, updatedAt: nowIso })
-        .pipe(Effect.ignore);
-      yield* onSnapshotChanged();
 
-      const proj = yield* projections
-        .getThreadProjection(threadId)
-        .pipe(Effect.orElseSucceed(() => null));
-      // Guard: a run triggered by a wake notification must never bounce another wake back.
       const settledRun = proj?.runs.find((r) => r.id === runId);
       const triggerMsg =
         settledRun !== undefined
@@ -2339,19 +2498,6 @@ export function makeBotExecutionBridge(input: {
           : Option.none();
       const targetBotName = Option.isSome(targetBotOpt) ? targetBotOpt.value.name : null;
 
-      if (entry.botId !== null) {
-        yield* workspace
-          .recordDispatchedTaskMemory({
-            botId: entry.botId,
-            projectName: targetBotName !== null ? `@${targetBotName}` : projectName,
-            title: proj?.thread.title ?? targetBotName ?? projectName,
-            status: nextStatus,
-            summary: summaryText,
-            dateIso: nowIso,
-          })
-          .pipe(Effect.ignore);
-      }
-
       const liveBinding = yield* resolveLiveBindingForDispatched(entry);
       const targetThreadId = Option.isSome(liveBinding)
         ? liveBinding.value.threadId
@@ -2361,7 +2507,17 @@ export function makeBotExecutionBridge(input: {
         !isFollowUp &&
         !rotatedToNewSession &&
         proj?.thread.lineage?.parentThreadId === entry.rootThreadId;
-      if (!alreadyWakesParentNatively && !triggeredByWake && targetThreadId !== threadId) {
+      const blockedByCycle = yield* wouldWakeCreateCycle({
+        sourceThreadId: threadId,
+        targetThreadId,
+        entryRootThreadId: entry.rootThreadId,
+        wakeSenderThreadId: triggerMsg?.senderThreadId,
+        triggeredByWake,
+      });
+
+      // Queue the upstream wake BEFORE flipping this child out of `running` so cross-machine
+      // waitForThread never observes a gap where the child is settled and run 2 is not yet queued.
+      if (!alreadyWakesParentNatively && !blockedByCycle && targetThreadId !== threadId) {
         const primaryShell = yield* threads
           .getThreadShell(targetThreadId)
           .pipe(Effect.orElseSucceed(() => null));
@@ -2402,6 +2558,24 @@ export function makeBotExecutionBridge(input: {
             .pipe(Effect.ignore);
         }
       }
+
+      yield* store
+        .upsertDispatchedThread({ ...entry, status: nextStatus, updatedAt: nowIso })
+        .pipe(Effect.ignore);
+      yield* onSnapshotChanged();
+
+      if (entry.botId !== null) {
+        yield* workspace
+          .recordDispatchedTaskMemory({
+            botId: entry.botId,
+            projectName: targetBotName !== null ? `@${targetBotName}` : projectName,
+            title: proj?.thread.title ?? targetBotName ?? projectName,
+            status: nextStatus,
+            summary: summaryText,
+            dateIso: nowIso,
+          })
+          .pipe(Effect.ignore);
+      }
       return;
     }
 
@@ -2411,15 +2585,19 @@ export function makeBotExecutionBridge(input: {
         .getThreadProjection(threadId)
         .pipe(Effect.orElseSucceed(() => null));
       const roomText = proj ? extractFinalAssistantText(proj, runId) : "";
-      const handledByRoom = yield* input
+      const roomResult = yield* input
         .onRoomThreadSettled({
           threadId,
           runId,
           outcome,
           text: roomText,
         })
-        .pipe(Effect.orElseSucceed(() => false));
-      if (handledByRoom) {
+        .pipe(Effect.orElseSucceed(() => "ignored" as const));
+      if (roomResult === "deferred") {
+        finalizedRuns.delete(runId);
+        return;
+      }
+      if (roomResult === "settled") {
         return;
       }
     }
@@ -2702,7 +2880,106 @@ export function makeBotExecutionBridge(input: {
     return true;
   });
 
+  const maybeSettleDeferredParent = Effect.fnUntraced(function* (parentThreadId: ThreadId) {
+    const parentDispatched = yield* store
+      .getDispatchedThread(parentThreadId)
+      .pipe(Effect.orElseSucceed(() => Option.none()));
+    const hasRunningDispatched =
+      Option.isSome(parentDispatched) && parentDispatched.value.status === "running";
+    const parentRoomMsg =
+      !hasRunningDispatched && input.onRoomThreadSettled !== undefined
+        ? yield* store
+            .getRoomMessageByDispatchedThread(parentThreadId)
+            .pipe(Effect.orElseSucceed(() => Option.none()))
+        : Option.none();
+    const hasRunningRoomMsg =
+      Option.isSome(parentRoomMsg) && parentRoomMsg.value.status === "running";
+    if (!hasRunningDispatched && !hasRunningRoomMsg) return;
+
+    const parentProj = yield* projections
+      .getThreadProjection(parentThreadId)
+      .pipe(Effect.orElseSucceed(() => null));
+    if (parentProj === null || parentProj.thread.deletedAt !== null) {
+      if (hasRunningDispatched) {
+        const nowIso = IsoDateTime.make(DateTime.formatIso(yield* DateTime.now));
+        yield* store
+          .upsertDispatchedThread({
+            ...parentDispatched.value,
+            status: "cancelled",
+            updatedAt: nowIso,
+          })
+          .pipe(Effect.ignore);
+        yield* onSnapshotChanged();
+      }
+      return;
+    }
+
+    const latestRun = parentProj.runs.at(-1);
+    if (latestRun === undefined) return;
+    if (
+      latestRun.status !== "completed" &&
+      latestRun.status !== "failed" &&
+      latestRun.status !== "interrupted" &&
+      latestRun.status !== "cancelled"
+    ) {
+      return;
+    }
+    if (
+      latestRun.status === "completed" &&
+      (yield* hasActiveBotChildWork({
+        threadId: parentThreadId,
+        projection: parentProj,
+        settledRunId: latestRun.id,
+        store,
+        threads,
+        onSnapshotChanged,
+      }))
+    ) {
+      return;
+    }
+    yield* finalizeRun(parentThreadId, latestRun.id, latestRun.status);
+  });
+
+  const handleThreadDeleted = Effect.fnUntraced(function* (deletedThreadId: ThreadId) {
+    const dispatchedOpt = yield* store
+      .getDispatchedThread(deletedThreadId)
+      .pipe(Effect.orElseSucceed(() => Option.none()));
+    if (Option.isSome(dispatchedOpt) && dispatchedOpt.value.status === "running") {
+      const nowIso = IsoDateTime.make(DateTime.formatIso(yield* DateTime.now));
+      yield* store
+        .upsertDispatchedThread({
+          ...dispatchedOpt.value,
+          status: "cancelled",
+          updatedAt: nowIso,
+        })
+        .pipe(Effect.ignore);
+      yield* onSnapshotChanged();
+      yield* maybeSettleDeferredParent(dispatchedOpt.value.rootThreadId);
+    }
+
+    if (input.onRoomThreadSettled !== undefined) {
+      const roomMsg = yield* store
+        .getRoomMessageByDispatchedThread(deletedThreadId)
+        .pipe(Effect.orElseSucceed(() => Option.none()));
+      if (Option.isSome(roomMsg) && roomMsg.value.status === "running") {
+        yield* input
+          .onRoomThreadSettled({
+            threadId: deletedThreadId,
+            runId: RunId.make(`deleted:${deletedThreadId}`),
+            outcome: "cancelled",
+            text: "",
+          })
+          .pipe(Effect.ignore);
+      }
+    }
+  });
+
   const handleDomainEvent = Effect.fnUntraced(function* (event: OrchestrationV2DomainEvent) {
+    if (event.type === "thread.deleted") {
+      yield* handleThreadDeleted(event.threadId);
+      return;
+    }
+
     // Auto-track child threads spawned via native delegate_task (lineage.parentThreadId).
     if (event.type === "thread.created") {
       const parentThreadId = event.payload.lineage?.parentThreadId ?? null;
@@ -2813,8 +3090,9 @@ export function makeBotExecutionBridge(input: {
   const handleMilestone = Effect.fnUntraced(function* (event: MilestoneEvent) {
     if (event.threadId === null) return;
 
+    // Run settlement is driven strictly by ordered `streamDomainEvents` (`run.updated`) so child
+    // dispatch tracking (`message.updated`/`thread.created`) always precedes parent `finalizeRun`.
     if (event.type === "thread.run_settled") {
-      yield* finalizeRun(event.threadId, event.runId, event.outcome);
       return;
     }
 
@@ -2972,66 +3250,97 @@ export function makeBotExecutionBridge(input: {
   const reconcileRunningDispatchedThreads = Effect.fn(
     "BotExecutionBridge.reconcileRunningDispatchedThreads",
   )(function* () {
-    const recent = yield* store
-      .listRecentDispatchedThreads(100)
-      .pipe(Effect.orElseSucceed(() => []));
     const nowIso = IsoDateTime.make(DateTime.formatIso(yield* DateTime.now));
     let changed = false;
-    for (const entry of recent) {
-      if (entry.status !== "running") continue;
-      if (entry.targetEnvironmentId !== null) {
-        const rootProj = yield* projections
-          .getThreadProjection(entry.rootThreadId)
+
+    // Reconcile in bottom-up passes so settled/deleted child threads update before parent
+    // `bot-collab` threads check whether they still have active child work.
+    for (let pass = 0; pass < MAX_LINEAGE_WALK_HOPS; pass += 1) {
+      const recent = yield* store
+        .listRecentDispatchedThreads(100)
+        .pipe(Effect.orElseSucceed(() => []));
+      let passChanged = false;
+      for (const entry of recent) {
+        if (entry.status !== "running") continue;
+        if (entry.targetEnvironmentId !== null) {
+          const rootProj = yield* projections
+            .getThreadProjection(entry.rootThreadId)
+            .pipe(Effect.orElseSucceed(() => null));
+          if (rootProj === null || rootProj.thread.deletedAt !== null) {
+            yield* store
+              .upsertDispatchedThread({ ...entry, status: "cancelled", updatedAt: nowIso })
+              .pipe(Effect.ignore);
+            passChanged = true;
+            continue;
+          }
+          const matchingRemote = rootProj.subagents.find(
+            (subagent) => subagent.remoteChild?.threadId === entry.childThreadId,
+          );
+          if (matchingRemote) {
+            const updated = yield* syncRemoteSubagentDispatched(
+              entry.rootThreadId,
+              matchingRemote,
+              {
+                notifyMemory: false,
+              },
+            );
+            if (updated) passChanged = true;
+          }
+          continue;
+        }
+        const shell = yield* threads
+          .getThreadShell(entry.childThreadId)
           .pipe(Effect.orElseSucceed(() => null));
-        if (rootProj === null || rootProj.thread.deletedAt !== null) {
+        if (shell === null || shell.deletedAt !== null) {
           yield* store
             .upsertDispatchedThread({ ...entry, status: "cancelled", updatedAt: nowIso })
             .pipe(Effect.ignore);
-          changed = true;
+          passChanged = true;
           continue;
         }
-        const matchingRemote = rootProj.subagents.find(
-          (subagent) => subagent.remoteChild?.threadId === entry.childThreadId,
-        );
-        if (matchingRemote) {
-          const updated = yield* syncRemoteSubagentDispatched(entry.rootThreadId, matchingRemote, {
-            notifyMemory: false,
-          });
-          if (updated) changed = true;
+        if (shell.latestRunId === null) continue;
+        const run = yield* projections
+          .getRun(entry.childThreadId, shell.latestRunId)
+          .pipe(Effect.orElseSucceed(() => undefined));
+        if (
+          run !== undefined &&
+          (run.status === "completed" ||
+            run.status === "failed" ||
+            run.status === "interrupted" ||
+            run.status === "cancelled")
+        ) {
+          if (run.status === "completed") {
+            const childProj = yield* projections
+              .getThreadProjection(entry.childThreadId)
+              .pipe(Effect.orElseSucceed(() => null));
+            const stillHasActiveChildren = yield* hasActiveBotChildWork({
+              threadId: entry.childThreadId,
+              projection: childProj,
+              settledRunId: run.id,
+              store,
+              threads,
+              healDeletedChildren: false,
+            });
+            if (stillHasActiveChildren) {
+              continue;
+            }
+          }
+          const nextStatus =
+            run.status === "completed"
+              ? "completed"
+              : run.status === "failed"
+                ? "failed"
+                : "cancelled";
+          yield* store
+            .upsertDispatchedThread({ ...entry, status: nextStatus, updatedAt: nowIso })
+            .pipe(Effect.ignore);
+          passChanged = true;
         }
-        continue;
       }
-      const shell = yield* threads
-        .getThreadShell(entry.childThreadId)
-        .pipe(Effect.orElseSucceed(() => null));
-      if (shell === null || shell.deletedAt !== null) {
-        yield* store
-          .upsertDispatchedThread({ ...entry, status: "cancelled", updatedAt: nowIso })
-          .pipe(Effect.ignore);
+      if (passChanged) {
         changed = true;
-        continue;
-      }
-      if (shell.latestRunId === null) continue;
-      const run = yield* projections
-        .getRun(entry.childThreadId, shell.latestRunId)
-        .pipe(Effect.orElseSucceed(() => undefined));
-      if (
-        run !== undefined &&
-        (run.status === "completed" ||
-          run.status === "failed" ||
-          run.status === "interrupted" ||
-          run.status === "cancelled")
-      ) {
-        const nextStatus =
-          run.status === "completed"
-            ? "completed"
-            : run.status === "failed"
-              ? "failed"
-              : "cancelled";
-        yield* store
-          .upsertDispatchedThread({ ...entry, status: nextStatus, updatedAt: nowIso })
-          .pipe(Effect.ignore);
-        changed = true;
+      } else {
+        break;
       }
     }
 

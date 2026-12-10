@@ -382,7 +382,9 @@ const make = Effect.gen(function* () {
     getAdapter,
     onSnapshotChanged: publishSnapshot,
     onRoomThreadSettled: (settled) =>
-      roomCoordinatorRef ? roomCoordinatorRef.handleThreadSettled(settled) : Effect.succeed(false),
+      roomCoordinatorRef
+        ? roomCoordinatorRef.handleThreadSettled(settled)
+        : Effect.succeed("ignored" as const),
   });
 
   const roomCoordinator = makeBotRoomCoordinator({
