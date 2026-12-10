@@ -1,6 +1,8 @@
 import { createListedThreadGroupsCache } from "@t3tools/client-runtime/state/thread-groups";
 import { threadGroupHeadingPermissions } from "@t3tools/client-runtime/state/thread-list";
 import { useGT, useMessages } from "gt-react-native";
+import { BotHomeView } from "../bots/BotHomeView";
+import { mobileWorkspaceModeAtom } from "../../state/bots";
 import { useActiveNewTask } from "../../state/active-new-task";
 import { ThreadUndoNotice } from "../home/ThreadUndoNotice";
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
@@ -770,7 +772,9 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   };
   const header = (
     <WorkspaceListHeader
-      accessibilityLabel={gt`${{ appName: "T3 Code" }}, Threads`}
+      accessibilityLabel={
+        workspaceMode === "bot" ? gt`T3 Bot` : gt`${{ appName: "T3 Code" }}, Threads`
+      }
       onOpenEnvironments={props.onOpenEnvironmentSettings}
       onOpenSettings={props.onOpenSettings}
       search={{
@@ -930,7 +934,9 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
           overflow: "hidden",
         }}
       >
-        {listItems.length === 0 ? (
+        {workspaceMode === "bot" ? (
+          <BotHomeView embedded searchQuery={props.searchQuery} />
+        ) : listItems.length === 0 ? (
           <View className="flex-1 items-center justify-center">{listEmpty}</View>
         ) : (
           <SwipeableScrollGateProvider enabled={swipeEnabled}>

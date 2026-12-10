@@ -24,9 +24,12 @@ export function CompactBrandTitle(
     readonly accessibilityLabel?: string;
     /** Fills the row and hides the stage badge when the full title does not fit. */
     readonly fit?: boolean;
+    /** Optional mode suffix ("Code" by default, "Bot" in T3 Bot workspace mode). */
+    readonly mode?: "code" | "bot";
   } = {},
 ) {
   const gt = useGT();
+  const suffix = props.mode === "bot" ? "Bot" : WORDMARK_SUFFIX;
   const stageLabel = resolveMobileStageLabel(Constants.expoConfig?.extra?.appVariant);
   const titleOffset = brandTitleOffset();
   const { scale } = useAndroidControlSizing();
@@ -61,7 +64,7 @@ export function CompactBrandTitle(
         className="font-t3-medium text-foreground-muted"
         style={{ fontSize: 21 * scale, letterSpacing: -0.5 * scale }}
       >
-        {WORDMARK_SUFFIX}
+        {suffix}
       </Text>
       {showStage ? (
         <View

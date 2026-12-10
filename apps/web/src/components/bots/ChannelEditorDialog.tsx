@@ -31,9 +31,15 @@ import { BOT_CHANNEL_PLUGINS, getChannelPlugin } from "./channelPlugins/registry
 
 const CHANNEL_PLUGIN_FORM_ID = "bot-channel-plugin-form";
 
+export interface ChannelEditorBotOption {
+  readonly environmentId: EnvironmentId;
+  readonly environmentLabel?: string | undefined;
+  readonly profile: BotProfile;
+}
+
 export interface ChannelEditorDialogProps {
   readonly environmentId: EnvironmentId;
-  readonly profiles: ReadonlyArray<BotProfile>;
+  readonly bots: ReadonlyArray<ChannelEditorBotOption>;
   readonly initialBotId: BotId;
   readonly channel: BotChannel | null;
   readonly onClose: () => void;
@@ -41,7 +47,7 @@ export interface ChannelEditorDialogProps {
 
 export function ChannelEditorDialog({
   environmentId,
-  profiles,
+  bots,
   initialBotId,
   channel,
   onClose,
@@ -51,18 +57,26 @@ export function ChannelEditorDialog({
   const upsertChannel = useAtomCommand(botClients.upsertChannel, { reportFailure: false });
   const [saving, setSaving] = useState(false);
   const [canSubmit, setCanSubmit] = useState(channel !== null);
-  const [botId, setBotId] = useState<BotId>(channel?.botId ?? initialBotId);
+  const [selectedBotKey, setSelectedBotKey] = useState<string>(
+    `${environmentId}:${channel?.botId ?? initialBotId}`,
+  );
   const [selectedKind, setSelectedKind] = useState<BotChannelKind>(
     channel?.kind ?? BOT_CHANNEL_PLUGINS[0]?.kind ?? "feishu",
   );
 
   const activePlugin = getChannelPlugin(selectedKind) ?? BOT_CHANNEL_PLUGINS[0];
-  const selectedBot = profiles.find((entry) => entry.id === botId);
+  const selectedBotOption =
+    bots.find((entry) => `${entry.environmentId}:${entry.profile.id}` === selectedBotKey) ??
+    bots.find((entry) => entry.profile.id === (channel?.botId ?? initialBotId)) ??
+    bots[0];
+  const activeEnvironmentId = selectedBotOption?.environmentId ?? environmentId;
+  const botId = selectedBotOption?.profile.id ?? channel?.botId ?? initialBotId;
+  const showEnvLabel = new Set(bots.map((entry) => entry.environmentId)).size > 1;
 
   const handlePluginSubmit = async (input: BotUpsertChannelInput) => {
     if (saving) return;
     setSaving(true);
-    const result = await upsertChannel({ environmentId, input });
+    const result = await upsertChannel({ environmentId: activeEnvironmentId, input });
     setSaving(false);
     if (result._tag === "Failure") {
       if (!isAtomCommandInterrupted(result)) {
@@ -106,19 +120,32 @@ export function ChannelEditorDialog({
               <Select
                 disabled={channel !== null}
                 onValueChange={(value) => {
-                  if (value) setBotId(value as BotId);
+                  if (value) setSelectedBotKey(value);
                 }}
-                value={botId}
+                value={selectedBotKey}
               >
                 <SelectTrigger id="bot-channel-bot" size="sm">
-                  <SelectValue>{selectedBot?.name ?? botId}</SelectValue>
+                  <SelectValue>
+                    {selectedBotOption
+                      ? showEnvLabel && selectedBotOption.environmentLabel
+                        ? `${selectedBotOption.profile.name} (${selectedBotOption.environmentLabel})`
+                        : selectedBotOption.profile.name
+                      : botId}
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectPopup alignItemWithTrigger={false}>
-                  {profiles.map((entry) => (
-                    <SelectItem key={entry.id} value={entry.id}>
-                      {entry.name}
-                    </SelectItem>
-                  ))}
+                  {bots.map((entry) => {
+                    const key = `${entry.environmentId}:${entry.profile.id}`;
+                    const label =
+                      showEnvLabel && entry.environmentLabel
+                        ? `${entry.profile.name} (${entry.environmentLabel})`
+                        : entry.profile.name;
+                    return (
+                      <SelectItem key={key} label={label} value={key}>
+                        {label}
+                      </SelectItem>
+                    );
+                  })}
                 </SelectPopup>
               </Select>
             </BotFormField>

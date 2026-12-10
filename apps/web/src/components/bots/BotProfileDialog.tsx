@@ -31,7 +31,7 @@ import {
   resolveAvatar,
   type CompiledAvatar,
 } from "@winkfold/avatars/core";
-import { T, useGT } from "gt-react";
+import { T, useGT, Var } from "gt-react";
 import { ShuffleIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
@@ -40,8 +40,9 @@ import { cn } from "../../lib/utils";
 import { getCustomModelOptionsByInstance, selectsPlanAgent } from "../../modelSelection";
 import { providerInstanceEntriesFor } from "../../providerInstances";
 import { botClients } from "../../state/bots";
-import type { EnvironmentPresentation } from "../../state/environments";
+import { type EnvironmentPresentation, useEnvironmentProviders } from "../../state/environments";
 import { useLinkedEnvironments } from "../../state/peerLinks";
+import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
@@ -216,7 +217,6 @@ function BotModelAndTraitsRow({
 export interface BotEditorDialogProps {
   readonly environmentId: EnvironmentId;
   readonly environments: ReadonlyArray<EnvironmentPresentation>;
-  readonly providers: ReadonlyArray<ServerProvider>;
   readonly profile: BotProfile | null;
   readonly onClose: () => void;
 }
@@ -224,13 +224,16 @@ export interface BotEditorDialogProps {
 export function BotEditorDialog({
   environmentId,
   environments,
-  providers,
   profile,
   onClose,
 }: BotEditorDialogProps) {
   const gt = useGT();
   const upsertProfile = useAtomCommand(botClients.upsertProfile, { reportFailure: false });
-  const linkedEnvironments = useLinkedEnvironments(environmentId);
+  const providersByEnv = useEnvironmentProviders();
+  const connectedEnvironments = environments.filter((env) => env.connection.phase === "connected");
+  const [hostEnvironmentId, setHostEnvironmentId] = useState<EnvironmentId>(environmentId);
+  const hostProviders = providersByEnv.get(hostEnvironmentId) ?? EMPTY_SERVER_PROVIDERS;
+  const linkedEnvironments = useLinkedEnvironments(hostEnvironmentId);
   const [saving, setSaving] = useState(false);
 
   const [name, setName] = useState(profile?.name ?? "");
@@ -238,7 +241,7 @@ export function BotEditorDialog({
     toEditableWinkfoldAvatar(profile?.avatar, profile?.name ?? "t3-bot"),
   );
   const [modelSelection, setModelSelection] = useState<ModelSelection>(() =>
-    pickInitialModelSelection(providers, profile?.defaultModelSelection),
+    pickInitialModelSelection(hostProviders, profile?.defaultModelSelection),
   );
   const [maxRuntimeMode, setMaxRuntimeMode] = useState<RuntimeMode>(
     profile?.maxRuntimeMode ?? "full-access",
@@ -251,13 +254,30 @@ export function BotEditorDialog({
   );
   const [workerModelSelection, setWorkerModelSelection] = useState<ModelSelection>(() =>
     pickInitialModelSelection(
-      providers,
+      hostProviders,
       profile?.dispatchPolicy.workerModelSelection ?? profile?.defaultModelSelection,
     ),
   );
   const [systemPromptPrefix, setSystemPromptPrefix] = useState(profile?.systemPromptPrefix ?? "");
 
-  const currentEnvironment = environments.find((env) => env.environmentId === environmentId);
+  const currentEnvironment = environments.find((env) => env.environmentId === hostEnvironmentId);
+  const handleHostEnvironmentChange = (nextHostId: EnvironmentId) => {
+    setHostEnvironmentId(nextHostId);
+    if (dispatchMachineId === nextHostId) {
+      setDispatchMachineId(LOCAL_MACHINE_SENTINEL);
+    }
+    const nextProviders = providersByEnv.get(nextHostId) ?? EMPTY_SERVER_PROVIDERS;
+    const hasCurrentProvider = nextProviders.some(
+      (entry) => entry.instanceId === modelSelection.instanceId && entry.enabled,
+    );
+    if (!hasCurrentProvider && nextProviders.length > 0) {
+      const nextSelection = pickInitialModelSelection(nextProviders);
+      setModelSelection(nextSelection);
+      if (workerModelMode === "inherit") {
+        setWorkerModelSelection(nextSelection);
+      }
+    }
+  };
   const remoteMachineOptions = (() => {
     const byId = new Map<
       EnvironmentId,
@@ -268,12 +288,12 @@ export function BotEditorDialog({
       }
     >();
     for (const [linkedId, linkedLabel] of linkedEnvironments.entries()) {
-      if (linkedId === environmentId) continue;
+      if (linkedId === hostEnvironmentId) continue;
       const env = environments.find((entry) => entry.environmentId === linkedId);
       byId.set(linkedId, { environmentId: linkedId, label: env?.label ?? linkedLabel, env });
     }
     for (const env of environments) {
-      if (env.environmentId === environmentId || byId.has(env.environmentId)) continue;
+      if (env.environmentId === hostEnvironmentId || byId.has(env.environmentId)) continue;
       byId.set(env.environmentId, {
         environmentId: env.environmentId,
         label: env.label,
@@ -295,7 +315,7 @@ export function BotEditorDialog({
     if (!trimmedName || saving) return;
     setSaving(true);
     const result = await upsertProfile({
-      environmentId,
+      environmentId: hostEnvironmentId,
       input: {
         ...(profile ? { id: profile.id } : {}),
         name: trimmedName,
@@ -369,6 +389,68 @@ export function BotEditorDialog({
 
       <DialogPanel>
         <fieldset className="min-w-0 space-y-4" disabled={saving}>
+          {connectedEnvironments.length > 1 ? (
+            profile === null ? (
+              <BotFormField
+                hint={gt`Where this bot & its IM channels run`}
+                htmlFor="bot-editor-host-machine"
+                label={gt`Host machine`}
+              >
+                <Select
+                  onValueChange={(value) => {
+                    if (value) handleHostEnvironmentChange(value as EnvironmentId);
+                  }}
+                  value={hostEnvironmentId}
+                >
+                  <SelectTrigger id="bot-editor-host-machine" size="sm">
+                    <SelectValue>
+                      <span className="flex min-w-0 items-center gap-2">
+                        <EnvironmentMachineIcon
+                          className="size-4 shrink-0"
+                          kind={resolveEnvironmentMachineKind(
+                            currentEnvironment?.serverConfig ?? null,
+                          )}
+                        />
+                        <span className="truncate">
+                          {currentEnvironment?.label ?? hostEnvironmentId}
+                        </span>
+                      </span>
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectPopup alignItemWithTrigger={false}>
+                    {connectedEnvironments.map((env) => (
+                      <SelectItem
+                        key={env.environmentId}
+                        label={env.label}
+                        value={env.environmentId}
+                      >
+                        <span className="flex min-w-0 items-center gap-2">
+                          <EnvironmentMachineIcon
+                            className="size-4 shrink-0"
+                            kind={resolveEnvironmentMachineKind(env.serverConfig ?? null)}
+                          />
+                          <span className="truncate">{env.label}</span>
+                        </span>
+                      </SelectItem>
+                    ))}
+                  </SelectPopup>
+                </Select>
+              </BotFormField>
+            ) : (
+              <div className="flex items-center gap-2 rounded-lg border border-border/60 bg-muted/30 px-2.5 py-1.5 text-xs text-muted-foreground">
+                <EnvironmentMachineIcon
+                  className="size-3.5 shrink-0"
+                  kind={resolveEnvironmentMachineKind(currentEnvironment?.serverConfig ?? null)}
+                />
+                <span className="truncate">
+                  <T>
+                    Hosted on <Var>{currentEnvironment?.label ?? hostEnvironmentId}</Var>
+                  </T>
+                </span>
+              </div>
+            )
+          ) : null}
+
           <div className="flex items-end gap-3">
             <div className="flex shrink-0 flex-col gap-1.5">
               <Label>
@@ -576,9 +658,9 @@ export function BotEditorDialog({
           >
             <BotModelAndTraitsRow
               disabled={saving}
-              environmentId={environmentId}
+              environmentId={hostEnvironmentId}
               onChange={setModelSelection}
-              providers={providers}
+              providers={hostProviders}
               selection={modelSelection}
             />
           </BotFormField>
@@ -701,9 +783,9 @@ export function BotEditorDialog({
               {workerModelMode === "custom" ? (
                 <BotModelAndTraitsRow
                   disabled={saving}
-                  environmentId={environmentId}
+                  environmentId={hostEnvironmentId}
                   onChange={setWorkerModelSelection}
-                  providers={providers}
+                  providers={hostProviders}
                   selection={workerModelSelection}
                 />
               ) : null}

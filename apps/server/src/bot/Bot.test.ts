@@ -25,12 +25,15 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { assert, describe, it } from "@effect/vitest";
 import { McpSchema, McpServer } from "effect/ai";
 import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
 import * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import { runMigrations } from "../persistence/Migrations.ts";
@@ -458,6 +461,8 @@ describe("BotStore & BotRouter", () => {
           rootThreadId: ThreadId.make("th-root"),
           targetProjectId: ProjectId.make("proj:fe"),
           targetEnvironmentId: null,
+          targetEnvironmentLabel: null,
+          title: null,
           worktreePath: "/tmp/wt-fe",
           kind: "coding",
           targetBotId: null,
@@ -1169,6 +1174,8 @@ describe("TelegramAdapter, BotRoomCoordinator & self-contained BotStore", () => 
           rootThreadId: ThreadId.make("coding-thread:1"),
           targetProjectId: ProjectId.make("bot:target"),
           targetEnvironmentId: null,
+          targetEnvironmentLabel: null,
+          title: null,
           worktreePath: null,
           kind: "bot_collaboration",
           targetBotId: BotId.make("bot:target"),
@@ -1254,6 +1261,205 @@ describe("TelegramAdapter, BotRoomCoordinator & self-contained BotStore", () => 
         assert.isTrue(deleted);
         const msgsAfterDelete = yield* store.listRoomMessages(room.id, 10);
         assert.strictEqual(msgsAfterDelete.length, 0);
+      }).pipe(Effect.provide(makeTestLayer())),
+  );
+
+  it.effect(
+    "tracks and reconciles cross-machine remoteChild subagents in bot_dispatched_threads",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* BotStore.BotStore;
+        const scope = yield* Scope.make();
+        const nowIso = IsoDateTime.make("2026-12-10T02:00:00.000Z");
+        const nowDt = yield* DateTime.now;
+        const botId = BotId.make("bot:remote-dispatch");
+        const workspaceProjectId = ProjectId.make("bot-ws:remote-dispatch");
+        const rootThreadId = ThreadId.make("th:bot-remote-root");
+        const remoteEnvId = EnvironmentId.make("env-mac-studio");
+        const remoteChildThreadId = ThreadId.make("th:remote-studio-1");
+
+        yield* store.upsertProfile({
+          id: botId,
+          name: "DataAgent Oncall",
+          avatar: DEFAULT_BOT_AVATAR,
+          workspaceProjectId,
+          allowedProjectIds: [],
+          defaultModelSelection: {
+            instanceId: ProviderInstanceId.make("codex"),
+            model: "gpt-6.1-sol",
+          },
+          maxRuntimeMode: "full-access",
+          systemPromptPrefix: null,
+          tools: DEFAULT_BOT_TOOL_BINDING,
+          dispatchPolicy: DEFAULT_BOT_DISPATCH_POLICY,
+          sessionPolicy: DEFAULT_BOT_SESSION_POLICY,
+          quotaPolicy: DEFAULT_BOT_QUOTA_POLICY,
+          enabled: true,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        });
+
+        let snapshotCount = 0;
+        const memoryRecords: Array<{ readonly projectName: string; readonly title: string }> = [];
+        const domainQueue = yield* Queue.unbounded<unknown>();
+        const remoteSubagentCompleted = {
+          id: "node:sub-1",
+          threadId: rootThreadId,
+          runId: null,
+          parentNodeId: "node:root",
+          origin: "app_owned",
+          createdBy: "agent",
+          driver: "codex",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          providerThreadId: null,
+          childThreadId: null,
+          remoteChild: {
+            environmentId: remoteEnvId,
+            threadId: remoteChildThreadId,
+            label: "M4 Mac Studio",
+            title: "查询关联机器系统配置",
+          },
+          nativeTaskRef: null,
+          prompt: "Check system configuration",
+          title: "查询关联机器系统配置",
+          model: null,
+          status: "completed",
+          result: "macOS 27.0.1, Apple M4 Max",
+          startedAt: nowDt,
+          completedAt: nowDt,
+          updatedAt: nowDt,
+          promptOmitted: false,
+          resultOmitted: false,
+        };
+
+        const bridge = makeBotExecutionBridge({
+          store,
+          workspace: {
+            ensureWorkspace: () =>
+              Effect.succeed({ projectId: workspaceProjectId, cwd: "/tmp/ws" }),
+            recordDispatchedTaskMemory: (rec: {
+              readonly projectName: string;
+              readonly title: string;
+            }) =>
+              Effect.sync(() => {
+                memoryRecords.push(rec);
+              }),
+          } as never,
+          threads: {
+            getThreadShell: (tid: ThreadId) =>
+              Effect.succeed(
+                tid === rootThreadId
+                  ? {
+                      id: rootThreadId,
+                      projectId: workspaceProjectId,
+                      title: "DataAgent Oncall",
+                      deletedAt: null,
+                      latestRunId: null,
+                      worktreePath: null,
+                      updatedAt: nowIso,
+                    }
+                  : null,
+              ),
+            streamDomainEvents: Stream.fromQueue(domainQueue),
+          } as never,
+          launches: {} as never,
+          projections: {
+            listActiveThreads: (projectId: ProjectId) =>
+              Effect.succeed(
+                projectId === workspaceProjectId ? [{ id: rootThreadId, updatedAt: nowDt }] : [],
+              ),
+            getThreadProjection: (tid: ThreadId) =>
+              Effect.succeed(
+                tid === rootThreadId
+                  ? {
+                      thread: { id: rootThreadId, deletedAt: null },
+                      subagents: [remoteSubagentCompleted],
+                    }
+                  : null,
+              ),
+          } as never,
+          milestones: { subscribe: () => Effect.succeed(Stream.empty) } as never,
+          projects: {} as never,
+          providers: { getProviders: Effect.succeed([]) } as never,
+          settings: { getSettings: Effect.succeed(null) } as never,
+          managedPolicy: { document: null } as never,
+          config: { attachmentsDir: "/tmp" } as never,
+          fs: {} as never,
+          path: {} as never,
+          scope,
+          getAdapter: () => undefined,
+          onSnapshotChanged: () =>
+            Effect.sync(() => {
+              snapshotCount += 1;
+            }),
+        });
+
+        // 1. Backfill via startup reconciliation picks up remoteChild subagent without falsely cancelling it.
+        yield* bridge.reconcileRunningDispatchedThreads();
+        const backfilled = yield* store.getDispatchedThread(remoteChildThreadId);
+        assert.isTrue(Option.isSome(backfilled));
+        if (Option.isSome(backfilled)) {
+          assert.strictEqual(backfilled.value.botId, botId);
+          assert.strictEqual(backfilled.value.targetEnvironmentId, remoteEnvId);
+          assert.strictEqual(backfilled.value.targetEnvironmentLabel, "M4 Mac Studio");
+          assert.strictEqual(backfilled.value.title, "查询关联机器系统配置");
+          assert.strictEqual(backfilled.value.status, "completed");
+        }
+
+        // 2. Live subagent.updated stream tracks running -> completed and records MEMORY.md.
+        yield* bridge.startEventListeners();
+        yield* Effect.yieldNow;
+        const liveRemoteChildId = ThreadId.make("th:remote-studio-2");
+        yield* Queue.offer(domainQueue, {
+          type: "subagent.updated",
+          threadId: rootThreadId,
+          payload: {
+            ...remoteSubagentCompleted,
+            id: "node:sub-2",
+            title: "部署测试服务",
+            status: "running",
+            completedAt: null,
+            result: null,
+            remoteChild: {
+              environmentId: remoteEnvId,
+              threadId: liveRemoteChildId,
+              label: "M4 Mac Studio",
+              title: "部署测试服务",
+            },
+          },
+        });
+        for (let i = 0; i < 6; i += 1) yield* Effect.yieldNow;
+        const liveRunning = yield* store.getDispatchedThread(liveRemoteChildId);
+        assert.isTrue(Option.isSome(liveRunning));
+        assert.strictEqual(Option.getOrThrow(liveRunning).status, "running");
+
+        yield* Queue.offer(domainQueue, {
+          type: "subagent.updated",
+          threadId: rootThreadId,
+          payload: {
+            ...remoteSubagentCompleted,
+            id: "node:sub-2",
+            title: "部署测试服务",
+            status: "completed",
+            result: "Service deployed cleanly",
+            remoteChild: {
+              environmentId: remoteEnvId,
+              threadId: liveRemoteChildId,
+              label: "M4 Mac Studio",
+              title: "部署测试服务",
+            },
+          },
+        });
+        for (let i = 0; i < 6; i += 1) yield* Effect.yieldNow;
+        const liveDone = yield* store.getDispatchedThread(liveRemoteChildId);
+        assert.isTrue(Option.isSome(liveDone));
+        assert.strictEqual(Option.getOrThrow(liveDone).status, "completed");
+        assert.isTrue(snapshotCount >= 2);
+        assert.strictEqual(memoryRecords.length, 1);
+        assert.strictEqual(memoryRecords[0]!.projectName, "M4 Mac Studio");
+        assert.strictEqual(memoryRecords[0]!.title, "部署测试服务");
+
+        yield* Scope.close(scope, Effect.void as never);
       }).pipe(Effect.provide(makeTestLayer())),
   );
 });
