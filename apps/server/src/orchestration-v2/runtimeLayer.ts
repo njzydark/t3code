@@ -61,6 +61,7 @@ import * as ResourceCleanupService from "./ResourceCleanupService.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
 import * as RuntimeRequestService from "./RuntimeRequestService.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
+import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
@@ -377,6 +378,14 @@ const layerScheduledTaskProvided = ScheduledTaskService.layer.pipe(
     ),
   ),
 );
+const layerPeerForwardingForBots = PeerForwarding.layer.pipe(
+  Layer.provide(
+    Layer.mergeAll(
+      PeerMcpClient.layer.pipe(Layer.provideMerge(PeerLinks.layer)),
+      layerThreadManagementProvided,
+    ),
+  ),
+);
 const layerBotProvided = BotService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
@@ -384,6 +393,8 @@ const layerBotProvided = BotService.layer.pipe(
       layerThreadManagementProvided,
       layerOrchestratorProvided,
       ProjectionStore.layer,
+      layerPeerForwardingForBots,
+      PeerLinks.layer,
     ).pipe(Layer.provideMerge(layerProjectService)),
   ),
 );

@@ -26,6 +26,7 @@ import {
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
+  type OrchestratorMcpFailure,
   ProjectId,
   ProviderInstanceId,
   RunId,
@@ -39,7 +40,9 @@ import { subagentHoldsCompletion } from "@t3tools/provider-core/server/subagentP
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -51,11 +54,14 @@ import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import { attachmentFileExtension, createPendingAttachmentId } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as MilestoneHub from "../milestones/MilestoneHub.ts";
+import type * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import { listAgentTools } from "../mcp/resolveAgentTools.ts";
 import { DispatchModeLimit } from "../orchestration-v2/DispatchModeLimit.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import type * as PeerForwarding from "../peer/PeerForwarding.ts";
+import type * as PeerLinks from "../peer/PeerLinks.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
@@ -75,8 +81,15 @@ import {
 
 const PROGRESS_THROTTLE_MS = 600;
 const ESCALATION_TTL_MS = 30 * 60_000;
+const REMOTE_COLLAB_WAIT_MS = 25_000;
+const REMOTE_COLLAB_MAX_TRANSIENT_RETRIES = 20;
 export const MAX_BOT_COLLABORATION_HOPS = 3;
 const MAX_LINEAGE_WALK_HOPS = 8;
+
+const isPermanentRemoteCollabFailure = (error: OrchestratorMcpFailure): boolean =>
+  error.code === "capability_denied" ||
+  error.code === "thread_not_found" ||
+  error.code === "run_not_found";
 
 const botChainKey = (environmentId: EnvironmentId | null | undefined, botId: BotId): string =>
   environmentId ? `${environmentId}:${botId}` : String(botId);
@@ -391,6 +404,10 @@ export function makeBotExecutionBridge(input: {
   readonly scope: Scope.Scope;
   readonly getAdapter: (channelId: BotChannelId) => BotChannelAdapter | undefined;
   readonly onSnapshotChanged: () => Effect.Effect<void>;
+  readonly peerForwarding?: PeerForwarding.PeerForwarding["Service"] | undefined;
+  readonly peerLinks?: PeerLinks.PeerLinks["Service"] | undefined;
+  readonly localEnvironmentId?: EnvironmentId | undefined;
+  readonly localEnvironmentLabel?: string | undefined;
   readonly onRoomThreadSettled?: (input: {
     readonly threadId: ThreadId;
     readonly runId: RunId;
@@ -415,6 +432,10 @@ export function makeBotExecutionBridge(input: {
     scope,
     getAdapter,
     onSnapshotChanged,
+    peerForwarding,
+    peerLinks,
+    localEnvironmentId,
+    localEnvironmentLabel,
   } = input;
 
   const activeTurnsByRun = new Map<RunId, ActiveTurnTracker>();
@@ -423,6 +444,10 @@ export function makeBotExecutionBridge(input: {
   const activeFollowUpDispatchedThreads = new Set<ThreadId>();
   const approvalCards = new Map<string, PendingApprovalTracker>();
   const freshThreadConversationKeys = new Set<string>();
+  const remoteCollabFollowers = new Map<
+    ThreadId,
+    { readonly token: symbol; readonly fiber: Fiber.Fiber<void> }
+  >();
 
   const captureSessionHighlightsIntoMemory = Effect.fn(
     "BotExecutionBridge.captureSessionHighlightsIntoMemory",
@@ -1185,11 +1210,361 @@ export function makeBotExecutionBridge(input: {
     };
   });
 
+  const wouldWakeCreateCycle = Effect.fnUntraced(function* (params: {
+    readonly sourceThreadId: ThreadId;
+    readonly targetThreadId: ThreadId;
+    readonly entryRootThreadId: ThreadId;
+    readonly wakeSenderThreadId: ThreadId | undefined;
+    readonly triggeredByWake: boolean;
+  }): Effect.fn.Return<boolean> {
+    if (params.targetThreadId === params.sourceThreadId) return true;
+    if (params.triggeredByWake) {
+      if (params.wakeSenderThreadId === undefined) return true;
+      if (
+        params.wakeSenderThreadId === params.targetThreadId ||
+        params.wakeSenderThreadId === params.entryRootThreadId ||
+        params.wakeSenderThreadId === params.sourceThreadId
+      ) {
+        return true;
+      }
+    }
+
+    const forbidden = new Set<ThreadId>([params.sourceThreadId]);
+    if (params.wakeSenderThreadId !== undefined) {
+      forbidden.add(params.wakeSenderThreadId);
+    }
+    const startNodes =
+      params.targetThreadId === params.entryRootThreadId
+        ? [params.targetThreadId]
+        : [params.targetThreadId, params.entryRootThreadId];
+
+    for (const start of startNodes) {
+      const visited = new Set<ThreadId>([start]);
+      let cursor: ThreadId | null = start;
+      for (let step = 0; step < MAX_LINEAGE_WALK_HOPS && cursor !== null; step += 1) {
+        const rowOpt: Option.Option<BotStore.StoredDispatchedThread> = yield* store
+          .getDispatchedThread(cursor)
+          .pipe(Effect.orElseSucceed(() => Option.none()));
+        if (Option.isNone(rowOpt)) break;
+        const parentId: ThreadId = rowOpt.value.rootThreadId;
+        if (forbidden.has(parentId) || visited.has(parentId)) {
+          return true;
+        }
+        visited.add(parentId);
+        cursor = parentId;
+      }
+    }
+    return false;
+  });
+
+  const readRemoteCollaborationReply = Effect.fn("BotExecutionBridge.readRemoteCollaborationReply")(
+    function* (
+      followScope: McpInvocationContext.McpInvocationScope,
+      targetEnvironmentId: EnvironmentId,
+      childThreadId: ThreadId,
+      runId: RunId | null,
+      failed: boolean,
+    ) {
+      if (peerForwarding === undefined) return "";
+      let replyText = "";
+      let errorText = "";
+      let afterPosition = 0;
+      for (let page = 0; page < 10; page += 1) {
+        const readRes = yield* peerForwarding
+          .readThread(followScope, targetEnvironmentId, {
+            threadId: childThreadId,
+            view: failed ? "activity" : "messages",
+            limit: 100,
+            runLimit: 50,
+            maxCharsPerItem: 20_000,
+            afterPosition,
+          })
+          .pipe(Effect.result);
+        if (Result.isFailure(readRes)) break;
+        const read = readRes.success;
+        for (const item of read.items) {
+          if (runId !== null && item.runId !== runId) continue;
+          if (item.type === "assistant_message" && item.text) {
+            replyText = item.text;
+          } else if (failed && item.type === "error" && item.text) {
+            errorText = item.text;
+          }
+        }
+        if (!read.hasMore || read.nextPosition === null) break;
+        afterPosition = read.nextPosition;
+      }
+      return (failed && errorText.length > 0 ? errorText : replyText).trim().slice(0, 2_000);
+    },
+  );
+
+  const settleRemoteCollaboration = Effect.fn("BotExecutionBridge.settleRemoteCollaboration")(
+    function* (
+      entry: BotStore.StoredDispatchedThread,
+      nextStatus: "completed" | "failed" | "cancelled",
+      summaryText: string,
+    ) {
+      const nowIso = IsoDateTime.make(DateTime.formatIso(yield* DateTime.now));
+      const liveBinding = yield* resolveLiveBindingForDispatched(entry);
+      const targetThreadId = Option.isSome(liveBinding)
+        ? liveBinding.value.threadId
+        : entry.rootThreadId;
+      const rotatedToNewSession = targetThreadId !== entry.rootThreadId;
+      const blockedByCycle = yield* wouldWakeCreateCycle({
+        sourceThreadId: entry.childThreadId,
+        targetThreadId,
+        entryRootThreadId: entry.rootThreadId,
+        wakeSenderThreadId: undefined,
+        triggeredByWake: false,
+      });
+
+      const envSuffix = entry.targetEnvironmentLabel ? ` (${entry.targetEnvironmentLabel})` : "";
+      const sourceLabel = `${entry.title?.split("→")[1]?.split(":")[0]?.trim() || entry.targetBotId || "Remote Bot"}${envSuffix}`;
+
+      // Queue the wake on the caller thread BEFORE marking this remote collaboration terminal so
+      // any upstream waitForThread never observes a gap before the caller's summary run is queued.
+      if (!blockedByCycle && targetThreadId !== entry.childThreadId) {
+        const primaryShell = yield* threads
+          .getThreadShell(targetThreadId)
+          .pipe(Effect.orElseSucceed(() => null));
+        const wakeShell =
+          primaryShell !== null && primaryShell.deletedAt === null
+            ? primaryShell
+            : rotatedToNewSession
+              ? yield* threads
+                  .getThreadShell(entry.rootThreadId)
+                  .pipe(Effect.orElseSucceed(() => null))
+              : null;
+        if (wakeShell !== null && wakeShell.deletedAt === null) {
+          const isRotatedWake = wakeShell.id !== entry.rootThreadId;
+          const header = isRotatedWake
+            ? `[Bot collaboration from earlier session ${nextStatus}] (From ${sourceLabel}): briefly report the outcome to the user without derailing the current topic.`
+            : `[Bot collaboration ${nextStatus}] (From ${sourceLabel}):`;
+          yield* threads
+            .sendToThread({
+              projectId: wakeShell.projectId,
+              commandId: CommandId.make(`bot-wake:${yield* randomUuidV4}`),
+              threadId: wakeShell.id,
+              messageId: MessageId.make(`bot-wake-msg:${yield* randomUuidV4}`),
+              senderThreadId: entry.childThreadId,
+              text: `${header}\n\n${summaryText || "(no text output)"}`,
+              attachments: [],
+              mode: "queue",
+              createdBy: "agent",
+              creationSource: "server",
+            })
+            .pipe(Effect.ignore);
+        }
+      }
+
+      yield* store
+        .upsertDispatchedThread({
+          ...entry,
+          status: nextStatus,
+          awaitingInput: false,
+          updatedAt: nowIso,
+        })
+        .pipe(Effect.ignore);
+      yield* onSnapshotChanged().pipe(Effect.ignore);
+
+      if (entry.botId !== null) {
+        const memorySource = `Bot collaboration${envSuffix}`;
+        yield* workspace
+          .recordDispatchedTaskMemory({
+            botId: entry.botId,
+            projectName: memorySource,
+            title: entry.title ?? sourceLabel,
+            status: nextStatus,
+            summary: summaryText,
+            dateIso: nowIso,
+          })
+          .pipe(Effect.ignore);
+      }
+    },
+  );
+
+  const followRemoteBotCollaboration = Effect.fn("BotExecutionBridge.followRemoteBotCollaboration")(
+    function* (childThreadId: ThreadId, options?: { readonly replaceExisting?: boolean }) {
+      if (peerForwarding === undefined) return;
+      const existing = remoteCollabFollowers.get(childThreadId);
+      if (existing !== undefined) {
+        if (options?.replaceExisting !== true) return;
+        remoteCollabFollowers.delete(childThreadId);
+        yield* Fiber.interrupt(existing.fiber).pipe(Effect.ignore);
+      }
+
+      const token = Symbol("remote-collab-follower");
+      const loop = Effect.gen(function* () {
+        let transientFailures = 0;
+        while (true) {
+          const entryOpt = yield* store
+            .getDispatchedThread(childThreadId)
+            .pipe(Effect.orElseSucceed(() => Option.none()));
+          if (Option.isNone(entryOpt)) return;
+          const entry = entryOpt.value;
+          if (
+            entry.status !== "running" ||
+            entry.kind !== "bot_collaboration" ||
+            entry.targetEnvironmentId === null
+          ) {
+            return;
+          }
+
+          const rootShell = yield* threads
+            .getThreadShell(entry.rootThreadId)
+            .pipe(Effect.orElseSucceed(() => null));
+          if (rootShell === null || rootShell.deletedAt !== null) {
+            const nowIso = IsoDateTime.make(DateTime.formatIso(yield* DateTime.now));
+            yield* store
+              .upsertDispatchedThread({
+                ...entry,
+                status: "cancelled",
+                awaitingInput: false,
+                updatedAt: nowIso,
+              })
+              .pipe(Effect.ignore);
+            yield* onSnapshotChanged().pipe(Effect.ignore);
+            return;
+          }
+
+          const followScope: McpInvocationContext.McpInvocationScope = {
+            environmentId:
+              entry.callerEnvironmentId ??
+              localEnvironmentId ??
+              EnvironmentId.make("environment:local"),
+            requestNamespace: `bot-collab:${entry.rootThreadId}`,
+            thread: {
+              threadId: entry.rootThreadId,
+              providerSessionId: `bot-collab:${entry.childThreadId}`,
+              providerInstanceId: rootShell.providerInstanceId,
+            },
+            client: undefined,
+            capabilities: new Set(["orchestration"]),
+            issuedAt: 0,
+          };
+
+          const waitedRes = yield* peerForwarding
+            .waitForThread(followScope, entry.targetEnvironmentId, {
+              threadId: entry.childThreadId,
+              ...(entry.remoteRunId !== null ? { runId: entry.remoteRunId } : {}),
+              timeoutMs: REMOTE_COLLAB_WAIT_MS,
+              untilDelegatedWorkSettled: true,
+            })
+            .pipe(Effect.result);
+
+          if (Result.isFailure(waitedRes)) {
+            const error = waitedRes.failure;
+            let permanent = isPermanentRemoteCollabFailure(error);
+            if (!permanent && error.code === "invalid_request" && peerLinks !== undefined) {
+              const linkOpt = yield* peerLinks
+                .get(entry.targetEnvironmentId)
+                .pipe(Effect.orElseSucceed(() => Option.none()));
+              if (Option.isNone(linkOpt)) permanent = true;
+            }
+            if (permanent) {
+              yield* settleRemoteCollaboration(entry, "failed", error.message);
+              return;
+            }
+            transientFailures += 1;
+            if (transientFailures > REMOTE_COLLAB_MAX_TRANSIENT_RETRIES) {
+              yield* settleRemoteCollaboration(
+                entry,
+                "failed",
+                `Unable to reach linked environment ${entry.targetEnvironmentLabel ?? entry.targetEnvironmentId} for collaboration ${entry.childThreadId}: ${error.message}`,
+              );
+              return;
+            }
+            const delayMs = Math.min(30_000, 1_000 * 2 ** (transientFailures - 1));
+            yield* Effect.sleep(Duration.millis(delayMs));
+            continue;
+          }
+
+          transientFailures = 0;
+          const waited = waitedRes.success;
+          if (waited.timedOut) {
+            const nextAwaiting = waited.status === "waiting";
+            if (nextAwaiting !== entry.awaitingInput) {
+              const nowIso = IsoDateTime.make(DateTime.formatIso(yield* DateTime.now));
+              yield* store
+                .upsertDispatchedThread({
+                  ...entry,
+                  awaitingInput: nextAwaiting,
+                  updatedAt: nowIso,
+                })
+                .pipe(Effect.ignore);
+              yield* onSnapshotChanged().pipe(Effect.ignore);
+            }
+            continue;
+          }
+
+          const finalRunId = waited.resultRun?.runId ?? waited.runId;
+          const finalStatus = waited.resultRun?.status ?? waited.status;
+          if (
+            finalStatus !== "completed" &&
+            finalStatus !== "failed" &&
+            finalStatus !== "cancelled" &&
+            finalStatus !== "interrupted" &&
+            finalStatus !== "rolled_back"
+          ) {
+            const nextAwaiting = finalStatus === "waiting";
+            if (nextAwaiting !== entry.awaitingInput) {
+              const nowIso = IsoDateTime.make(DateTime.formatIso(yield* DateTime.now));
+              yield* store
+                .upsertDispatchedThread({
+                  ...entry,
+                  awaitingInput: nextAwaiting,
+                  updatedAt: nowIso,
+                })
+                .pipe(Effect.ignore);
+              yield* onSnapshotChanged().pipe(Effect.ignore);
+            }
+            continue;
+          }
+
+          const nextStatus: "completed" | "failed" | "cancelled" =
+            finalStatus === "completed"
+              ? "completed"
+              : finalStatus === "failed"
+                ? "failed"
+                : "cancelled";
+          const summaryText = yield* readRemoteCollaborationReply(
+            followScope,
+            entry.targetEnvironmentId,
+            entry.childThreadId,
+            finalRunId,
+            nextStatus === "failed",
+          );
+          yield* settleRemoteCollaboration(entry, nextStatus, summaryText);
+          return;
+        }
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            if (remoteCollabFollowers.get(childThreadId)?.token === token) {
+              remoteCollabFollowers.delete(childThreadId);
+            }
+          }),
+        ),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Remote bot collaboration follower exited unexpectedly", {
+            childThreadId,
+            cause,
+          }),
+        ),
+      );
+
+      const fiber = yield* Effect.forkIn(scope)(loop);
+      remoteCollabFollowers.set(childThreadId, { token, fiber });
+    },
+  );
+
   const recordRemoteBotCollaboration = Effect.fn("BotExecutionBridge.recordRemoteBotCollaboration")(
     function* (recordInput: {
       readonly childThreadId: ThreadId;
       readonly callerThreadId: ThreadId;
       readonly callerBotId: BotId | null;
+      readonly callerName?: string | null;
+      readonly callerEnvironmentId?: EnvironmentId | null;
+      readonly callerEnvironmentLabel?: string | null;
       readonly callerChannelId: BotChannelId | null;
       readonly callerBindingId: BotBindingId | null;
       readonly targetBotId: BotId;
@@ -1197,6 +1572,8 @@ export function makeBotExecutionBridge(input: {
       readonly targetEnvironmentId: EnvironmentId;
       readonly targetEnvironmentLabel: string;
       readonly title: string;
+      readonly collaborationKind?: BotCollaborationKind | null;
+      readonly remoteRunId?: RunId | null;
       readonly hopDepth: number;
     }) {
       const nowIso = IsoDateTime.make(DateTime.formatIso(yield* DateTime.now));
@@ -1223,6 +1600,25 @@ export function makeBotExecutionBridge(input: {
           worktreePath: null,
           kind: "bot_collaboration",
           targetBotId: recordInput.targetBotId,
+          callerName:
+            recordInput.callerName ??
+            (Option.isSome(existingOpt) ? existingOpt.value.callerName : null),
+          callerBotId:
+            recordInput.callerBotId ??
+            (Option.isSome(existingOpt) ? existingOpt.value.callerBotId : null),
+          callerEnvironmentId:
+            recordInput.callerEnvironmentId ??
+            localEnvironmentId ??
+            (Option.isSome(existingOpt) ? existingOpt.value.callerEnvironmentId : null),
+          callerEnvironmentLabel:
+            recordInput.callerEnvironmentLabel ??
+            localEnvironmentLabel ??
+            (Option.isSome(existingOpt) ? existingOpt.value.callerEnvironmentLabel : null),
+          collaborationKind:
+            recordInput.collaborationKind ??
+            (Option.isSome(existingOpt) ? existingOpt.value.collaborationKind : null),
+          awaitingInput: false,
+          remoteRunId: recordInput.remoteRunId ?? null,
           hopDepth: recordInput.hopDepth,
           status: "running",
           createdAt: Option.isSome(existingOpt) ? existingOpt.value.createdAt : nowIso,
@@ -1230,6 +1626,7 @@ export function makeBotExecutionBridge(input: {
         })
         .pipe(Effect.ignore);
       yield* onSnapshotChanged().pipe(Effect.ignore);
+      yield* followRemoteBotCollaboration(recordInput.childThreadId, { replaceExisting: true });
     },
   );
 
@@ -1368,6 +1765,16 @@ export function makeBotExecutionBridge(input: {
         yield* store
           .upsertDispatchedThread({
             ...existingEntry.value,
+            callerName,
+            callerBotId: callerBot?.id ?? existingEntry.value.callerBotId,
+            callerEnvironmentId:
+              askInput.localEnvironmentId ??
+              localEnvironmentId ??
+              existingEntry.value.callerEnvironmentId,
+            callerEnvironmentLabel:
+              localEnvironmentLabel ?? existingEntry.value.callerEnvironmentLabel,
+            collaborationKind: askInput.kind,
+            awaitingInput: false,
             status: "running",
             updatedAt: nowIso,
           })
@@ -1387,6 +1794,12 @@ export function makeBotExecutionBridge(input: {
             worktreePath: null,
             kind: "bot_collaboration",
             targetBotId: targetProfile.id,
+            callerName,
+            callerBotId: callerBot?.id ?? null,
+            callerEnvironmentId: askInput.localEnvironmentId ?? localEnvironmentId ?? null,
+            callerEnvironmentLabel: localEnvironmentLabel ?? null,
+            collaborationKind: askInput.kind,
+            awaitingInput: false,
             hopDepth: nextHopDepth,
             status: "running",
             createdAt: nowIso,
@@ -1453,6 +1866,12 @@ export function makeBotExecutionBridge(input: {
         worktreePath: null,
         kind: "bot_collaboration",
         targetBotId: targetProfile.id,
+        callerName,
+        callerBotId: callerBot?.id ?? null,
+        callerEnvironmentId: askInput.localEnvironmentId ?? localEnvironmentId ?? null,
+        callerEnvironmentLabel: localEnvironmentLabel ?? null,
+        collaborationKind: askInput.kind,
+        awaitingInput: false,
         hopDepth: nextHopDepth,
         status: "running",
         createdAt: nowIso,
@@ -1676,6 +2095,13 @@ export function makeBotExecutionBridge(input: {
         yield* store
           .upsertDispatchedThread({
             ...existingEntry.value,
+            callerName: req.callerName,
+            callerBotId: req.callerBotId ?? existingEntry.value.callerBotId,
+            callerEnvironmentId: req.callerEnvironmentId,
+            callerEnvironmentLabel:
+              req.callerEnvironmentLabel ?? existingEntry.value.callerEnvironmentLabel,
+            collaborationKind: req.kind,
+            awaitingInput: false,
             status: "running",
             updatedAt: nowIso,
           })
@@ -1695,6 +2121,12 @@ export function makeBotExecutionBridge(input: {
             worktreePath: null,
             kind: "bot_collaboration",
             targetBotId: targetProfile.id,
+            callerName: req.callerName,
+            callerBotId: req.callerBotId ?? null,
+            callerEnvironmentId: req.callerEnvironmentId,
+            callerEnvironmentLabel: req.callerEnvironmentLabel ?? null,
+            collaborationKind: req.kind,
+            awaitingInput: false,
             hopDepth: nextHopDepth,
             status: "running",
             createdAt: nowIso,
@@ -1765,6 +2197,12 @@ export function makeBotExecutionBridge(input: {
         worktreePath: null,
         kind: "bot_collaboration",
         targetBotId: targetProfile.id,
+        callerName: req.callerName,
+        callerBotId: req.callerBotId ?? null,
+        callerEnvironmentId: req.callerEnvironmentId,
+        callerEnvironmentLabel: req.callerEnvironmentLabel ?? null,
+        collaborationKind: req.kind,
+        awaitingInput: false,
         hopDepth: nextHopDepth,
         status: "running",
         createdAt: nowIso,
@@ -1772,6 +2210,8 @@ export function makeBotExecutionBridge(input: {
       })
       .pipe(Effect.ignore);
 
+    // Keep `linkOrigin` for read-only fencing, mode limits, and followUp ownership checks,
+    // but omit `delegatedFrom` so peer bot collaborations are never misclassified as Subagents.
     const launched = yield* withModeLimit(
       launches.launch({
         commandId,
@@ -1784,11 +2224,6 @@ export function makeBotExecutionBridge(input: {
         interactionMode: "default",
         ...(toolOverrides === undefined ? {} : { toolOverrides }),
         ...(linkOrigin === undefined ? {} : { linkOrigin }),
-        delegatedFrom: {
-          environmentId: req.callerEnvironmentId,
-          threadId: req.callerThreadId,
-          title: callerLabel,
-        },
         workspaceStrategy: { type: "root" },
         initialMessage: {
           messageId,
@@ -1815,6 +2250,12 @@ export function makeBotExecutionBridge(input: {
           worktreePath: null,
           kind: "bot_collaboration",
           targetBotId: targetProfile.id,
+          callerName: req.callerName,
+          callerBotId: req.callerBotId ?? null,
+          callerEnvironmentId: req.callerEnvironmentId,
+          callerEnvironmentLabel: req.callerEnvironmentLabel ?? null,
+          collaborationKind: req.kind,
+          awaitingInput: false,
           hopDepth: nextHopDepth,
           status: "failed",
           createdAt: nowIso,
@@ -2344,53 +2785,6 @@ export function makeBotExecutionBridge(input: {
       .pipe(Effect.ignore);
   });
 
-  const wouldWakeCreateCycle = Effect.fnUntraced(function* (params: {
-    readonly sourceThreadId: ThreadId;
-    readonly targetThreadId: ThreadId;
-    readonly entryRootThreadId: ThreadId;
-    readonly wakeSenderThreadId: ThreadId | undefined;
-    readonly triggeredByWake: boolean;
-  }): Effect.fn.Return<boolean> {
-    if (params.targetThreadId === params.sourceThreadId) return true;
-    if (params.triggeredByWake) {
-      if (params.wakeSenderThreadId === undefined) return true;
-      if (
-        params.wakeSenderThreadId === params.targetThreadId ||
-        params.wakeSenderThreadId === params.entryRootThreadId ||
-        params.wakeSenderThreadId === params.sourceThreadId
-      ) {
-        return true;
-      }
-    }
-
-    const forbidden = new Set<ThreadId>([params.sourceThreadId]);
-    if (params.wakeSenderThreadId !== undefined) {
-      forbidden.add(params.wakeSenderThreadId);
-    }
-    const startNodes =
-      params.targetThreadId === params.entryRootThreadId
-        ? [params.targetThreadId]
-        : [params.targetThreadId, params.entryRootThreadId];
-
-    for (const start of startNodes) {
-      const visited = new Set<ThreadId>([start]);
-      let cursor: ThreadId | null = start;
-      for (let step = 0; step < MAX_LINEAGE_WALK_HOPS && cursor !== null; step += 1) {
-        const rowOpt: Option.Option<BotStore.StoredDispatchedThread> = yield* store
-          .getDispatchedThread(cursor)
-          .pipe(Effect.orElseSucceed(() => Option.none()));
-        if (Option.isNone(rowOpt)) break;
-        const parentId: ThreadId = rowOpt.value.rootThreadId;
-        if (forbidden.has(parentId) || visited.has(parentId)) {
-          return true;
-        }
-        visited.add(parentId);
-        cursor = parentId;
-      }
-    }
-    return false;
-  });
-
   const finalizeRun = Effect.fn("BotExecutionBridge.finalizeRun")(function* (
     threadId: ThreadId,
     runId: RunId,
@@ -2560,7 +2954,12 @@ export function makeBotExecutionBridge(input: {
       }
 
       yield* store
-        .upsertDispatchedThread({ ...entry, status: nextStatus, updatedAt: nowIso })
+        .upsertDispatchedThread({
+          ...entry,
+          status: nextStatus,
+          awaitingInput: false,
+          updatedAt: nowIso,
+        })
         .pipe(Effect.ignore);
       yield* onSnapshotChanged();
 
@@ -3097,6 +3496,25 @@ export function makeBotExecutionBridge(input: {
     }
 
     if (event.type === "thread.needs_input") {
+      const dispatchedForInput = yield* store
+        .getDispatchedThread(event.threadId)
+        .pipe(Effect.orElseSucceed(() => Option.none()));
+      if (
+        Option.isSome(dispatchedForInput) &&
+        dispatchedForInput.value.status === "running" &&
+        !dispatchedForInput.value.awaitingInput
+      ) {
+        const nowIso = IsoDateTime.make(DateTime.formatIso(yield* DateTime.now));
+        yield* store
+          .upsertDispatchedThread({
+            ...dispatchedForInput.value,
+            awaitingInput: true,
+            updatedAt: nowIso,
+          })
+          .pipe(Effect.ignore);
+        yield* onSnapshotChanged().pipe(Effect.ignore);
+      }
+
       const rootInfo = yield* findRootBindingForThread(event.threadId, event.parentThreadId);
       if (Option.isNone(rootInfo)) return;
       const { binding, isChild } = rootInfo.value;
@@ -3145,6 +3563,21 @@ export function makeBotExecutionBridge(input: {
     }
 
     if (event.type === "thread.input_resolved") {
+      const dispatchedForResolved = yield* store
+        .getDispatchedThread(event.threadId)
+        .pipe(Effect.orElseSucceed(() => Option.none()));
+      if (Option.isSome(dispatchedForResolved) && dispatchedForResolved.value.awaitingInput) {
+        const nowIso = IsoDateTime.make(DateTime.formatIso(yield* DateTime.now));
+        yield* store
+          .upsertDispatchedThread({
+            ...dispatchedForResolved.value,
+            awaitingInput: false,
+            updatedAt: nowIso,
+          })
+          .pipe(Effect.ignore);
+        yield* onSnapshotChanged().pipe(Effect.ignore);
+      }
+
       const key = `${event.threadId}:${event.requestId}`;
       const card = approvalCards.get(key);
       if (!card) return;
@@ -3285,6 +3718,8 @@ export function makeBotExecutionBridge(input: {
               },
             );
             if (updated) passChanged = true;
+          } else if (entry.kind === "bot_collaboration") {
+            yield* followRemoteBotCollaboration(entry.childThreadId);
           }
           continue;
         }
@@ -3404,6 +3839,7 @@ export function makeBotExecutionBridge(input: {
     dispatchWorkThread,
     inspectCallerCollaborationContext,
     recordRemoteBotCollaboration,
+    followRemoteBotCollaboration,
     askBot,
     askBotFromPeer,
     requestEscalation,

@@ -1638,6 +1638,13 @@ describe("TelegramAdapter, BotRoomCoordinator & self-contained BotStore", () => 
                         worktreePath: null,
                         kind: "bot_collaboration" as const,
                         targetBotId: BotId.make("bot:t3dev"),
+                        callerName: "DataAgent Oncall",
+                        callerBotId: BotId.make("bot:oncall"),
+                        callerEnvironmentId: localEnvId,
+                        callerEnvironmentLabel: "Local Machine",
+                        collaborationKind: "question" as const,
+                        awaitingInput: false,
+                        remoteRunId: null,
                         hopDepth: 1,
                         status: "completed" as const,
                         createdAt: IsoDateTime.make("2026-04-12T00:00:00.000Z"),
@@ -1764,7 +1771,8 @@ describe("TelegramAdapter, BotRoomCoordinator & self-contained BotStore", () => 
             1,
           );
 
-          // 3. Auto-discovered remote t3_bot_ask routes via t3_bot_peer_ask + RemoteDelegation.trackRemoteThread.
+          // 3. Auto-discovered remote t3_bot_ask routes via t3_bot_peer_ask + native recordRemoteBotCollaboration
+          //    (without polluting RemoteDelegation / projection.subagents).
           const askRes = yield* server
             .callTool({
               name: "t3_bot_ask",
@@ -1792,9 +1800,11 @@ describe("TelegramAdapter, BotRoomCoordinator & self-contained BotStore", () => 
           assert.strictEqual(askData.runId, "run:remote-1");
           assert.isTrue(askData.link.includes(remoteEnvOk));
           assert.strictEqual(recordedCollaborations.length, 1);
-          assert.strictEqual(trackedRemoteCalls.length, 1);
-          assert.strictEqual(trackedRemoteCalls[0]?.remoteThreadId, "bot-collab:remote-1");
-          assert.strictEqual(trackedRemoteCalls[0]?.remoteRunId, "run:remote-1");
+          assert.strictEqual(recordedCollaborations[0]?.callerName, "DataAgent Oncall");
+          assert.strictEqual(recordedCollaborations[0]?.callerEnvironmentId, localEnvId);
+          assert.strictEqual(recordedCollaborations[0]?.collaborationKind, "handoff");
+          assert.strictEqual(recordedCollaborations[0]?.remoteRunId, "run:remote-1");
+          assert.strictEqual(trackedRemoteCalls.length, 0);
 
           // 4. Follow-up without explicit environmentId auto-routes using tracked remote environment.
           const followUpRes = yield* server
@@ -1811,8 +1821,9 @@ describe("TelegramAdapter, BotRoomCoordinator & self-contained BotStore", () => 
               Effect.provideService(McpSchema.McpServerClient, mcpClient),
             );
           assert.isFalse(followUpRes.isError === true);
-          assert.strictEqual(trackedRemoteCalls.length, 2);
-          assert.strictEqual(trackedRemoteCalls[1]?.remoteRunId, "run:remote-2");
+          assert.strictEqual(recordedCollaborations.length, 2);
+          assert.strictEqual(recordedCollaborations[1]?.remoteRunId, "run:remote-2");
+          assert.strictEqual(trackedRemoteCalls.length, 0);
 
           // 5. t3_bot_peer_ask refuses non-linked callers and accepts linked callers with stamped linkOrigin.
           const peerAskDenied = yield* server
@@ -1870,7 +1881,7 @@ describe("TelegramAdapter, BotRoomCoordinator & self-contained BotStore", () => 
   );
 
   it.effect(
-    "askBotFromPeer enforces cross-machine cycles, hop ceiling, linkOrigin fencing, and stamps delegatedFrom",
+    "askBotFromPeer enforces cross-machine cycles, hop ceiling, linkOrigin fencing, omits delegatedFrom, and stores caller metadata",
     () =>
       Effect.gen(function* () {
         const store = yield* BotStore.BotStore;
@@ -1993,11 +2004,16 @@ describe("TelegramAdapter, BotRoomCoordinator & self-contained BotStore", () => 
         assert.strictEqual(launchedRecords.length, 1);
         assert.strictEqual(launchedRecords[0]?.runtimeMode, "auto-accept-edits");
         assert.deepStrictEqual(launchedRecords[0]?.linkOrigin, linkA);
-        assert.deepStrictEqual(launchedRecords[0]?.delegatedFrom, {
-          environmentId: remoteEnvId,
-          threadId: ThreadId.make("th:studio-1"),
-          title: "DataAgent Oncall (M4 Mac Studio)",
-        });
+        assert.isUndefined(launchedRecords[0]?.delegatedFrom);
+        const storedPeerCollab = yield* store.getDispatchedThread(first.threadId);
+        assert.isTrue(Option.isSome(storedPeerCollab));
+        if (Option.isSome(storedPeerCollab)) {
+          assert.strictEqual(storedPeerCollab.value.callerName, "DataAgent Oncall");
+          assert.strictEqual(storedPeerCollab.value.callerBotId, BotId.make("bot:oncall"));
+          assert.strictEqual(storedPeerCollab.value.callerEnvironmentId, remoteEnvId);
+          assert.strictEqual(storedPeerCollab.value.callerEnvironmentLabel, "M4 Mac Studio");
+          assert.strictEqual(storedPeerCollab.value.collaborationKind, "handoff");
+        }
         const initialText = (
           launchedRecords[0]?.initialMessage as { readonly text: string } | undefined
         )?.text;
@@ -3080,6 +3096,297 @@ describe("Multi-hop collaboration wake, deferred settlement & Group Room", () =>
         assert.strictEqual(reviewerRelay!.hopDepth, 1);
 
         yield* Scope.close(h.scope, Effect.void as never);
+      }).pipe(Effect.provide(makeTestLayer())),
+  );
+
+  it.effect(
+    "follows cross-machine bot collaboration via PeerForwarding without RemoteDelegation, tracks awaitingInput, wakes caller, and resumes on restart",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* BotStore.BotStore;
+        const scope = yield* Scope.make();
+        const nowIso = IsoDateTime.make("2026-12-10T12:00:00.000Z");
+        const localEnvId = EnvironmentId.make("env:studio");
+        const remoteEnvId = EnvironmentId.make("env:macbook");
+        const botA = BotId.make("bot:commander");
+        const botB = BotId.make("bot:dev");
+        const callerThreadId = ThreadId.make("th:studio-commander");
+        const remoteCollabThreadId = ThreadId.make("bot-collab:remote-follow-1");
+
+        yield* store.upsertProfile({
+          id: botA,
+          name: "Commander Bot",
+          avatar: DEFAULT_BOT_AVATAR,
+          workspaceProjectId: ProjectId.make("proj:bot-a"),
+          allowedProjectIds: [],
+          defaultModelSelection: {
+            instanceId: ProviderInstanceId.make("codex"),
+            model: "gpt-5.4",
+          },
+          maxRuntimeMode: "full-access",
+          systemPromptPrefix: null,
+          tools: DEFAULT_BOT_TOOL_BINDING,
+          dispatchPolicy: DEFAULT_BOT_DISPATCH_POLICY,
+          sessionPolicy: DEFAULT_BOT_SESSION_POLICY,
+          quotaPolicy: DEFAULT_BOT_QUOTA_POLICY,
+          enabled: true,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        });
+
+        const sentWakes: Array<{
+          readonly threadId: ThreadId;
+          readonly messageId: MessageId;
+          readonly senderThreadId?: ThreadId;
+          readonly text: string;
+        }> = [];
+        const recordedMemories: Array<{ readonly title: string; readonly summary: string }> = [];
+        const waitCalls: Array<Record<string, unknown>> = [];
+        const waitResponses = yield* Queue.unbounded<Record<string, unknown>>();
+        const awaitingObserved = yield* Queue.unbounded<boolean>();
+        const resumedThreadId = ThreadId.make("bot-collab:remote-resumed");
+        const completedThreads = yield* Queue.unbounded<ThreadId>();
+
+        const bridge = makeBotExecutionBridge({
+          store,
+          workspace: {
+            ensureWorkspace: ({ existingProjectId }: { readonly existingProjectId: ProjectId }) =>
+              Effect.succeed({ projectId: existingProjectId, workspaceRoot: "/tmp/ws" }),
+            syncDispatchGuide: () => Effect.void,
+            workspacePath: () => "/tmp/ws",
+            recordDispatchedTaskMemory: (rec: {
+              readonly title: string;
+              readonly summary: string;
+            }) =>
+              Effect.sync(() => {
+                recordedMemories.push(rec);
+              }),
+          } as never,
+          threads: {
+            getThreadShell: (tid: ThreadId) =>
+              Effect.succeed(
+                tid === callerThreadId
+                  ? {
+                      id: callerThreadId,
+                      projectId: ProjectId.make("proj:bot-a"),
+                      title: "Commander Home",
+                      deletedAt: null,
+                      latestRunId: null,
+                      providerInstanceId: ProviderInstanceId.make("codex"),
+                      worktreePath: null,
+                      updatedAt: nowIso,
+                    }
+                  : null,
+              ),
+            sendToThread: (req: {
+              readonly threadId: ThreadId;
+              readonly messageId: MessageId;
+              readonly senderThreadId?: ThreadId;
+              readonly text: string;
+            }) =>
+              Effect.sync(() => {
+                sentWakes.push(req);
+                return { run: { id: RunId.make("run:wake-a") }, delivery: "queued" };
+              }),
+            streamDomainEvents: Stream.empty,
+          } as never,
+          launches: {} as never,
+          projections: {
+            getThreadProjection: (tid: ThreadId) =>
+              Effect.succeed(
+                tid === callerThreadId
+                  ? {
+                      thread: { id: callerThreadId, deletedAt: null },
+                      runs: [],
+                      messages: [],
+                      subagents: [],
+                      providerThreads: [],
+                    }
+                  : null,
+              ),
+            listActiveThreads: () => Effect.succeed([]),
+          } as never,
+          milestones: { subscribe: () => Effect.succeed(Stream.empty) } as never,
+          projects: {} as never,
+          providers: { getProviders: Effect.succeed([]) } as never,
+          settings: { getSettings: Effect.succeed(null) } as never,
+          managedPolicy: { document: null } as never,
+          config: { attachmentsDir: "/tmp" } as never,
+          fs: {} as never,
+          path: {} as never,
+          scope,
+          getAdapter: () => undefined,
+          onSnapshotChanged: () =>
+            Effect.gen(function* () {
+              const cur = yield* store.getDispatchedThread(remoteCollabThreadId);
+              if (Option.isSome(cur)) {
+                if (cur.value.awaitingInput) {
+                  yield* Queue.offer(awaitingObserved, true);
+                }
+                if (cur.value.status === "completed") {
+                  yield* Queue.offer(completedThreads, remoteCollabThreadId);
+                }
+              }
+              const resumed = yield* store.getDispatchedThread(resumedThreadId);
+              if (Option.isSome(resumed) && resumed.value.status === "completed") {
+                yield* Queue.offer(completedThreads, resumedThreadId);
+              }
+            }).pipe(Effect.orDie),
+          localEnvironmentId: localEnvId,
+          localEnvironmentLabel: "M4 Mac Studio",
+          peerForwarding: {
+            waitForThread: (
+              _scope: unknown,
+              _envId: EnvironmentId,
+              input: Record<string, unknown>,
+            ) =>
+              Effect.gen(function* () {
+                waitCalls.push(input);
+                return yield* Queue.take(waitResponses);
+              }),
+            readThread: (_scope: unknown, _envId: EnvironmentId, input: Record<string, unknown>) =>
+              Effect.succeed({
+                thread: { itemCount: 2 },
+                items: [
+                  {
+                    type: "assistant_message",
+                    runId: RunId.make("run:remote-2"),
+                    text: "Remote MacBook Pro finished task C and all checks passed.",
+                  },
+                ],
+                recentRuns: [],
+                hasMore: false,
+                nextPosition: null,
+                _seenInput: input,
+              }),
+          } as never,
+          peerLinks: {
+            get: () => Effect.succeedSome({ label: "MacBook Pro" }),
+          } as never,
+        });
+
+        // 1. First poll times out with status="waiting" -> awaitingInput flips to true;
+        //    Second poll returns settled resultRun="run:remote-2" -> wakes caller with run 2 reply!
+        yield* Queue.offer(waitResponses, {
+          threadId: remoteCollabThreadId,
+          runId: RunId.make("run:remote-1"),
+          status: "waiting",
+          timedOut: true,
+        });
+        yield* Queue.offer(waitResponses, {
+          threadId: remoteCollabThreadId,
+          runId: RunId.make("run:remote-1"),
+          status: "completed",
+          timedOut: false,
+          resultRun: { runId: RunId.make("run:remote-2"), status: "completed" },
+        });
+
+        yield* bridge.recordRemoteBotCollaboration({
+          childThreadId: remoteCollabThreadId,
+          callerThreadId,
+          callerBotId: botA,
+          callerName: "Commander Bot",
+          callerEnvironmentId: localEnvId,
+          callerEnvironmentLabel: "M4 Mac Studio",
+          callerChannelId: null,
+          callerBindingId: null,
+          targetBotId: botB,
+          targetProjectId: ProjectId.make("proj:bot-b"),
+          targetEnvironmentId: remoteEnvId,
+          targetEnvironmentLabel: "MacBook Pro",
+          title: "Commander Bot → Dev Bot: Fix bug",
+          collaborationKind: "handoff",
+          remoteRunId: RunId.make("run:remote-1"),
+          hopDepth: 1,
+        });
+
+        assert.isTrue(yield* Queue.take(awaitingObserved));
+        assert.strictEqual(yield* Queue.take(completedThreads), remoteCollabThreadId);
+
+        const settled = yield* store.getDispatchedThread(remoteCollabThreadId);
+        assert.strictEqual(Option.getOrThrow(settled).status, "completed");
+        assert.isFalse(Option.getOrThrow(settled).awaitingInput);
+        assert.strictEqual(waitCalls.length, 2);
+        assert.strictEqual(waitCalls[0]?.untilDelegatedWorkSettled, true);
+        assert.strictEqual(sentWakes.length, 1);
+        assert.strictEqual(sentWakes[0]!.threadId, callerThreadId);
+        assert.isTrue(String(sentWakes[0]!.messageId).startsWith("bot-wake-msg:"));
+        assert.isTrue(
+          sentWakes[0]!.text.includes("Remote MacBook Pro finished task C and all checks passed."),
+        );
+        assert.strictEqual(recordedMemories.length, 1);
+
+        // 2. Restart reconciliation resumes tracking a running remote bot_collaboration without subagents.
+        yield* store.upsertDispatchedThread({
+          childThreadId: resumedThreadId,
+          botId: botA,
+          channelId: null,
+          bindingId: null,
+          rootThreadId: callerThreadId,
+          targetProjectId: ProjectId.make("proj:bot-b"),
+          targetEnvironmentId: remoteEnvId,
+          targetEnvironmentLabel: "MacBook Pro",
+          title: "Resumed collaboration",
+          worktreePath: null,
+          kind: "bot_collaboration",
+          targetBotId: botB,
+          callerName: "Commander Bot",
+          callerBotId: botA,
+          callerEnvironmentId: localEnvId,
+          callerEnvironmentLabel: "M4 Mac Studio",
+          collaborationKind: "question",
+          awaitingInput: false,
+          remoteRunId: RunId.make("run:remote-2"),
+          hopDepth: 1,
+          status: "running",
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        });
+        yield* Queue.offer(waitResponses, {
+          threadId: resumedThreadId,
+          runId: RunId.make("run:remote-2"),
+          status: "completed",
+          timedOut: false,
+          resultRun: { runId: RunId.make("run:remote-2"), status: "completed" },
+        });
+        yield* bridge.reconcileRunningDispatchedThreads();
+        let completedId = yield* Queue.take(completedThreads);
+        while (completedId !== resumedThreadId) {
+          completedId = yield* Queue.take(completedThreads);
+        }
+        assert.strictEqual(
+          Option.getOrThrow(yield* store.getDispatchedThread(resumedThreadId)).status,
+          "completed",
+        );
+        assert.strictEqual(sentWakes.length, 2);
+
+        // 3. listRecentCollaborations keeps collaborations even when 45 newer coding tasks exist.
+        for (let i = 0; i < 45; i += 1) {
+          const ts = IsoDateTime.make(`2026-12-10T13:${String(i).padStart(2, "0")}:00.000Z`);
+          yield* store.upsertDispatchedThread({
+            childThreadId: ThreadId.make(`th:coding-flood-${i}`),
+            botId: botA,
+            channelId: null,
+            bindingId: null,
+            rootThreadId: callerThreadId,
+            targetProjectId: ProjectId.make("proj:repo"),
+            targetEnvironmentId: null,
+            targetEnvironmentLabel: null,
+            title: `Flood ${i}`,
+            worktreePath: null,
+            kind: "coding",
+            targetBotId: null,
+            hopDepth: 0,
+            status: "completed",
+            createdAt: ts,
+            updatedAt: ts,
+          });
+        }
+        const recentCollabs = yield* store.listRecentCollaborations(40);
+        assert.isTrue(recentCollabs.some((c) => c.childThreadId === remoteCollabThreadId));
+        assert.isTrue(recentCollabs.some((c) => c.childThreadId === resumedThreadId));
+
+        yield* Scope.close(scope, Effect.void as never);
       }).pipe(Effect.provide(makeTestLayer())),
   );
 });

@@ -8,7 +8,6 @@ import {
   OrchestratorMcpFailure,
   type ThreadId,
 } from "@t3tools/contracts";
-import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import { formatThreadLink, hostedThreadLink } from "@t3tools/shared/threadLinks";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -21,7 +20,6 @@ import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as PeerLinks from "../../../peer/PeerLinks.ts";
-import * as RemoteDelegation from "../../../peer/RemoteDelegation.ts";
 import { assertNotLinked, fencingLinkOrigin } from "../../linkOrigin.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -96,7 +94,6 @@ const enrichRemoteBot = (
 const buildHandlers = Effect.gen(function* () {
   const forwardingOpt = yield* Effect.serviceOption(PeerForwarding.PeerForwarding);
   const linksOpt = yield* Effect.serviceOption(PeerLinks.PeerLinks);
-  const remoteDelegationOpt = yield* Effect.serviceOption(RemoteDelegation.RemoteDelegation);
   const serverEnvOpt = yield* Effect.serviceOption(ServerEnvironment.ServerEnvironment);
 
   const readLocalEnvironmentLabel = Effect.fnUntraced(function* () {
@@ -421,7 +418,7 @@ const buildHandlers = Effect.gen(function* () {
           return yield* PeerForwarding.linkedEnvironmentsOff;
         }
         yield* assertNotLinked(caller, "collaborate with bots on linked environments");
-        if (Option.isNone(forwardingOpt) || Option.isNone(remoteDelegationOpt)) {
+        if (Option.isNone(forwardingOpt)) {
           return yield* new OrchestratorMcpFailure({
             code: "orchestration_error",
             message: "This environment cannot reach linked environments.",
@@ -484,12 +481,16 @@ const buildHandlers = Effect.gen(function* () {
           `${ctx.callerName} → ${peerRes.targetBotName}: ${input.message.replace(/\s+/g, " ").trim()}`
         ).slice(0, 80);
 
-        // Record before trackRemoteThread so subagent.updated preserves kind="bot_collaboration" and targetBotId.
+        // Track cross-machine collaboration natively in BotStore + BotExecutionBridge's
+        // followRemoteBotCollaboration (no RemoteDelegation / projection.subagents entry).
         yield* bots
           .recordRemoteBotCollaboration({
             childThreadId: peerRes.threadId,
             callerThreadId: threadScope.thread.threadId,
             callerBotId: ctx.callerBot?.id ?? null,
+            callerName: ctx.callerName,
+            callerEnvironmentId: scope.environmentId,
+            callerEnvironmentLabel: localLabel ?? null,
             callerChannelId: Option.isSome(ctx.callerBinding)
               ? ctx.callerBinding.value.channelId
               : null,
@@ -499,22 +500,11 @@ const buildHandlers = Effect.gen(function* () {
             targetEnvironmentId: targetRemoteEnvId,
             targetEnvironmentLabel: remoteEnvLabel,
             title: collabTitle,
+            collaborationKind: input.kind ?? "question",
+            remoteRunId: peerRes.runId ?? null,
             hopDepth: peerRes.hopDepth,
           })
           .pipe(Effect.ignore);
-
-        const runNonce = peerRes.runId ?? (yield* randomUuidV4);
-        yield* remoteDelegationOpt.value.trackRemoteThread(threadScope, {
-          environmentId: targetRemoteEnvId,
-          environmentLabel: remoteEnvLabel,
-          remoteThreadId: peerRes.threadId,
-          remoteRunId: peerRes.runId ?? null,
-          title: collabTitle,
-          task: input.message,
-          modelSelection: peerRes.modelSelection,
-          clientKey: `bot-collab:${targetRemoteEnvId}:${peerRes.threadId}:${runNonce}`,
-          queued: peerRes.queued,
-        });
 
         const link = remoteThreadLink(scope, targetRemoteEnvId, peerRes.threadId, collabTitle);
         return {

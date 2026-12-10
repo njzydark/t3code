@@ -1,6 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { botScopedKey, type ScopedBotProfile } from "@t3tools/client-runtime/state/bots";
+import {
+  botScopedKey,
+  type ScopedBotCollaboration,
+  type ScopedBotProfile,
+} from "@t3tools/client-runtime/state/bots";
 import type {
   BotDispatchedThreadSummary,
   EnvironmentId,
@@ -84,9 +88,141 @@ function compactRuntimeModeLabel(gt: ReturnType<typeof useGT>, mode: RuntimeMode
   }
 }
 
+function BotCollaborationRow({
+  activeThreadRef,
+  collab,
+  effectiveStatus,
+  environmentId,
+  envLabelById,
+  onOpenLocalCollab,
+  resolvedTitle,
+  shell,
+}: {
+  readonly activeThreadRef: ScopedThreadRef;
+  readonly collab: ScopedBotCollaboration;
+  readonly effectiveStatus: ScopedBotCollaboration["status"];
+  readonly environmentId: EnvironmentId;
+  readonly envLabelById: ReadonlyMap<EnvironmentId, string>;
+  readonly onOpenLocalCollab: (
+    collab: ScopedBotCollaboration,
+    intent: Parameters<typeof openSideThread>[0]["intent"],
+  ) => void;
+  readonly resolvedTitle: string | undefined;
+  readonly shell: EnvironmentThreadShell | undefined;
+}) {
+  const gt = useGT();
+  const trigger = useSideThreadTrigger();
+  const targetEnv = collab.targetEnvironmentId;
+  const isRemote = targetEnv !== environmentId;
+  const isOutbound = collab.direction === "outbound";
+  const counterpartyAvatar = isOutbound ? collab.targetBotAvatar : collab.callerBotAvatar;
+  const counterpartyName = isOutbound
+    ? (collab.targetBotName ?? collab.targetBotId ?? gt`Bot`)
+    : (collab.callerName ?? collab.callerBotId ?? gt`Caller`);
+  const counterpartyEnvId = isOutbound ? collab.targetEnvironmentId : collab.callerEnvironmentId;
+  const counterpartyMachine = isOutbound
+    ? (collab.targetEnvironmentLabel ?? envLabelById.get(targetEnv) ?? null)
+    : (collab.callerEnvironmentLabel ??
+      (counterpartyEnvId !== null ? (envLabelById.get(counterpartyEnvId) ?? null) : null));
+  const isCrossMachinePeer = counterpartyEnvId !== null && counterpartyEnvId !== environmentId;
+  const peerLabel = isOutbound ? `→ ${counterpartyName}` : `← ${counterpartyName}`;
+  const hoverPeerLabel =
+    isCrossMachinePeer && counterpartyMachine ? `${peerLabel} (${counterpartyMachine})` : peerLabel;
+  const taskTitle = shell?.title ?? resolvedTitle ?? collab.title ?? peerLabel;
+  const remoteMachineLabel =
+    collab.targetEnvironmentLabel ?? envLabelById.get(targetEnv) ?? String(targetEnv);
+  const linkedOpener = useLinkedThreadOpener(
+    activeThreadRef,
+    isRemote
+      ? { environmentId: targetEnv, threadId: collab.childThreadId, label: remoteMachineLabel }
+      : undefined,
+    taskTitle,
+  );
+  const needsAttention =
+    collab.awaitingInput ||
+    shell?.hasPendingApprovals === true ||
+    shell?.hasPendingUserInput === true;
+  const statusLabel = needsAttention
+    ? shell?.hasPendingUserInput && !shell?.hasPendingApprovals
+      ? gt`Input needed`
+      : gt`Approval needed`
+    : threadRelationshipStatusLabel(effectiveStatus);
+  const isRunning = effectiveStatus === "running";
+  const panelAvailable = isRemote ? linkedOpener?.mode === "linked" : true;
+  const openHandler = isRemote
+    ? (intent: Parameters<typeof openSideThread>[0]["intent"]) => {
+        if (linkedOpener) {
+          linkedOpener.open(intent);
+        } else {
+          onOpenLocalCollab(collab, intent);
+        }
+      }
+    : (intent: Parameters<typeof openSideThread>[0]["intent"]) => onOpenLocalCollab(collab, intent);
+
+  return (
+    <li>
+      <Tooltip>
+        <TooltipTrigger
+          delay={250}
+          render={
+            <ThreadDetailsControl
+              aria-label={gt`Open ${{ title: taskTitle }}`}
+              {...trigger(openHandler, {
+                panel: panelAvailable,
+              })}
+            />
+          }
+        >
+          {needsAttention ? (
+            <ShieldAlertIcon className="size-4 shrink-0 text-warning" />
+          ) : counterpartyAvatar ? (
+            <BotAvatar
+              avatar={counterpartyAvatar}
+              className="shrink-0"
+              size={16}
+              state={isRunning ? "thinking" : "idle"}
+            />
+          ) : isRunning ? (
+            <Spinner className="size-4 shrink-0" />
+          ) : (
+            <BotIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+          )}
+          <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "min-w-0 flex-1 truncate")}>
+            {taskTitle}
+          </span>
+          <span
+            className={cn(
+              "max-w-28 shrink-0 truncate text-2xs font-normal",
+              needsAttention ? "font-medium text-warning-foreground" : "text-muted-foreground",
+            )}
+          >
+            {needsAttention ? gt`Approval` : peerLabel}
+          </span>
+        </TooltipTrigger>
+        <ThreadHoverCardPopup>
+          <span className="block font-medium">{taskTitle}</span>
+          <span className="block text-muted-foreground">
+            <T>
+              Bot collaboration · <Var>{hoverPeerLabel}</Var> · <Var>{statusLabel}</Var>
+            </T>
+          </span>
+          <span className="mt-1 block text-2xs text-muted-foreground/80">
+            {isRemote && linkedOpener?.mode === "direct" ? (
+              <T>
+                Open on <Var>{remoteMachineLabel}</Var>
+              </T>
+            ) : (
+              <T>Click to inspect side by side</T>
+            )}
+          </span>
+        </ThreadHoverCardPopup>
+      </Tooltip>
+    </li>
+  );
+}
+
 function BotDispatchedTaskRow({
   activeThreadRef,
-  bot,
   effectiveStatus,
   environmentId,
   envLabelById,
@@ -95,11 +231,9 @@ function BotDispatchedTaskRow({
   provider,
   resolvedTitle,
   shell,
-  targetBotEntry,
   task,
 }: {
   readonly activeThreadRef: ScopedThreadRef;
-  readonly bot: ScopedBotProfile;
   readonly effectiveStatus: BotDispatchedThreadSummary["status"];
   readonly environmentId: EnvironmentId;
   readonly envLabelById: ReadonlyMap<EnvironmentId, string>;
@@ -111,29 +245,15 @@ function BotDispatchedTaskRow({
   readonly provider: ServerProvider | undefined;
   readonly resolvedTitle: string | undefined;
   readonly shell: EnvironmentThreadShell | undefined;
-  readonly targetBotEntry: ScopedBotProfile | undefined;
   readonly task: BotDispatchedThreadSummary;
 }) {
   const gt = useGT();
   const trigger = useSideThreadTrigger();
   const targetEnv = task.targetEnvironmentId ?? environmentId;
   const isRemote = targetEnv !== environmentId;
-  const isCollab = task.kind === "bot_collaboration";
-  const isWorkspaceSubagent =
-    !isCollab && !isRemote && task.targetProjectId === bot.profile.workspaceProjectId;
   const remoteMachineLabel =
     task.targetEnvironmentLabel ?? envLabelById.get(targetEnv) ?? String(targetEnv);
-  const sourceLabel = targetBotEntry
-    ? targetBotEntry.profile.name
-    : isRemote
-      ? remoteMachineLabel
-      : isWorkspaceSubagent
-        ? gt`Subagent`
-        : (projectTitle ?? task.targetProjectId);
-  const collabHoverSource =
-    targetBotEntry && isRemote
-      ? `${targetBotEntry.profile.name} (${remoteMachineLabel})`
-      : sourceLabel;
+  const sourceLabel = isRemote ? remoteMachineLabel : (projectTitle ?? task.targetProjectId);
   const taskTitle = shell?.title ?? resolvedTitle ?? task.title ?? sourceLabel;
   const linkedOpener = useLinkedThreadOpener(
     activeThreadRef,
@@ -142,7 +262,10 @@ function BotDispatchedTaskRow({
       : undefined,
     taskTitle,
   );
-  const needsAttention = shell?.hasPendingApprovals === true || shell?.hasPendingUserInput === true;
+  const needsAttention =
+    task.awaitingInput ||
+    shell?.hasPendingApprovals === true ||
+    shell?.hasPendingUserInput === true;
   const statusLabel = needsAttention
     ? shell?.hasPendingApprovals
       ? gt`Approval needed`
@@ -176,13 +299,6 @@ function BotDispatchedTaskRow({
         >
           {needsAttention ? (
             <ShieldAlertIcon className="size-4 shrink-0 text-warning" />
-          ) : targetBotEntry ? (
-            <BotAvatar
-              avatar={targetBotEntry.profile.avatar}
-              className="shrink-0"
-              size={16}
-              state={isRunning ? "thinking" : "idle"}
-            />
           ) : isRunning ? (
             <Spinner className="size-4 shrink-0" />
           ) : (
@@ -207,17 +323,9 @@ function BotDispatchedTaskRow({
         <ThreadHoverCardPopup>
           <span className="block font-medium">{taskTitle}</span>
           <span className="block text-muted-foreground">
-            {isCollab ? (
-              <T>
-                Bot collaboration · <Var>{collabHoverSource}</Var> · <Var>{statusLabel}</Var>
-              </T>
-            ) : isRemote ? (
+            {isRemote ? (
               <T>
                 on <Var>{remoteMachineLabel}</Var> · <Var>{statusLabel}</Var>
-              </T>
-            ) : isWorkspaceSubagent ? (
-              <T>
-                Subagent · <Var>{statusLabel}</Var>
               </T>
             ) : (
               <>
@@ -268,23 +376,11 @@ export function BotDetailsPanel({
   const activeDirectBinding =
     bot.bindings.find((binding) => binding.chatKind === "direct") ?? bot.bindings[0] ?? null;
   const bindingByThreadId = new Map(bot.bindings.map((binding) => [binding.threadId, binding]));
-  const botByKey = new Map(
-    aggregatedBots.bots.map((entry) => [`${entry.environmentId}:${entry.profile.id}`, entry]),
+  const hasParentCollaboration = aggregatedBots.collaborationsByThreadKey.has(
+    botScopedKey(environmentId, threadId),
   );
-  const inboundCollabThreadIds = new Set(
-    aggregatedBots.bots.flatMap((entry) =>
-      entry.dispatchedThreads
-        .filter(
-          (task) =>
-            task.kind === "bot_collaboration" &&
-            task.targetBotId === bot.profile.id &&
-            (task.targetEnvironmentId ?? entry.environmentId) === environmentId,
-        )
-        .map((task) => task.childThreadId),
-    ),
-  );
-  const hasParentCollaboration = inboundCollabThreadIds.has(threadId);
 
+  const [collabsExpandedOverride, setCollabsExpandedOverride] = useState<boolean | null>(null);
   const [tasksExpanded, setTasksExpanded] = useState(true);
   const [conversationsExpanded, setConversationsExpanded] = useState(false);
   const [workspaceExpanded, setWorkspaceExpanded] = useState(false);
@@ -296,6 +392,7 @@ export function BotDetailsPanel({
   );
   const enabledScheduledTasksCount = botScheduledTasks.filter((task) => task.enabled).length;
   const [creatingConversation, setCreatingConversation] = useState(false);
+  const [visibleCollabCount, setVisibleCollabCount] = useState(INITIAL_VISIBLE_TASKS);
   const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE_TASKS);
 
   // Synchronize the active route when /new (e.g. from Feishu) rotates this bot's main thread.
@@ -364,13 +461,23 @@ export function BotDetailsPanel({
   ).length;
   const totalChannels = bot.channels.length;
 
-  const tasks = bot.dispatchedThreads;
-  const missingLocalThreadIds = tasks
-    .filter((task) => {
-      const targetEnv = task.targetEnvironmentId ?? environmentId;
-      return targetEnv === environmentId && !shellByKey.has(`${targetEnv}:${task.childThreadId}`);
-    })
-    .map((task) => task.childThreadId);
+  const collaborations = bot.collaborations;
+  const tasks = bot.codingTasks;
+  const missingLocalThreadIds = [
+    ...tasks
+      .filter((task) => {
+        const targetEnv = task.targetEnvironmentId ?? environmentId;
+        return targetEnv === environmentId && !shellByKey.has(`${targetEnv}:${task.childThreadId}`);
+      })
+      .map((task) => task.childThreadId),
+    ...collaborations
+      .filter(
+        (collab) =>
+          collab.targetEnvironmentId === environmentId &&
+          !shellByKey.has(`${collab.targetEnvironmentId}:${collab.childThreadId}`),
+      )
+      .map((collab) => collab.childThreadId),
+  ];
 
   const threadTitlesQuery = useEnvironmentQuery(
     missingLocalThreadIds.length === 0
@@ -381,29 +488,72 @@ export function BotDetailsPanel({
         }),
   );
   const resolvedTitles = threadTitlesQuery.data ?? {};
-  const dispatchedChildIds = new Set(tasks.map((task) => task.childThreadId));
+  const dispatchedChildIds = new Set([
+    ...tasks.map((task) => task.childThreadId),
+    ...collaborations.map((collab) => collab.childThreadId),
+  ]);
 
-  const resolveEffectiveTaskStatus = (
-    task: BotDispatchedThreadSummary,
+  const resolveEffectiveStatus = (
+    status: BotDispatchedThreadSummary["status"],
+    targetEnv: EnvironmentId,
+    childThreadId: ThreadId,
   ): BotDispatchedThreadSummary["status"] => {
-    if (task.status !== "running") return task.status;
-    const targetEnv = task.targetEnvironmentId ?? environmentId;
-    const runStatus = shellByKey.get(`${targetEnv}:${task.childThreadId}`)?.latestRun?.status;
+    if (status !== "running") return status;
+    const runStatus = shellByKey.get(`${targetEnv}:${childThreadId}`)?.latestRun?.status;
     if (runStatus === "completed") return "completed";
     if (runStatus === "failed") return "failed";
     if (runStatus === "cancelled" || runStatus === "interrupted") return "cancelled";
-    return task.status;
+    return status;
   };
+
+  const collabWaitingCount = collaborations.filter((collab) => {
+    const shell = shellByKey.get(`${collab.targetEnvironmentId}:${collab.childThreadId}`);
+    return (
+      collab.awaitingInput ||
+      shell?.hasPendingApprovals === true ||
+      shell?.hasPendingUserInput === true
+    );
+  }).length;
+  const collabRunningCount = collaborations.filter(
+    (collab) =>
+      resolveEffectiveStatus(collab.status, collab.targetEnvironmentId, collab.childThreadId) ===
+      "running",
+  ).length;
+  const collabFailedCount = collaborations.filter(
+    (collab) =>
+      resolveEffectiveStatus(collab.status, collab.targetEnvironmentId, collab.childThreadId) ===
+      "failed",
+  ).length;
+  const collabsExpanded =
+    collabsExpandedOverride ?? (collabRunningCount > 0 || collabWaitingCount > 0);
+  const visibleCollaborations = collaborations.slice(0, visibleCollabCount);
+  const hiddenCollabCount = collaborations.length - visibleCollaborations.length;
 
   const waitingApprovalCount = tasks.filter((task) => {
     const targetEnv = task.targetEnvironmentId ?? environmentId;
     const shell = shellByKey.get(`${targetEnv}:${task.childThreadId}`);
-    return shell?.hasPendingApprovals === true || shell?.hasPendingUserInput === true;
+    return (
+      task.awaitingInput ||
+      shell?.hasPendingApprovals === true ||
+      shell?.hasPendingUserInput === true
+    );
   }).length;
   const runningCount = tasks.filter(
-    (task) => resolveEffectiveTaskStatus(task) === "running",
+    (task) =>
+      resolveEffectiveStatus(
+        task.status,
+        task.targetEnvironmentId ?? environmentId,
+        task.childThreadId,
+      ) === "running",
   ).length;
-  const failedCount = tasks.filter((task) => resolveEffectiveTaskStatus(task) === "failed").length;
+  const failedCount = tasks.filter(
+    (task) =>
+      resolveEffectiveStatus(
+        task.status,
+        task.targetEnvironmentId ?? environmentId,
+        task.childThreadId,
+      ) === "failed",
+  ).length;
   const visibleTasks = tasks.slice(0, visibleCount);
   const hiddenCount = tasks.length - visibleTasks.length;
 
@@ -418,9 +568,9 @@ export function BotDetailsPanel({
       !dispatchedChildIds.has(shell.id) &&
       (shell.latestRun !== null || shell.id === threadId || bindingByThreadId.has(shell.id)),
   );
-  const oldestNativeHome = rawConversations
-    .filter((shell) => !inboundCollabThreadIds.has(shell.id))
-    .toSorted((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))[0];
+  const oldestNativeHome = rawConversations.toSorted(
+    (a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt),
+  )[0];
   const homeThreadId = activeDirectBinding?.threadId ?? oldestNativeHome?.id ?? null;
   const botConversations = rawConversations.toSorted((a, b) => {
     if (a.id === homeThreadId && b.id !== homeThreadId) return -1;
@@ -445,6 +595,25 @@ export function BotDetailsPanel({
     }
   };
 
+  const openCollaboration = (
+    collab: ScopedBotCollaboration,
+    intent: Parameters<typeof openSideThread>[0]["intent"],
+  ) => {
+    const targetRef = scopeThreadRef(collab.targetEnvironmentId, collab.childThreadId);
+    openSideThread({
+      threadRef: targetRef,
+      panelRef: activeThreadRef,
+      intent,
+      navigate: (ref) => {
+        useSidebarWorkspaceModeStore.getState().setMode("bot");
+        void navigate({
+          to: "/$environmentId/$threadId",
+          params: buildThreadRouteParams(ref),
+        });
+      },
+    });
+  };
+
   const openTask = (
     task: BotDispatchedThreadSummary,
     intent: Parameters<typeof openSideThread>[0]["intent"],
@@ -456,10 +625,7 @@ export function BotDetailsPanel({
       panelRef: activeThreadRef,
       intent,
       navigate: (ref) => {
-        const staysInBotMode =
-          task.kind === "bot_collaboration" ||
-          task.targetProjectId === bot.profile.workspaceProjectId;
-        useSidebarWorkspaceModeStore.getState().setMode(staysInBotMode ? "bot" : "code");
+        useSidebarWorkspaceModeStore.getState().setMode("code");
         void navigate({
           to: "/$environmentId/$threadId",
           params: buildThreadRouteParams(ref),
@@ -471,7 +637,7 @@ export function BotDetailsPanel({
   return (
     <ThreadDetailsCard
       anchor={anchor}
-      contentKey={`bot:${bot.profile.id}:${activeChannelBadge?.binding.id ?? ""}:${tasks.length}:${tasksExpanded ? 1 : 0}:${botConversations.length}:${conversationsExpanded ? 1 : 0}:${workspaceExpanded ? 1 : 0}`}
+      contentKey={`bot:${bot.profile.id}:${activeChannelBadge?.binding.id ?? ""}:${collaborations.length}:${collabsExpanded ? 1 : 0}:${tasks.length}:${tasksExpanded ? 1 : 0}:${botConversations.length}:${conversationsExpanded ? 1 : 0}:${workspaceExpanded ? 1 : 0}`}
       handle={handle}
       threadRef={activeThreadRef}
     >
@@ -632,61 +798,154 @@ export function BotDetailsPanel({
             ) : null}
           </ThreadDetailsSection>
 
-          <ThreadDetailsSection
-            data-thread-relationships-panel=""
-            headingId="bot-details-dispatched-heading"
-            showHeading={false}
-            title={gt`Dispatched tasks`}
-          >
-            <ThreadDetailsControl
-              aria-expanded={tasksExpanded}
-              onClick={() => setTasksExpanded((prev) => !prev)}
+          {collaborations.length > 0 ? (
+            <ThreadDetailsSection
+              data-bot-collaborations-panel=""
+              headingId="bot-details-collaborations-heading"
+              showHeading={false}
+              title={gt`Collaborations`}
             >
-              <BotIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
-              <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "min-w-0 flex-1 truncate")}>
-                <T>Dispatched tasks</T>
-              </span>
-              {waitingApprovalCount > 0 ? (
-                <SectionHeaderStatus>
-                  <span className="text-warning-foreground">
-                    <T>
-                      <Var>{waitingApprovalCount}</Var> waiting
-                    </T>
-                  </span>
-                </SectionHeaderStatus>
-              ) : runningCount > 0 ? (
-                <SectionHeaderStatus>
-                  <T>
-                    <Var>{runningCount}</Var> running
-                  </T>
-                </SectionHeaderStatus>
-              ) : failedCount > 0 ? (
-                <SectionHeaderStatus>
-                  <T>
-                    <Var>{failedCount}</Var> failed
-                  </T>
-                </SectionHeaderStatus>
-              ) : tasks.length > 0 ? (
-                <span className="shrink-0 text-xs font-normal tabular-nums text-muted-foreground">
-                  {tasks.length}
+              <ThreadDetailsControl
+                aria-expanded={collabsExpanded}
+                onClick={() => setCollabsExpandedOverride(!collabsExpanded)}
+              >
+                <ArrowLeftRightIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
+                <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "min-w-0 flex-1 truncate")}>
+                  <T>Collaborations</T>
                 </span>
-              ) : null}
-              <ChevronDownIcon
-                aria-hidden
-                className={cn(
-                  THREAD_DETAILS_PANEL_CHEVRON_CLASS,
-                  "transition-transform",
-                  !tasksExpanded && "-rotate-90",
+                {collabWaitingCount > 0 ? (
+                  <SectionHeaderStatus>
+                    <span className="text-warning-foreground">
+                      <T>
+                        <Var>{collabWaitingCount}</Var> waiting
+                      </T>
+                    </span>
+                  </SectionHeaderStatus>
+                ) : collabRunningCount > 0 ? (
+                  <SectionHeaderStatus>
+                    <T>
+                      <Var>{collabRunningCount}</Var> running
+                    </T>
+                  </SectionHeaderStatus>
+                ) : collabFailedCount > 0 ? (
+                  <SectionHeaderStatus>
+                    <T>
+                      <Var>{collabFailedCount}</Var> failed
+                    </T>
+                  </SectionHeaderStatus>
+                ) : (
+                  <span className="shrink-0 text-xs font-normal tabular-nums text-muted-foreground">
+                    {collaborations.length}
+                  </span>
                 )}
-              />
-            </ThreadDetailsControl>
+                <ChevronDownIcon
+                  aria-hidden
+                  className={cn(
+                    THREAD_DETAILS_PANEL_CHEVRON_CLASS,
+                    "transition-transform",
+                    !collabsExpanded && "-rotate-90",
+                  )}
+                />
+              </ThreadDetailsControl>
 
-            {tasksExpanded ? (
-              tasks.length === 0 ? (
-                <p className="px-2.5 py-2 text-xs text-muted-foreground">
-                  <T>No coding tasks dispatched yet.</T>
-                </p>
-              ) : (
+              {collabsExpanded ? (
+                <>
+                  <ul
+                    aria-label={gt`Collaborations`}
+                    className="m-0 max-h-[15rem] list-none overflow-y-auto p-0"
+                  >
+                    {visibleCollaborations.map((collab) => {
+                      const shell = shellByKey.get(
+                        `${collab.targetEnvironmentId}:${collab.childThreadId}`,
+                      );
+                      const effectiveStatus = resolveEffectiveStatus(
+                        collab.status,
+                        collab.targetEnvironmentId,
+                        collab.childThreadId,
+                      );
+                      return (
+                        <BotCollaborationRow
+                          activeThreadRef={activeThreadRef}
+                          collab={collab}
+                          effectiveStatus={effectiveStatus}
+                          envLabelById={envLabelById}
+                          environmentId={environmentId}
+                          key={`${collab.direction}:${collab.targetEnvironmentId}:${collab.childThreadId}`}
+                          onOpenLocalCollab={openCollaboration}
+                          resolvedTitle={resolvedTitles[collab.childThreadId]}
+                          shell={shell}
+                        />
+                      );
+                    })}
+                  </ul>
+                  {hiddenCollabCount > 0 ? (
+                    <button
+                      className={`flex h-8 w-full cursor-pointer items-center rounded-lg ${THREAD_DETAILS_PANEL_ROW_CONTENT_CLASS} text-sm font-medium text-muted-foreground/70 hover:bg-black/[0.055] hover:text-foreground/80 dark:hover:bg-white/[0.075]`}
+                      onClick={() => setVisibleCollabCount((count) => count + PAGE_INCREMENT)}
+                      type="button"
+                    >
+                      <PlusIcon aria-hidden className="size-4 shrink-0" />
+                      <T>
+                        Show <Var>{Math.min(hiddenCollabCount, PAGE_INCREMENT)}</Var> more
+                      </T>
+                    </button>
+                  ) : null}
+                </>
+              ) : null}
+            </ThreadDetailsSection>
+          ) : null}
+
+          {tasks.length > 0 ? (
+            <ThreadDetailsSection
+              data-thread-relationships-panel=""
+              headingId="bot-details-dispatched-heading"
+              showHeading={false}
+              title={gt`Dispatched tasks`}
+            >
+              <ThreadDetailsControl
+                aria-expanded={tasksExpanded}
+                onClick={() => setTasksExpanded((prev) => !prev)}
+              >
+                <BotIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
+                <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "min-w-0 flex-1 truncate")}>
+                  <T>Dispatched tasks</T>
+                </span>
+                {waitingApprovalCount > 0 ? (
+                  <SectionHeaderStatus>
+                    <span className="text-warning-foreground">
+                      <T>
+                        <Var>{waitingApprovalCount}</Var> waiting
+                      </T>
+                    </span>
+                  </SectionHeaderStatus>
+                ) : runningCount > 0 ? (
+                  <SectionHeaderStatus>
+                    <T>
+                      <Var>{runningCount}</Var> running
+                    </T>
+                  </SectionHeaderStatus>
+                ) : failedCount > 0 ? (
+                  <SectionHeaderStatus>
+                    <T>
+                      <Var>{failedCount}</Var> failed
+                    </T>
+                  </SectionHeaderStatus>
+                ) : (
+                  <span className="shrink-0 text-xs font-normal tabular-nums text-muted-foreground">
+                    {tasks.length}
+                  </span>
+                )}
+                <ChevronDownIcon
+                  aria-hidden
+                  className={cn(
+                    THREAD_DETAILS_PANEL_CHEVRON_CLASS,
+                    "transition-transform",
+                    !tasksExpanded && "-rotate-90",
+                  )}
+                />
+              </ThreadDetailsControl>
+
+              {tasksExpanded ? (
                 <>
                   <ul
                     aria-label={gt`Dispatched tasks`}
@@ -695,12 +954,11 @@ export function BotDetailsPanel({
                     {visibleTasks.map((task) => {
                       const targetEnv = task.targetEnvironmentId ?? environmentId;
                       const shell = shellByKey.get(`${targetEnv}:${task.childThreadId}`);
-                      const effectiveStatus = resolveEffectiveTaskStatus(task);
-                      const isCollab = task.kind === "bot_collaboration";
-                      const targetBotEntry =
-                        isCollab && task.targetBotId !== null
-                          ? botByKey.get(`${targetEnv}:${task.targetBotId}`)
-                          : undefined;
+                      const effectiveStatus = resolveEffectiveStatus(
+                        task.status,
+                        targetEnv,
+                        task.childThreadId,
+                      );
                       const envProviders = providersByEnv.get(targetEnv) ?? [];
                       const provider = shell
                         ? envProviders.find(
@@ -711,7 +969,6 @@ export function BotDetailsPanel({
                       return (
                         <BotDispatchedTaskRow
                           activeThreadRef={activeThreadRef}
-                          bot={bot}
                           effectiveStatus={effectiveStatus}
                           envLabelById={envLabelById}
                           environmentId={environmentId}
@@ -723,7 +980,6 @@ export function BotDetailsPanel({
                           provider={provider}
                           resolvedTitle={resolvedTitles[task.childThreadId]}
                           shell={shell}
-                          targetBotEntry={targetBotEntry}
                           task={task}
                         />
                       );
@@ -742,9 +998,9 @@ export function BotDetailsPanel({
                     </button>
                   ) : null}
                 </>
-              )
-            ) : null}
-          </ThreadDetailsSection>
+              ) : null}
+            </ThreadDetailsSection>
+          ) : null}
 
           <ThreadDetailsSection
             headingId="bot-details-conversations-heading"
@@ -784,7 +1040,6 @@ export function BotDetailsPanel({
                     const isCurrent = conv.id === threadId;
                     const convBinding = bindingByThreadId.get(conv.id);
                     const isHome = conv.id === homeThreadId;
-                    const isCollabConv = inboundCollabThreadIds.has(conv.id);
                     const relTime = formatRelativeTime(conv.updatedAt, undefined, messages)?.value;
                     const label =
                       conv.title.trim().length > 0 && conv.title !== bot.profile.name
@@ -837,8 +1092,6 @@ export function BotDetailsPanel({
                               </>
                             ) : isHome ? (
                               <span className="font-medium text-foreground/70">{gt`Home`}</span>
-                            ) : isCollabConv ? (
-                              <span>{gt`Collab`}</span>
                             ) : null}
                             {relTime ?? ""}
                           </span>
