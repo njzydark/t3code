@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { ScopedBotProfile } from "@t3tools/client-runtime/state/bots";
 import type {
   BotChannel,
   BotChannelStatus,
@@ -7,7 +8,6 @@ import type {
   RuntimeMode,
   ServerProvider,
 } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
 import { T, useGT, Var } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
@@ -83,56 +83,114 @@ function formatBotModelSummary(
   return `${providerName} · ${modelName}`;
 }
 
+function BotProfileSettingsRow({
+  entry,
+  hostLabel,
+  onPress,
+}: {
+  readonly entry: ScopedBotProfile;
+  readonly hostLabel?: string | undefined;
+  readonly onPress: () => void;
+}) {
+  const gt = useGT();
+  const providers =
+    useAtomValue(serverEnvironment.providersValueAtom(entry.environmentId)) ?? EMPTY_PROVIDERS;
+  const onlineCount = entry.channels.filter((ch) => ch.status?.state === "connected").length;
+  const channelDetail =
+    entry.channels.length === 0
+      ? gt`App only`
+      : gt`${{ online: onlineCount }}/${{ total: entry.channels.length }} online`;
+  const modelAndMode = `${formatBotModelSummary(entry.profile, providers)} · ${runtimeModeCompactLabel(gt, entry.profile.maxRuntimeMode)}`;
+  const description = hostLabel ? `${hostLabel} · ${modelAndMode}` : modelAndMode;
+
+  return (
+    <ListRow
+      leading={<BotAvatar avatar={entry.profile.avatar} size={28} />}
+      label={entry.profile.name}
+      description={description}
+      detail={channelDetail}
+      onPress={onPress}
+    />
+  );
+}
+
 export function SettingsBotsRouteScreen() {
   const gt = useGT();
   const insets = useSafeAreaInsets();
   const environmentMenu = useSettingsEnvironmentMenu();
-  const { selectedTargets } = useSettingsEnvironmentFilter();
+  const { availableTargets, selectedTargets } = useSettingsEnvironmentFilter();
   const selectDetail = useSelectWorkspaceDetail();
 
-  const targetEnv = selectedTargets[0] ?? null;
-  const targetEnvId: EnvironmentId | null = targetEnv?.environmentId ?? null;
-
-  const snapshotResult = useAtomValue(
-    botClients.snapshot({
-      environmentId: targetEnvId ?? ("" as EnvironmentId),
-      input: {},
-    }),
-  );
-  const providers =
-    useAtomValue(serverEnvironment.providersValueAtom(targetEnvId ?? ("" as EnvironmentId))) ??
-    EMPTY_PROVIDERS;
+  const aggregated = useAtomValue(botClients.aggregated);
 
   const openMainThread = useAtomCommand(botClients.openMainThread, { reportFailure: false });
   const resolvePairing = useAtomCommand(botClients.resolvePairing, { reportFailure: false });
   const resolveEscalation = useAtomCommand(botClients.resolveEscalation, { reportFailure: false });
 
   const [botSheet, setBotSheet] = useState<
-    { readonly open: false } | { readonly open: true; readonly profile: BotProfile | null }
+    | { readonly open: false }
+    | {
+        readonly open: true;
+        readonly environmentId: EnvironmentId;
+        readonly profile: BotProfile | null;
+      }
   >({ open: false });
   const [channelSheet, setChannelSheet] = useState<
-    { readonly open: false } | { readonly open: true; readonly channel: BotChannel | null }
+    | { readonly open: false }
+    | {
+        readonly open: true;
+        readonly environmentId: EnvironmentId;
+        readonly channel: BotChannel | null;
+      }
   >({ open: false });
 
-  const snapshot =
-    targetEnvId !== null && AsyncResult.isSuccess(snapshotResult) ? snapshotResult.value : null;
-  const profiles = snapshot?.profiles ?? [];
-  const channels = snapshot?.channels ?? [];
-  const statuses = new Map((snapshot?.statuses ?? []).map((s) => [s.channelId, s] as const));
-  const pendingPairings = snapshot?.pendingPairings ?? [];
-  const pendingEscalations = snapshot?.pendingEscalations ?? [];
-  const profileNameById = new Map(profiles.map((profile) => [profile.id, profile.name] as const));
+  const selectedEnvIds = new Set(selectedTargets.map((target) => target.environmentId));
+  const envLabelById = new Map<EnvironmentId, string>(
+    availableTargets.map((target) => [target.environmentId, target.label] as const),
+  );
+  const showHostLabel = selectedTargets.length > 1;
+  const defaultTargetEnv = selectedTargets[0] ?? availableTargets[0] ?? null;
 
-  async function handleOpenBot(profile: BotProfile) {
-    if (!targetEnvId) return;
-    const res = await openMainThread({ environmentId: targetEnvId, input: { botId: profile.id } });
+  const visibleBots = aggregated.bots.filter((entry) => selectedEnvIds.has(entry.environmentId));
+  const visibleChannels = visibleBots.flatMap((entry) =>
+    entry.channels.map((ch) => ({
+      environmentId: entry.environmentId,
+      botName: entry.profile.name,
+      channel: ch.channel,
+      status: ch.status,
+    })),
+  );
+  const pendingPairings = aggregated.pendingPairings.filter((item) =>
+    selectedEnvIds.has(item.environmentId),
+  );
+  const pendingEscalations = aggregated.pendingEscalations.filter((item) =>
+    selectedEnvIds.has(item.environmentId),
+  );
+
+  const hostOptions = availableTargets.map((target) => ({
+    environmentId: target.environmentId,
+    label: target.label,
+  }));
+  const channelBotChoices = visibleBots.map((entry) => ({
+    environmentId: entry.environmentId,
+    environmentLabel: envLabelById.get(entry.environmentId),
+    profile: entry.profile,
+  }));
+
+  async function handleOpenBot(environmentId: EnvironmentId, profile: BotProfile) {
+    const res = await openMainThread({ environmentId, input: { botId: profile.id } });
     if (res._tag === "Success") {
       selectDetail({
         name: "Thread",
-        params: { environmentId: targetEnvId, threadId: res.value.threadId },
+        params: { environmentId, threadId: res.value.threadId },
       });
     }
   }
+
+  const botsSectionTitle =
+    selectedTargets.length === 1 && selectedTargets[0]
+      ? `${gt`Bots`} · ${selectedTargets[0].label}`
+      : gt`Bots`;
 
   return (
     <SettingsScreen title={gt`Bots & channels`} menus={[environmentMenu]}>
@@ -143,7 +201,7 @@ export function SettingsBotsRouteScreen() {
         contentContainerClassName="gap-5 px-4 pt-4"
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 24 }}
       >
-        {targetEnvId === null ? (
+        {defaultTargetEnv === null ? (
           <View className="py-10">
             <EmptyState
               title={gt`No environment connected`}
@@ -154,7 +212,8 @@ export function SettingsBotsRouteScreen() {
           <>
             {pendingPairings.length > 0 || pendingEscalations.length > 0 ? (
               <ListSection title={gt`Pending approvals`}>
-                {pendingPairings.map((pairing, index) => {
+                {pendingPairings.map(({ environmentId, pairing, channelName }, index) => {
+                  const hostLabel = showHostLabel ? envLabelById.get(environmentId) : undefined;
                   const row = (
                     <View className="gap-2.5 px-4 py-3">
                       <View className="gap-0.5">
@@ -163,9 +222,9 @@ export function SettingsBotsRouteScreen() {
                         </Text>
                         <Text textRole="footnote" className="text-foreground-muted">
                           <T>
-                            Code <Var>{pairing.code}</Var> · <Var>{pairing.targetKind}</Var> ·{" "}
-                            <Var>{pairing.externalId}</Var>
+                            Code <Var>{pairing.code}</Var> · <Var>{channelName}</Var>
                           </T>
+                          {hostLabel ? ` · ${hostLabel}` : ""}
                         </Text>
                       </View>
                       <View className="flex-row gap-2">
@@ -173,7 +232,7 @@ export function SettingsBotsRouteScreen() {
                           label={gt`Approve`}
                           onPress={() =>
                             void resolvePairing({
-                              environmentId: targetEnvId,
+                              environmentId,
                               input: { id: pairing.id, decision: "approve" },
                             })
                           }
@@ -184,7 +243,7 @@ export function SettingsBotsRouteScreen() {
                           label={gt`Reject`}
                           onPress={() =>
                             void resolvePairing({
-                              environmentId: targetEnvId,
+                              environmentId,
                               input: { id: pairing.id, decision: "reject" },
                             })
                           }
@@ -195,25 +254,31 @@ export function SettingsBotsRouteScreen() {
                     </View>
                   );
                   return index > 0 ? (
-                    <Separated key={pairing.id}>{row}</Separated>
+                    <Separated key={`${environmentId}:${pairing.id}`}>{row}</Separated>
                   ) : (
-                    <View key={pairing.id}>{row}</View>
+                    <View key={`${environmentId}:${pairing.id}`}>{row}</View>
                   );
                 })}
 
-                {pendingEscalations.map((esc, index) => {
+                {pendingEscalations.map(({ environmentId, escalation, botName }, index) => {
+                  const hostLabel = showHostLabel ? envLabelById.get(environmentId) : undefined;
                   const row = (
                     <View className="gap-2.5 px-4 py-3">
-                      <Text textRole="body" className="text-foreground">
-                        {esc.summary}
-                      </Text>
+                      <View className="gap-0.5">
+                        <Text textRole="body" className="font-t3-medium text-foreground">
+                          {hostLabel ? `${botName} · ${hostLabel}` : botName}
+                        </Text>
+                        <Text textRole="footnote" className="text-foreground-muted">
+                          {escalation.summary}
+                        </Text>
+                      </View>
                       <View className="flex-row gap-2">
                         <Button
                           label={gt`Approve`}
                           onPress={() =>
                             void resolveEscalation({
-                              environmentId: targetEnvId,
-                              input: { id: esc.id, decision: "approve" },
+                              environmentId,
+                              input: { id: escalation.id, decision: "approve" },
                             })
                           }
                           size="compact"
@@ -223,8 +288,8 @@ export function SettingsBotsRouteScreen() {
                           label={gt`Reject`}
                           onPress={() =>
                             void resolveEscalation({
-                              environmentId: targetEnvId,
-                              input: { id: esc.id, decision: "reject" },
+                              environmentId,
+                              input: { id: escalation.id, decision: "reject" },
                             })
                           }
                           size="compact"
@@ -234,103 +299,131 @@ export function SettingsBotsRouteScreen() {
                     </View>
                   );
                   return index > 0 || pendingPairings.length > 0 ? (
-                    <Separated key={esc.id}>{row}</Separated>
+                    <Separated key={`${environmentId}:${escalation.id}`}>{row}</Separated>
                   ) : (
-                    <View key={esc.id}>{row}</View>
+                    <View key={`${environmentId}:${escalation.id}`}>{row}</View>
                   );
                 })}
               </ListSection>
             ) : null}
 
             <ListSection
-              title={targetEnv ? `${gt`Bots`} · ${targetEnv.label}` : gt`Bots`}
+              title={botsSectionTitle}
               footer={gt`Persistent assistants with their own workspace (SOUL.md, MEMORY.md) that chat in T3 Bot or IM channels.`}
             >
-              {profiles.map((profile, index) => {
-                const botChannels = channels.filter((ch) => ch.botId === profile.id);
-                const onlineCount = botChannels.filter(
-                  (ch) => statuses.get(ch.id)?.state === "connected",
-                ).length;
-                const channelDetail =
-                  botChannels.length === 0
-                    ? gt`App only`
-                    : gt`${{ online: onlineCount }}/${{ total: botChannels.length }} online`;
+              {visibleBots.map((entry, index) => {
                 const row = (
-                  <ListRow
-                    leading={<BotAvatar avatar={profile.avatar} size={28} />}
-                    label={profile.name}
-                    description={`${formatBotModelSummary(profile, providers)} · ${runtimeModeCompactLabel(gt, profile.maxRuntimeMode)}`}
-                    detail={channelDetail}
-                    onPress={() => setBotSheet({ open: true, profile })}
+                  <BotProfileSettingsRow
+                    entry={entry}
+                    hostLabel={showHostLabel ? envLabelById.get(entry.environmentId) : undefined}
+                    onPress={() =>
+                      setBotSheet({
+                        open: true,
+                        environmentId: entry.environmentId,
+                        profile: entry.profile,
+                      })
+                    }
                   />
                 );
                 return index > 0 ? (
-                  <Separated key={profile.id}>{row}</Separated>
+                  <Separated key={`${entry.environmentId}:${entry.profile.id}`}>{row}</Separated>
                 ) : (
-                  <View key={profile.id}>{row}</View>
+                  <View key={`${entry.environmentId}:${entry.profile.id}`}>{row}</View>
                 );
               })}
 
-              {profiles.length > 0 ? (
+              {visibleBots.length > 0 ? (
                 <Separated>
                   <ListActionRow
                     icon="plus"
                     label={gt`New bot`}
-                    onPress={() => setBotSheet({ open: true, profile: null })}
+                    onPress={() =>
+                      setBotSheet({
+                        open: true,
+                        environmentId: defaultTargetEnv.environmentId,
+                        profile: null,
+                      })
+                    }
                   />
                 </Separated>
               ) : (
                 <ListActionRow
                   icon="plus"
                   label={gt`New bot`}
-                  onPress={() => setBotSheet({ open: true, profile: null })}
+                  onPress={() =>
+                    setBotSheet({
+                      open: true,
+                      environmentId: defaultTargetEnv.environmentId,
+                      profile: null,
+                    })
+                  }
                 />
               )}
             </ListSection>
 
-            {profiles.length > 0 ? (
+            {visibleBots.length > 0 ? (
               <ListSection
                 title={gt`Channels`}
                 footer={gt`Connect Feishu / Lark or Telegram to chat with your bots outside the app.`}
               >
-                {channels.map((ch, index) => {
-                  const st = statuses.get(ch.id);
-                  const botName = profileNameById.get(ch.botId) ?? "";
-                  const pluginName = ch.config.kind === "telegram" ? "Telegram" : gt`Feishu / Lark`;
-                  const descParts = [botName, pluginName].filter((s) => s.length > 0);
+                {visibleChannels.map(({ environmentId, botName, channel, status }, index) => {
+                  const pluginName =
+                    channel.config.kind === "telegram" ? "Telegram" : gt`Feishu / Lark`;
+                  const hostLabel = showHostLabel ? envLabelById.get(environmentId) : undefined;
+                  const descParts = [botName, hostLabel, pluginName].filter(
+                    (s): s is string => typeof s === "string" && s.length > 0,
+                  );
                   const row = (
                     <ListRow
                       icon="bubble.left.and.bubble.right"
-                      label={ch.name}
+                      label={channel.name}
                       description={
-                        st?.lastError
-                          ? `${descParts.join(" · ")} · ${st.lastError}`
+                        status?.lastError
+                          ? `${descParts.join(" · ")} · ${status.lastError}`
                           : descParts.join(" · ")
                       }
-                      detail={channelStatusLabel(gt, st?.state)}
-                      onPress={() => setChannelSheet({ open: true, channel: ch })}
+                      detail={channelStatusLabel(gt, status?.state)}
+                      onPress={() =>
+                        setChannelSheet({
+                          open: true,
+                          environmentId,
+                          channel,
+                        })
+                      }
                     />
                   );
                   return index > 0 ? (
-                    <Separated key={ch.id}>{row}</Separated>
+                    <Separated key={`${environmentId}:${channel.id}`}>{row}</Separated>
                   ) : (
-                    <View key={ch.id}>{row}</View>
+                    <View key={`${environmentId}:${channel.id}`}>{row}</View>
                   );
                 })}
 
-                {channels.length > 0 ? (
+                {visibleChannels.length > 0 ? (
                   <Separated>
                     <ListActionRow
                       icon="plus"
                       label={gt`Add channel`}
-                      onPress={() => setChannelSheet({ open: true, channel: null })}
+                      onPress={() =>
+                        setChannelSheet({
+                          open: true,
+                          environmentId: visibleBots[0]!.environmentId,
+                          channel: null,
+                        })
+                      }
                     />
                   </Separated>
                 ) : (
                   <ListActionRow
                     icon="plus"
                     label={gt`Add channel`}
-                    onPress={() => setChannelSheet({ open: true, channel: null })}
+                    onPress={() =>
+                      setChannelSheet({
+                        open: true,
+                        environmentId: visibleBots[0]!.environmentId,
+                        channel: null,
+                      })
+                    }
                   />
                 )}
               </ListSection>
@@ -339,24 +432,25 @@ export function SettingsBotsRouteScreen() {
         )}
       </ScrollView>
 
-      {botSheet.open && targetEnvId !== null ? (
+      {botSheet.open ? (
         <BotEditorSheet
-          environmentId={targetEnvId}
-          environmentLabel={targetEnv?.label}
-          key={botSheet.profile?.id ?? "new-bot"}
+          availableEnvironments={hostOptions}
+          environmentId={botSheet.environmentId}
+          environmentLabel={envLabelById.get(botSheet.environmentId)}
+          key={`${botSheet.environmentId}:${botSheet.profile?.id ?? "new-bot"}`}
           onClose={() => setBotSheet({ open: false })}
-          onOpenChat={(profile) => void handleOpenBot(profile)}
+          onOpenChat={(envId, profile) => void handleOpenBot(envId, profile)}
           profile={botSheet.profile}
         />
       ) : null}
 
-      {channelSheet.open && targetEnvId !== null && profiles.length > 0 ? (
+      {channelSheet.open && channelBotChoices.length > 0 ? (
         <ChannelEditorSheet
+          botChoices={channelBotChoices}
           channel={channelSheet.channel}
-          environmentId={targetEnvId}
-          key={channelSheet.channel?.id ?? "new-channel"}
+          environmentId={channelSheet.environmentId}
+          key={`${channelSheet.environmentId}:${channelSheet.channel?.id ?? "new-channel"}`}
           onClose={() => setChannelSheet({ open: false })}
-          profiles={profiles}
         />
       ) : null}
     </SettingsScreen>

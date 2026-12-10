@@ -13190,24 +13190,6 @@
   "dbb9037afdecdce9": "Full",
   "6465f7ebebec7d38": "Telegram Bot Token (from @BotFather)",
   "297fa8daf484fb67": "Bot username (optional)",
-  "51dac594b485e094": [
-    "Code ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " · ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    " ·",
-    " ",
-    {
-      "i": 3,
-      "v": "v"
-    }
-  ],
   "e06a6e80ec465879": "avatar",
   "26ae99e654c28a70": "This machine",
   "bbe0206d49272e4b": ["Delete \"", ["name"], "\"?"],
@@ -13268,5 +13250,6 @@
   "e42fd25c651cf773": "Disabled",
   "e1b7594b1f136804": "Switch between T3 Code and T3 Bot",
   "e600a6f188aef8b0": "T3 Bot, switch workspace",
-  "233f5e9d6e3a3e42": "T3 Code, switch workspace"
+  "233f5e9d6e3a3e42": "T3 Code, switch workspace",
+  "bc9f4633e0fdc36c": "Host machine"
 }

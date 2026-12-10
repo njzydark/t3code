@@ -27,16 +27,22 @@ function Separated({ children }: { readonly children: React.ReactNode }) {
   return <View className="border-t border-border-subtle">{children}</View>;
 }
 
+export interface ChannelEditorBotChoice {
+  readonly environmentId: EnvironmentId;
+  readonly environmentLabel?: string | undefined;
+  readonly profile: BotProfile;
+}
+
 export interface ChannelEditorSheetProps {
   readonly environmentId: EnvironmentId;
-  readonly profiles: ReadonlyArray<BotProfile>;
+  readonly botChoices: ReadonlyArray<ChannelEditorBotChoice>;
   readonly channel: BotChannel | null;
   readonly onClose: () => void;
 }
 
 export function ChannelEditorSheet({
   environmentId,
-  profiles,
+  botChoices,
   channel,
   onClose,
 }: ChannelEditorSheetProps) {
@@ -50,8 +56,18 @@ export function ChannelEditorSheet({
   const initialFeishu = channel?.config.kind === "feishu" ? channel.config : null;
   const initialTelegram = channel?.config.kind === "telegram" ? channel.config : null;
 
+  const initialChoice =
+    (channel
+      ? botChoices.find(
+          (entry) => entry.environmentId === environmentId && entry.profile.id === channel.botId,
+        )
+      : undefined) ?? botChoices[0];
   const [kind, setKind] = useState<BotChannelKind>(initialKind);
-  const [botId, setBotId] = useState<BotId>(channel?.botId ?? profiles[0]!.id);
+  const [selectedBotKey, setSelectedBotKey] = useState<string>(
+    initialChoice
+      ? `${initialChoice.environmentId}::${initialChoice.profile.id}`
+      : `${environmentId}::${channel?.botId ?? ("" as BotId)}`,
+  );
   const [enabled, setEnabled] = useState(channel?.enabled ?? true);
   const [name, setName] = useState(
     channel?.name ?? (initialKind === "telegram" ? "Telegram Bot" : "Feishu Bot"),
@@ -74,7 +90,17 @@ export function ChannelEditorSheet({
     readonly text: string;
   } | null>(null);
 
-  const selectedBot = profiles.find((entry) => entry.id === botId) ?? profiles[0];
+  const showHostMachine = new Set(botChoices.map((entry) => entry.environmentId)).size > 1;
+  const selectedChoice =
+    botChoices.find((entry) => `${entry.environmentId}::${entry.profile.id}` === selectedBotKey) ??
+    initialChoice;
+  const selectedBot = selectedChoice?.profile;
+  const targetEnvironmentId = selectedChoice?.environmentId ?? environmentId;
+  const selectedBotDetail = selectedChoice
+    ? showHostMachine && selectedChoice.environmentLabel
+      ? `${selectedChoice.profile.name} · ${selectedChoice.environmentLabel}`
+      : selectedChoice.profile.name
+    : "";
 
   const canSave =
     kind === "feishu"
@@ -89,7 +115,7 @@ export function ChannelEditorSheet({
     const res =
       kind === "feishu"
         ? await upsertChannel({
-            environmentId,
+            environmentId: targetEnvironmentId,
             input: {
               ...(channel ? { id: channel.id } : {}),
               botId: selectedBot.id,
@@ -120,7 +146,7 @@ export function ChannelEditorSheet({
             },
           })
         : await upsertChannel({
-            environmentId,
+            environmentId: targetEnvironmentId,
             input: {
               ...(channel ? { id: channel.id } : {}),
               botId: selectedBot.id,
@@ -236,27 +262,28 @@ export function ChannelEditorSheet({
             </View>
           ) : null}
 
-          {channel === null && profiles.length > 1 ? (
+          {channel === null && botChoices.length > 1 ? (
             <Separated>
               <Menu
-                actions={profiles.map((entry) => ({
-                  id: entry.id,
-                  title: entry.name,
-                  state: entry.id === selectedBot?.id ? ("on" as const) : ("off" as const),
-                }))}
-                onPressAction={({ nativeEvent }) => setBotId(nativeEvent.event as BotId)}
+                actions={botChoices.map((entry) => {
+                  const key = `${entry.environmentId}::${entry.profile.id}`;
+                  return {
+                    id: key,
+                    title: entry.profile.name,
+                    ...(showHostMachine && entry.environmentLabel
+                      ? { subtitle: entry.environmentLabel }
+                      : {}),
+                    state: key === selectedBotKey ? ("on" as const) : ("off" as const),
+                  };
+                })}
+                onPressAction={({ nativeEvent }) => setSelectedBotKey(nativeEvent.event)}
               >
-                <ListRow label={gt`Bot`} detail={selectedBot?.name ?? ""} onPress={() => {}} />
+                <ListRow label={gt`Bot`} detail={selectedBotDetail} onPress={() => {}} />
               </Menu>
             </Separated>
           ) : (
             <View className={channel === null ? "border-t border-border-subtle" : undefined}>
-              <ListRow
-                label={gt`Bot`}
-                detail={selectedBot?.name ?? ""}
-                disabled
-                onPress={() => {}}
-              />
+              <ListRow label={gt`Bot`} detail={selectedBotDetail} disabled onPress={() => {}} />
             </View>
           )}
 
