@@ -103,23 +103,44 @@ function shapeLabel(gt: ReturnType<typeof useGT>, shape: BotWinkfoldShape): stri
 export interface BotEditorSheetProps {
   readonly environmentId: EnvironmentId;
   readonly environmentLabel?: string | undefined;
+  readonly availableEnvironments?: ReadonlyArray<{
+    readonly environmentId: EnvironmentId;
+    readonly label: string;
+  }>;
   readonly profile: BotProfile | null;
-  readonly onOpenChat?: (profile: BotProfile) => void;
+  readonly onOpenChat?: (environmentId: EnvironmentId, profile: BotProfile) => void;
   readonly onClose: () => void;
 }
 
 export function BotEditorSheet({
   environmentId,
   environmentLabel,
+  availableEnvironments,
   profile,
   onOpenChat,
   onClose,
 }: BotEditorSheetProps) {
   const gt = useGT();
-  const providers =
-    useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? EMPTY_PROVIDERS;
   const { environments } = useEnvironments();
-  const linkedEnvironments = useLinkedEnvironments(environmentId);
+  const hostCandidates = (() => {
+    const byId = new Map<EnvironmentId, string>();
+    const source =
+      availableEnvironments && availableEnvironments.length > 0
+        ? availableEnvironments
+        : environments.filter((env) => env.connection.phase === "connected");
+    for (const env of source) {
+      byId.set(env.environmentId, env.label);
+    }
+    if (!byId.has(environmentId)) {
+      byId.set(environmentId, environmentLabel ?? String(environmentId));
+    }
+    return [...byId.entries()].map(([id, label]) => ({ environmentId: id, label }));
+  })();
+
+  const [hostEnvironmentId, setHostEnvironmentId] = useState<EnvironmentId>(environmentId);
+  const providers =
+    useAtomValue(serverEnvironment.providersValueAtom(hostEnvironmentId)) ?? EMPTY_PROVIDERS;
+  const linkedEnvironments = useLinkedEnvironments(hostEnvironmentId);
 
   const upsertProfile = useAtomCommand(botClients.upsertProfile, { reportFailure: false });
   const deleteProfile = useAtomCommand(botClients.deleteProfile, { reportFailure: false });
@@ -130,9 +151,17 @@ export function BotEditorSheet({
     toEditableWinkfoldAvatar(profile?.avatar, profile?.name ?? "t3-bot"),
   );
   const [avatarExpanded, setAvatarExpanded] = useState(false);
-  const [modelSelection, setModelSelection] = useState<ModelSelection>(() =>
-    pickInitialModel(providers, profile?.defaultModelSelection),
-  );
+  const [customModelSelection, setCustomModelSelection] = useState<{
+    readonly environmentId: EnvironmentId;
+    readonly selection: ModelSelection;
+  } | null>(null);
+  const modelSelection =
+    customModelSelection !== null && customModelSelection.environmentId === hostEnvironmentId
+      ? customModelSelection.selection
+      : pickInitialModel(
+          providers,
+          profile && hostEnvironmentId === environmentId ? profile.defaultModelSelection : null,
+        );
   const [maxRuntimeMode, setMaxRuntimeMode] = useState<RuntimeMode>(
     profile?.maxRuntimeMode ?? "full-access",
   );
@@ -141,6 +170,10 @@ export function BotEditorSheet({
   );
   const [systemPromptPrefix, setSystemPromptPrefix] = useState(profile?.systemPromptPrefix ?? "");
   const [errorText, setErrorText] = useState<string | null>(null);
+
+  const selectedHostLabel =
+    hostCandidates.find((entry) => entry.environmentId === hostEnvironmentId)?.label ??
+    environmentLabel;
 
   const enabledProviders = providers.filter((entry) => entry.enabled && entry.models.length > 0);
   const modelMenuActions: ComponentProps<typeof Menu>["actions"] =
@@ -173,18 +206,18 @@ export function BotEditorSheet({
   const remoteMachines = (() => {
     const byId = new Map<EnvironmentId, string>();
     for (const [linkedId, label] of linkedEnvironments.entries()) {
-      if (linkedId !== environmentId) byId.set(linkedId, label);
+      if (linkedId !== hostEnvironmentId) byId.set(linkedId, label);
     }
     for (const env of environments) {
-      if (env.environmentId !== environmentId && !byId.has(env.environmentId)) {
+      if (env.environmentId !== hostEnvironmentId && !byId.has(env.environmentId)) {
         byId.set(env.environmentId, env.label);
       }
     }
     return [...byId.entries()].map(([id, label]) => ({ id, label }));
   })();
 
-  const localMachineLabel = environmentLabel
-    ? `${gt`This machine`} (${environmentLabel})`
+  const localMachineLabel = selectedHostLabel
+    ? `${gt`This machine`} (${selectedHostLabel})`
     : gt`This machine`;
   const selectedMachineLabel =
     dispatchMachineId === LOCAL_MACHINE_SENTINEL
@@ -210,7 +243,7 @@ export function BotEditorSheet({
     setSaving(true);
     setErrorText(null);
     const res = await upsertProfile({
-      environmentId,
+      environmentId: hostEnvironmentId,
       input: {
         ...(profile ? { id: profile.id } : {}),
         name: trimmedName,
@@ -247,7 +280,10 @@ export function BotEditorSheet({
           text: gt`Delete`,
           style: "destructive",
           onPress: () => {
-            void deleteProfile({ environmentId, input: { id: profile.id } }).then((res) => {
+            void deleteProfile({
+              environmentId: hostEnvironmentId,
+              input: { id: profile.id },
+            }).then((res) => {
               if (res._tag === "Success") onClose();
             });
           },
@@ -268,7 +304,7 @@ export function BotEditorSheet({
         ) : null}
 
         <ListSection
-          title={environmentLabel ? `${gt`Identity`} · ${environmentLabel}` : gt`Identity`}
+          title={selectedHostLabel ? `${gt`Identity`} · ${selectedHostLabel}` : gt`Identity`}
         >
           <View className="flex-row items-center gap-3 px-4 py-3">
             <BotAvatar avatar={avatar} size={46} />
@@ -367,34 +403,71 @@ export function BotEditorSheet({
         </ListSection>
 
         <ListSection title={gt`Model & permissions`}>
-          {modelMenuActions.length > 0 ? (
-            <Menu
-              actions={modelMenuActions}
-              onPressAction={({ nativeEvent }) => {
-                const raw = nativeEvent.event;
-                if (!raw.startsWith("model:")) return;
-                const payload = raw.slice("model:".length);
-                const sep = payload.indexOf("::");
-                if (sep <= 0) return;
-                const instanceId = ProviderInstanceId.make(payload.slice(0, sep));
-                const model = payload.slice(sep + 2);
-                setModelSelection(createModelSelection(instanceId, model));
-              }}
-            >
+          {hostCandidates.length > 1 ? (
+            profile === null ? (
+              <Menu
+                actions={hostCandidates.map((candidate) => ({
+                  id: candidate.environmentId,
+                  title: candidate.label,
+                  state: candidate.environmentId === hostEnvironmentId ? "on" : "off",
+                }))}
+                onPressAction={({ nativeEvent }) => {
+                  const nextId = nativeEvent.event as EnvironmentId;
+                  setHostEnvironmentId(nextId);
+                  if (dispatchMachineId === nextId) {
+                    setDispatchMachineId(LOCAL_MACHINE_SENTINEL);
+                  }
+                }}
+              >
+                <ListRow
+                  label={gt`Host machine`}
+                  detail={selectedHostLabel ?? String(hostEnvironmentId)}
+                  onPress={() => {}}
+                />
+              </Menu>
+            ) : (
+              <ListRow
+                label={gt`Host machine`}
+                detail={selectedHostLabel ?? String(hostEnvironmentId)}
+                disabled
+                onPress={() => {}}
+              />
+            )
+          ) : null}
+
+          <View className={hostCandidates.length > 1 ? "border-t border-border-subtle" : undefined}>
+            {modelMenuActions.length > 0 ? (
+              <Menu
+                actions={modelMenuActions}
+                onPressAction={({ nativeEvent }) => {
+                  const raw = nativeEvent.event;
+                  if (!raw.startsWith("model:")) return;
+                  const payload = raw.slice("model:".length);
+                  const sep = payload.indexOf("::");
+                  if (sep <= 0) return;
+                  const instanceId = ProviderInstanceId.make(payload.slice(0, sep));
+                  const model = payload.slice(sep + 2);
+                  setCustomModelSelection({
+                    environmentId: hostEnvironmentId,
+                    selection: createModelSelection(instanceId, model),
+                  });
+                }}
+              >
+                <ListRow
+                  label={gt`Model`}
+                  detail={formatModelLabel(modelSelection, providers)}
+                  onPress={() => {}}
+                />
+              </Menu>
+            ) : (
               <ListRow
                 label={gt`Model`}
                 detail={formatModelLabel(modelSelection, providers)}
+                disabled
                 onPress={() => {}}
               />
-            </Menu>
-          ) : (
-            <ListRow
-              label={gt`Model`}
-              detail={formatModelLabel(modelSelection, providers)}
-              disabled
-              onPress={() => {}}
-            />
-          )}
+            )}
+          </View>
 
           {remoteMachines.length > 0 ? (
             <Separated>
@@ -466,7 +539,7 @@ export function BotEditorSheet({
                 label={gt`Open chat`}
                 onPress={() => {
                   onClose();
-                  onOpenChat(profile);
+                  onOpenChat(hostEnvironmentId, profile);
                 }}
               />
             ) : null}

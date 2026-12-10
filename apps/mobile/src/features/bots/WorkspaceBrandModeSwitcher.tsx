@@ -48,7 +48,7 @@ export function WorkspaceBrandModeSwitcher(props: {
           (mode === "bot" ? gt`T3 Bot, switch workspace` : gt`T3 Code, switch workspace`)
         }
         accessibilityRole="button"
-        className="flex-row items-center gap-1"
+        className="flex-row items-center"
         hitSlop={8}
       >
         <CompactBrandTitle
@@ -56,13 +56,15 @@ export function WorkspaceBrandModeSwitcher(props: {
           allowFontScaling={props.allowFontScaling}
           fit={props.fit}
           mode={mode}
-        />
-        <SymbolView
-          name="chevron.down"
-          size={Math.round(11 * scale)}
-          tintColorClassName="accent-icon-muted"
-          type="monochrome"
-          weight="semibold"
+          trailing={
+            <SymbolView
+              name="chevron.down"
+              size={Math.round(11 * scale)}
+              tintColorClassName="accent-icon-muted"
+              type="monochrome"
+              weight="semibold"
+            />
+          }
         />
       </Pressable>
     </Menu>
