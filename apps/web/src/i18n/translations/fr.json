@@ -23153,7 +23153,6 @@
   "a2be1b2b273dc571": "New topic",
   "79bf832715a9b6f2": "Synced with IM channel",
   "5e4ba6ce03a0548c": "Group",
-  "769bbf449ffebcad": "Collab",
   "82a3df936f84a7e2": "Workspace files",
   "89257a5d2d21ec89": "Schedules",
   "891b5a9ab2a457fa": "Auto-accept",
@@ -23207,14 +23206,6 @@
       "v": "v"
     },
     " running"
-  ],
-  "7170c793cb046733": "No coding tasks dispatched yet.",
-  "4ad86aa036c00b7d": [
-    "Subagent · ",
-    {
-      "i": 1,
-      "v": "v"
-    }
   ],
   "873aadf648e66268": "Click to inspect side by side",
   "8ede93b4b85b5676": "Conversations",
@@ -23509,5 +23500,65 @@
       "i": 1,
       "v": "v"
     }
-  ]
+  ],
+  "feb95d35461c639f": "Caller",
+  "3d8ceb2ca639f6b2": "Dismiss collaboration notice",
+  "9a96983ce94a1a81": [
+    "Bot collaboration from ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "5dbd1b627e08bf8d": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " Home"
+  ],
+  "09dbf938c95adaf1": [
+    "Collaboration from ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " needs approval"
+  ],
+  "6fe7f125fcf21a5e": [
+    "Collaboration from ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " in progress"
+  ],
+  "412af60ecff3d827": [
+    "Collaboration from ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " failed"
+  ],
+  "450db4baf1102fdb": [
+    "Collaboration from ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " completed"
+  ],
+  "e38d7884a365678a": [
+    "(+",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " more)"
+  ],
+  "00513a3b28638818": "View",
+  "bb730510ccb807ee": "Collaborations",
+  "a3456bccada46f00": "Collaborations",
+  "8087b547754022e3": "Bot collaboration request from a linked environment"
 }

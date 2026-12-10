@@ -60,6 +60,7 @@ import {
   type FeishuChannelConfig,
   type OrchestrationV2LinkOrigin,
   type ProjectId,
+  type RunId,
   type RuntimeMode,
   type TelegramChannelConfig,
   type ThreadId,
@@ -84,11 +85,14 @@ import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as MilestoneHub from "../milestones/MilestoneHub.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import * as PeerForwarding from "../peer/PeerForwarding.ts";
+import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
@@ -217,6 +221,9 @@ export class BotService extends Context.Service<
       readonly childThreadId: ThreadId;
       readonly callerThreadId: ThreadId;
       readonly callerBotId: BotId | null;
+      readonly callerName?: string | null;
+      readonly callerEnvironmentId?: EnvironmentId | null;
+      readonly callerEnvironmentLabel?: string | null;
       readonly callerChannelId: BotChannelId | null;
       readonly callerBindingId: BotBindingId | null;
       readonly targetBotId: BotId;
@@ -224,6 +231,8 @@ export class BotService extends Context.Service<
       readonly targetEnvironmentId: EnvironmentId;
       readonly targetEnvironmentLabel: string;
       readonly title: string;
+      readonly collaborationKind?: BotCollaborationKind | null;
+      readonly remoteRunId?: RunId | null;
       readonly hopDepth: number;
     }) => Effect.Effect<void, BotError>;
     readonly askBot: (input: {
@@ -269,6 +278,18 @@ const make = Effect.gen(function* () {
   const digest = yield* Digest.Digest;
   const random = yield* SecureRandom.SecureRandom;
   const scope = yield* Effect.scope;
+  const peerForwardingOpt = yield* Effect.serviceOption(PeerForwarding.PeerForwarding);
+  const peerLinksOpt = yield* Effect.serviceOption(PeerLinks.PeerLinks);
+  const serverEnvironmentOpt = yield* Effect.serviceOption(ServerEnvironment.ServerEnvironment);
+  const localEnvInfo = Option.isSome(serverEnvironmentOpt)
+    ? yield* serverEnvironmentOpt.value.getDescriptor.pipe(
+        Effect.map((descriptor) => ({
+          environmentId: descriptor.environmentId,
+          label: descriptor.label,
+        })),
+        Effect.orElseSucceed(() => null),
+      )
+    : null;
 
   const pubsub = yield* PubSub.sliding<BotSnapshot>(32);
   const runningChannels = new Map<BotChannelId, RunningChannelEntry>();
@@ -313,7 +334,8 @@ const make = Effect.gen(function* () {
       bindings,
       pendingPairings,
       pendingEscalations,
-      dispatchedThreads,
+      recentDispatched,
+      recentCollaborations,
       rooms,
     ] = yield* Effect.all([
       store.listProfiles(),
@@ -322,8 +344,22 @@ const make = Effect.gen(function* () {
       store.listPendingPairings(),
       store.listPendingEscalations(),
       store.listRecentDispatchedThreads(40),
+      store.listRecentCollaborations(40),
       store.listRooms(),
     ]).pipe(Effect.mapError(toInternalBotError("Failed to load bot snapshot.")));
+
+    // Merge recent collaborations with recent dispatched tasks so high-volume coding work
+    // never evicts active or recent bot collaborations from the snapshot.
+    const mergedDispatchedById = new Map<ThreadId, BotStore.StoredDispatchedThread>();
+    for (const entry of recentDispatched) {
+      mergedDispatchedById.set(entry.childThreadId, entry);
+    }
+    for (const entry of recentCollaborations) {
+      mergedDispatchedById.set(entry.childThreadId, entry);
+    }
+    const dispatchedThreads = [...mergedDispatchedById.values()].toSorted((a, b) =>
+      b.updatedAt.localeCompare(a.updatedAt),
+    );
 
     const bindingCounts = new Map<BotChannelId, number>();
     for (const b of bindings) {
@@ -347,7 +383,9 @@ const make = Effect.gen(function* () {
       bindings: bindings.map(({ replyContext: _, ...publicBinding }) => publicBinding),
       pendingPairings,
       pendingEscalations: pendingEscalations.map(({ bindingId: _, prompt: __, ...pub }) => pub),
-      dispatchedThreads: dispatchedThreads.map(({ channelId: _, bindingId: __, ...pub }) => pub),
+      dispatchedThreads: dispatchedThreads.map(
+        ({ channelId: _, bindingId: __, remoteRunId: ___, ...pub }) => pub,
+      ),
       rooms,
     } satisfies BotSnapshot;
   });
@@ -381,6 +419,14 @@ const make = Effect.gen(function* () {
     scope,
     getAdapter,
     onSnapshotChanged: publishSnapshot,
+    ...(Option.isSome(peerForwardingOpt) ? { peerForwarding: peerForwardingOpt.value } : {}),
+    ...(Option.isSome(peerLinksOpt) ? { peerLinks: peerLinksOpt.value } : {}),
+    ...(localEnvInfo !== null
+      ? {
+          localEnvironmentId: localEnvInfo.environmentId,
+          localEnvironmentLabel: localEnvInfo.label,
+        }
+      : {}),
     onRoomThreadSettled: (settled) =>
       roomCoordinatorRef
         ? roomCoordinatorRef.handleThreadSettled(settled)
@@ -1309,6 +1355,9 @@ const make = Effect.gen(function* () {
       readonly childThreadId: ThreadId;
       readonly callerThreadId: ThreadId;
       readonly callerBotId: BotId | null;
+      readonly callerName?: string | null;
+      readonly callerEnvironmentId?: EnvironmentId | null;
+      readonly callerEnvironmentLabel?: string | null;
       readonly callerChannelId: BotChannelId | null;
       readonly callerBindingId: BotBindingId | null;
       readonly targetBotId: BotId;
@@ -1316,6 +1365,8 @@ const make = Effect.gen(function* () {
       readonly targetEnvironmentId: EnvironmentId;
       readonly targetEnvironmentLabel: string;
       readonly title: string;
+      readonly collaborationKind?: BotCollaborationKind | null;
+      readonly remoteRunId?: RunId | null;
       readonly hopDepth: number;
     }) {
       return yield* bridge.recordRemoteBotCollaboration(input);

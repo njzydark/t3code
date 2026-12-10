@@ -198,6 +198,9 @@ export const BotDispatchedThreadStatus = Schema.Literals([
 ]);
 export type BotDispatchedThreadStatus = typeof BotDispatchedThreadStatus.Type;
 
+export const BotCollaborationKind = Schema.Literals(["question", "handoff"]);
+export type BotCollaborationKind = typeof BotCollaborationKind.Type;
+
 export const BotDispatchedThreadSummary = Schema.Struct({
   childThreadId: ThreadId,
   botId: Schema.NullOr(BotId),
@@ -211,15 +214,24 @@ export const BotDispatchedThreadSummary = Schema.Struct({
   worktreePath: Schema.NullOr(Schema.String),
   kind: BotDispatchedThreadKind.pipe(Schema.withDecodingDefault(Effect.succeed("coding" as const))),
   targetBotId: Schema.NullOr(BotId).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
+  callerName: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
+  callerBotId: Schema.NullOr(BotId).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
+  callerEnvironmentId: Schema.NullOr(EnvironmentId).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  callerEnvironmentLabel: Schema.NullOr(Schema.String).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  collaborationKind: Schema.NullOr(BotCollaborationKind).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  awaitingInput: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   hopDepth: NonNegativeInt.pipe(Schema.withDecodingDefault(Effect.succeed(0))),
   status: BotDispatchedThreadStatus,
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
 });
 export type BotDispatchedThreadSummary = typeof BotDispatchedThreadSummary.Type;
-
-export const BotCollaborationKind = Schema.Literals(["question", "handoff"]);
-export type BotCollaborationKind = typeof BotCollaborationKind.Type;
 
 export const BotMcpSummary = Schema.Struct({
   botId: BotId,

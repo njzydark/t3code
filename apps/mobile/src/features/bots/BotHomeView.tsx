@@ -324,13 +324,19 @@ export function BotHomeView(props: { readonly searchQuery?: string; readonly emb
                 <ListRowLayout label={gt`No matching bots`} disabled />
               ) : (
                 filteredBots.map((item, index) => {
-                  const runningTasks = item.dispatchedThreads.filter(
-                    (task) => task.status === "running",
-                  ).length;
+                  const runningTasks =
+                    item.codingTasks.filter((task) => task.status === "running").length +
+                    item.collaborations.filter((collab) => collab.status === "running").length;
                   const onlineChannels = item.channels.filter(
                     (ch) => ch.status?.state === "connected",
                   ).length;
-                  const alertCount = item.pendingPairings.length + item.pendingEscalations.length;
+                  const awaitingCollabCount = item.collaborations.filter(
+                    (collab) => collab.awaitingInput,
+                  ).length;
+                  const alertCount =
+                    item.pendingPairings.length +
+                    item.pendingEscalations.length +
+                    awaitingCollabCount;
                   const hostLabel = showHostLabel
                     ? envLabelById.get(item.environmentId)
                     : undefined;

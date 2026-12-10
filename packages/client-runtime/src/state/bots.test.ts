@@ -1,0 +1,199 @@
+import {
+  BotId,
+  DEFAULT_BOT_AVATAR,
+  DEFAULT_BOT_DISPATCH_POLICY,
+  DEFAULT_BOT_QUOTA_POLICY,
+  DEFAULT_BOT_SESSION_POLICY,
+  DEFAULT_BOT_TOOL_BINDING,
+  EnvironmentId,
+  IsoDateTime,
+  ProjectId,
+  ProviderInstanceId,
+  ThreadId,
+  type BotDispatchedThreadSummary,
+  type BotProfile,
+  type BotSnapshot,
+} from "@t3tools/contracts";
+import { describe, expect, it } from "vite-plus/test";
+
+import { aggregateBotSnapshots, botScopedKey } from "./bots.ts";
+
+const nowIso = IsoDateTime.make("2026-12-10T12:00:00.000Z");
+
+const makeProfile = (id: string, name: string, workspaceProjectId: string): BotProfile => ({
+  id: BotId.make(id),
+  name,
+  avatar: { ...DEFAULT_BOT_AVATAR },
+  workspaceProjectId: ProjectId.make(workspaceProjectId),
+  allowedProjectIds: [],
+  defaultModelSelection: {
+    instanceId: ProviderInstanceId.make("codex"),
+    model: "gpt-5.4",
+  },
+  maxRuntimeMode: "full-access",
+  systemPromptPrefix: null,
+  tools: DEFAULT_BOT_TOOL_BINDING,
+  dispatchPolicy: DEFAULT_BOT_DISPATCH_POLICY,
+  sessionPolicy: DEFAULT_BOT_SESSION_POLICY,
+  quotaPolicy: DEFAULT_BOT_QUOTA_POLICY,
+  enabled: true,
+  createdAt: nowIso,
+  updatedAt: nowIso,
+});
+
+const emptySnapshot = (
+  profiles: ReadonlyArray<BotProfile>,
+  dispatchedThreads: ReadonlyArray<BotDispatchedThreadSummary>,
+): BotSnapshot => ({
+  profiles,
+  channels: [],
+  statuses: [],
+  bindings: [],
+  pendingPairings: [],
+  pendingEscalations: [],
+  dispatchedThreads,
+  rooms: [],
+});
+
+describe("aggregateBotSnapshots", () => {
+  it("merges cross-machine bidirectional collaborations by (targetEnvId, childThreadId) and preserves botId === null inbound records", () => {
+    const envStudio = EnvironmentId.make("env:studio");
+    const envMacbook = EnvironmentId.make("env:macbook");
+    const botA = makeProfile("bot:commander", "Commander", "proj:bot-commander");
+    const botB = makeProfile("bot:dev", "T3Code Dev", "proj:bot-dev");
+    const collabThreadId = ThreadId.make("bot-collab:cross-1");
+    const callerThreadId = ThreadId.make("th:studio-home");
+
+    const studioRecord: BotDispatchedThreadSummary = {
+      childThreadId: collabThreadId,
+      botId: botA.id,
+      rootThreadId: callerThreadId,
+      targetProjectId: botB.workspaceProjectId,
+      targetEnvironmentId: envMacbook,
+      targetEnvironmentLabel: "MacBook Pro",
+      title: "Commander → T3Code Dev: Fix wake bug",
+      worktreePath: null,
+      kind: "bot_collaboration",
+      targetBotId: botB.id,
+      callerName: "Commander",
+      callerBotId: botA.id,
+      callerEnvironmentId: envStudio,
+      callerEnvironmentLabel: "M4 Mac Studio",
+      collaborationKind: "handoff",
+      awaitingInput: false,
+      hopDepth: 1,
+      status: "running",
+      createdAt: IsoDateTime.make("2026-12-10T12:00:00.000Z"),
+      updatedAt: IsoDateTime.make("2026-12-10T12:01:00.000Z"),
+    };
+
+    // Receiving machine stores inbound cross-machine collaboration with botId === null and authoritative status.
+    const macbookRecord: BotDispatchedThreadSummary = {
+      childThreadId: collabThreadId,
+      botId: null,
+      rootThreadId: callerThreadId,
+      targetProjectId: botB.workspaceProjectId,
+      targetEnvironmentId: null,
+      targetEnvironmentLabel: null,
+      title: "Commander (M4 Mac Studio) → T3Code Dev: Fix wake bug",
+      worktreePath: null,
+      kind: "bot_collaboration",
+      targetBotId: botB.id,
+      callerName: "Commander",
+      callerBotId: botA.id,
+      callerEnvironmentId: envStudio,
+      callerEnvironmentLabel: "M4 Mac Studio",
+      collaborationKind: "handoff",
+      awaitingInput: true,
+      hopDepth: 1,
+      status: "running",
+      createdAt: IsoDateTime.make("2026-12-10T12:00:01.000Z"),
+      updatedAt: IsoDateTime.make("2026-12-10T12:02:00.000Z"),
+    };
+
+    const aggregated = aggregateBotSnapshots([
+      {
+        environmentId: envStudio,
+        environmentLabel: "M4 Mac Studio",
+        snapshot: emptySnapshot([botA], [studioRecord]),
+      },
+      {
+        environmentId: envMacbook,
+        environmentLabel: "MacBook Pro",
+        snapshot: emptySnapshot([botB], [macbookRecord]),
+      },
+    ]);
+
+    expect(aggregated.collaborationsByThreadKey.size).toBe(1);
+    const canonical = aggregated.collaborationsByThreadKey.get(
+      botScopedKey(envMacbook, collabThreadId),
+    );
+    expect(canonical).toBeDefined();
+    expect(canonical?.callerName).toBe("Commander");
+    expect(canonical?.callerBotAvatar).toEqual(botA.avatar);
+    expect(canonical?.targetBotName).toBe("T3Code Dev");
+    expect(canonical?.targetBotAvatar).toEqual(botB.avatar);
+    expect(canonical?.callerEnvironmentLabel).toBe("M4 Mac Studio");
+    expect(canonical?.targetEnvironmentLabel).toBe("MacBook Pro");
+    expect(canonical?.awaitingInput).toBe(true);
+
+    const scopedA = aggregated.bots.find((b) => b.profile.id === botA.id)!;
+    const scopedB = aggregated.bots.find((b) => b.profile.id === botB.id)!;
+    expect(scopedA.collaborations).toHaveLength(1);
+    expect(scopedA.collaborations[0]?.direction).toBe("outbound");
+    expect(scopedB.collaborations).toHaveLength(1);
+    expect(scopedB.collaborations[0]?.direction).toBe("inbound");
+    expect(scopedA.codingTasks).toHaveLength(0);
+    expect(scopedB.codingTasks).toHaveLength(0);
+  });
+
+  it("filters workspace-internal temporary subagents out of codingTasks while keeping cross-project coding tasks", () => {
+    const envId = EnvironmentId.make("env:local");
+    const bot = makeProfile("bot:dev", "Dev Bot", "proj:bot-dev");
+
+    const workspaceSubagent: BotDispatchedThreadSummary = {
+      childThreadId: ThreadId.make("th:internal-subagent"),
+      botId: bot.id,
+      rootThreadId: ThreadId.make("th:bot-home"),
+      targetProjectId: bot.workspaceProjectId,
+      targetEnvironmentId: null,
+      targetEnvironmentLabel: null,
+      title: "Quick workspace research",
+      worktreePath: null,
+      kind: "coding",
+      targetBotId: null,
+      callerName: null,
+      callerBotId: null,
+      callerEnvironmentId: null,
+      callerEnvironmentLabel: null,
+      collaborationKind: null,
+      awaitingInput: false,
+      hopDepth: 0,
+      status: "completed",
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    const crossProjectCodingTask: BotDispatchedThreadSummary = {
+      ...workspaceSubagent,
+      childThreadId: ThreadId.make("th:real-coding-task"),
+      targetProjectId: ProjectId.make("proj:t3code"),
+      title: "Fix multi-hop wake bug",
+      status: "running",
+    };
+
+    const aggregated = aggregateBotSnapshots([
+      {
+        environmentId: envId,
+        environmentLabel: "Local",
+        snapshot: emptySnapshot([bot], [workspaceSubagent, crossProjectCodingTask]),
+      },
+    ]);
+
+    const scoped = aggregated.bots[0]!;
+    expect(scoped.codingTasks.map((t) => t.childThreadId)).toEqual([
+      crossProjectCodingTask.childThreadId,
+    ]);
+    expect(scoped.collaborations).toHaveLength(0);
+  });
+});

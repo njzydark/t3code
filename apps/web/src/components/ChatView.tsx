@@ -352,6 +352,7 @@ import { resolveScrollToEndClearance } from "./composerFooterLayout";
 import { ChatHeader } from "./chat/ChatHeader";
 import { useSidebarWorkspaceModeStore } from "../state/bots";
 import { useActiveBotContext } from "./bots/useActiveBotContext";
+import { BotCollaborationBanner } from "./bots/BotCollaborationBanner";
 import { useSideChat } from "./chat/useSideChat";
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
 import { useOpenSurfaceInMainView } from "../hooks/useOpenSurfaceInMainView";
@@ -2266,14 +2267,15 @@ export default function ChatView(props: ChatViewProps) {
       ? activePreviewMiniPlayer
       : null;
   const canvasPreview = useThreadPreviewCanvasSource(activeThreadRef, shownPreviewMiniPlayer);
-  const { dispatchedFromBot, matchedBotEntry, activeBotSummary } = useActiveBotContext({
-    activeThread: activeThread ?? null,
-    activeThreadShell: activeThreadShell ?? null,
-    isServerThread,
-    hasPendingApprovals: pendingApprovals.length > 0,
-    hasPendingUserInputs: pendingUserInputs.length > 0,
-    isWorking,
-  });
+  const { activeCollaboration, dispatchedFromBot, matchedBotEntry, activeBotSummary } =
+    useActiveBotContext({
+      activeThread: activeThread ?? null,
+      activeThreadShell: activeThreadShell ?? null,
+      isServerThread,
+      hasPendingApprovals: pendingApprovals.length > 0,
+      hasPendingUserInputs: pendingUserInputs.length > 0,
+      isWorking,
+    });
   // The header's breadcrumb opens a parent in this environment only.
   const headerParentThreadLink =
     parentSubagentThreadRef !== null
@@ -2281,7 +2283,8 @@ export default function ChatView(props: ChatViewProps) {
           threadId: parentSubagentThreadRef.threadId,
           title: parentSubagentThread?.title ?? gt`Parent thread`,
         }
-      : dispatchedFromBot !== null
+      : dispatchedFromBot !== null &&
+          dispatchedFromBot.bot.environmentId === activeThread?.environmentId
         ? {
             threadId: dispatchedFromBot.task.rootThreadId,
             title: dispatchedFromBot.bot.profile.name,
@@ -3226,9 +3229,10 @@ export default function ChatView(props: ChatViewProps) {
   ]);
 
   usePasteToFocusComposer(embedded ? null : activeThreadId, composerRef);
-  // A delegated task is a remote thread's subagent.
+  // A delegated task is a remote thread's subagent (bot collaborations are never subagents).
   const isSubagentThread =
-    activeThread?.lineage.relationshipToParent === "subagent" || delegatedFrom !== null;
+    activeCollaboration === null &&
+    (activeThread?.lineage.relationshipToParent === "subagent" || delegatedFrom !== null);
   // Side chats do not nest or start from subagents, and older servers would fork a listed thread.
   const sideChatsOffered =
     !embedded &&
@@ -3974,6 +3978,14 @@ export default function ChatView(props: ChatViewProps) {
               {...conversationArea}
               className="relative flex min-h-0 flex-1 flex-col bg-background"
             >
+              {!embedded && (activeCollaboration !== null || matchedBotEntry !== null) ? (
+                <BotCollaborationBanner
+                  activeCollaboration={activeCollaboration}
+                  environmentId={activeThread.environmentId}
+                  matchedBotEntry={matchedBotEntry}
+                  threadId={activeThread.id}
+                />
+              ) : null}
               <WorkspaceMutationIdContext value={workspaceMutationId}>
                 <ThreadTimeline
                   pendingApprovals={pendingApprovals}

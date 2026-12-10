@@ -1,5 +1,8 @@
 import * as Dialog from "../../components/ui/Dialog";
+import { useAtomValue } from "@effect/atom-react";
+import { botScopedKey } from "@t3tools/client-runtime/state/bots";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { botClients } from "../../state/bots";
 import { useRememberThreadProject } from "./useRememberThreadProject";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { makeTurnCommandMetadata } from "../../lib/commandMetadata";
@@ -875,6 +878,13 @@ function ThreadRouteContent(
     : null;
 
   const usesNativeHeaderGlass = NATIVE_LIQUID_GLASS_SUPPORTED;
+  const aggregatedBots = useAtomValue(botClients.aggregated);
+  const activeCollaboration =
+    selectedThread !== null
+      ? (aggregatedBots.collaborationsByThreadKey.get(
+          botScopedKey(selectedThread.environmentId, selectedThread.id),
+        ) ?? null)
+      : null;
   const delegatedFrom = selectedThread?.delegatedFrom ?? null;
   const delegatedFromRef =
     delegatedFrom === null
@@ -882,13 +892,20 @@ function ThreadRouteContent(
       : scopeThreadRef(delegatedFrom.environmentId, delegatedFrom.threadId);
   // The title it had at delegation, until this client sees the parent itself.
   const delegatedFromThread = useThreadShell(delegatedFromRef);
-  // A linked environment's delegated task names its parent; other linked work its origin.
+  // A bot collaboration names its caller; a delegated task names its parent; other linked work its origin.
   const headerOriginLabel =
-    delegatedFrom !== null
-      ? gt`Subagent of ${{ title: delegatedFromThread?.title ?? delegatedFrom.title }}`
-      : selectedThread?.linkOrigin
-        ? gt`From ${{ origin: selectedThread.linkOrigin.label }}`
-        : null;
+    activeCollaboration !== null
+      ? activeCollaboration.callerName
+        ? activeCollaboration.callerEnvironmentLabel &&
+          activeCollaboration.callerEnvironmentId !== selectedThread?.environmentId
+          ? gt`Bot collaboration from ${{ caller: `${activeCollaboration.callerName} (${activeCollaboration.callerEnvironmentLabel})` }}`
+          : gt`Bot collaboration from ${{ caller: activeCollaboration.callerName }}`
+        : gt`Bot collaboration`
+      : delegatedFrom !== null
+        ? gt`Subagent of ${{ title: delegatedFromThread?.title ?? delegatedFrom.title }}`
+        : selectedThread?.linkOrigin
+          ? gt`From ${{ origin: selectedThread.linkOrigin.label }}`
+          : null;
   const gitStatus = useEnvironmentQuery(
     selectedThread !== null && selectedThreadCwd !== null
       ? vcsEnvironment.status({
