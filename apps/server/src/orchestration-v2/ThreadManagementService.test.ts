@@ -1361,3 +1361,134 @@ it.effect("Force stop refuses once a newer run has started, before killing anyth
     expect(killed).toBe(false);
   }),
 );
+
+it.effect(
+  "waitForThread(untilDelegatedWorkSettled) waits for external bot-dispatched children and keeps bot-wake-msg runs",
+  () =>
+    Effect.gen(function* () {
+      const projectId = ProjectId.make("project:thread-management:bot-dispatched");
+      const threadId = ThreadId.make("thread:thread-management:bot-collab-b");
+      const run1Id = RunId.make("run:thread-management:bot-collab-b:1");
+      const run2Id = RunId.make("run:thread-management:bot-collab-b:2");
+      const wakeMsgId = MessageId.make("bot-wake-msg:child-c-done");
+      const subscribed = yield* Deferred.make<void>();
+      const events = yield* Queue.unbounded<OrchestrationV2StoredEvent>();
+      const externalChanges = yield* Queue.unbounded<void>();
+      const at = (seconds: number) => DateTime.makeUnsafe(seconds * 1_000);
+      const run = (
+        id: RunId,
+        ordinal: number,
+        status: OrchestrationV2Run["status"],
+        end: number,
+        userMessageId: MessageId,
+      ) =>
+        ({
+          id,
+          ordinal,
+          status,
+          userMessageId,
+          startedAt: status === "queued" ? null : at(end - 1),
+          completedAt: status === "completed" || status === "failed" ? at(end) : null,
+        }) as unknown as OrchestrationV2Run;
+      const stored = (sequence: number, event: object) =>
+        ({ sequence, event: { threadId, ...event } }) as unknown as OrchestrationV2StoredEvent;
+
+      // Case 1: Run 1 completed while an external bot-dispatched child is still running.
+      // waitForThread MUST wait for child completion + run 2 (triggered by bot-wake-msg:*).
+      let runs = [run(run1Id, 1, "completed", 1, MessageId.make("bot-collab-msg:1"))];
+      let messages: Array<object> = [];
+      let activeExternalChildren = true;
+
+      const layerTest = ThreadManagementService.layer.pipe(
+        Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
+        Layer.provide(
+          Layer.mock(Orchestrator.OrchestratorV2)({
+            getThreadEventSequence: () => Effect.succeed(0),
+            restartContinuationPending: () => Effect.succeed(false),
+            delegatedTaskResultPending: () => Effect.succeed(false),
+            streamStoredEventsFrom: (input) =>
+              input?.eventType === "run.updated"
+                ? Stream.fromEffect(Deferred.succeed(subscribed, undefined)).pipe(
+                    Stream.drain,
+                    Stream.concat(Stream.fromQueue(events)),
+                  )
+                : Stream.never,
+            getThreadRecords: (_threadId, _fields, filter) =>
+              Effect.sync(
+                () =>
+                  ({
+                    thread: { id: threadId, projectId, deletedAt: null },
+                    runs,
+                    messages: filter?.messageRunIds === undefined ? [] : messages,
+                    subagents: [],
+                    providerThreads: [],
+                  }) as unknown as OrchestrationV2ThreadProjection,
+              ),
+          }),
+        ),
+        Layer.provide(
+          Layer.succeed(ThreadManagementService.ExternalDelegatedWorkMonitor, {
+            hasActiveChildren: () => Effect.sync(() => activeExternalChildren),
+            changes: () => Stream.fromQueue(externalChanges),
+          }),
+        ),
+        Layer.provide(ServerSettings.layerTest()),
+        Layer.provide(layerReceiptsTest),
+      );
+
+      const service = yield* ThreadManagementService.ThreadManagementService.pipe(
+        Effect.provide(layerTest),
+      );
+      const waitInput = {
+        projectId,
+        threadId,
+        runId: run1Id,
+        timeoutMs: 60 * 60 * 1_000,
+        untilDelegatedWorkSettled: true,
+      } as const;
+
+      const fiber1 = yield* service.waitForThread(waitInput).pipe(Effect.forkChild);
+      yield* Effect.raceFirst(Deferred.await(subscribed), Fiber.await(fiber1));
+
+      // Child C finishes: queues bot-wake-msg:* (run 2) first, then flips activeExternalChildren=false.
+      runs = [...runs, run(run2Id, 2, "running", 2, wakeMsgId)];
+      messages = [{ id: wakeMsgId, runId: run2Id, role: "user", createdBy: "agent" }];
+      activeExternalChildren = false;
+      yield* Queue.offer(externalChanges, undefined);
+      // Run 2 finishes with the final summary.
+      runs = [runs[0]!, run(run2Id, 2, "completed", 3, wakeMsgId)];
+      yield* Queue.offer(events, stored(1, { type: "run.updated", payload: { id: run2Id } }));
+
+      const res1 = yield* Fiber.join(fiber1);
+      expect(res1).toMatchObject({
+        timedOut: false,
+        run: { id: run1Id, status: "completed" },
+        resultRun: { id: run2Id, status: "completed" },
+      });
+
+      // Case 2: Child deleted while waiting (no run 2) -> externalChanges wakes waitForThread immediately.
+      runs = [run(run1Id, 1, "completed", 1, MessageId.make("bot-collab-msg:1"))];
+      messages = [];
+      activeExternalChildren = true;
+      const fiber2 = yield* service.waitForThread(waitInput).pipe(Effect.forkChild);
+      yield* Effect.yieldNow;
+      activeExternalChildren = false;
+      yield* Queue.offer(externalChanges, undefined);
+      const res2 = yield* Fiber.join(fiber2);
+      expect(res2).toMatchObject({
+        timedOut: false,
+        run: { id: run1Id, status: "completed" },
+        resultRun: { id: run1Id, status: "completed" },
+      });
+
+      // Case 3: Run 1 itself failed -> settles immediately even if activeExternalChildren is true.
+      runs = [run(run1Id, 1, "failed", 1, MessageId.make("bot-collab-msg:1"))];
+      activeExternalChildren = true;
+      const res3 = yield* service.waitForThread(waitInput);
+      expect(res3).toMatchObject({
+        timedOut: false,
+        run: { id: run1Id, status: "failed" },
+        resultRun: { id: run1Id, status: "failed" },
+      });
+    }),
+);

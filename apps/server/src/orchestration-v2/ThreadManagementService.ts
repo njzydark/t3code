@@ -570,6 +570,17 @@ export interface ThreadManagementServiceShape {
   readonly streamDomainEvents: Orchestrator.OrchestratorV2["Service"]["streamDomainEvents"];
 }
 
+export class ExternalDelegatedWorkMonitor extends Context.Service<
+  ExternalDelegatedWorkMonitor,
+  {
+    readonly hasActiveChildren: (
+      threadId: ThreadId,
+      subagents?: ReadonlyArray<OrchestrationV2ThreadProjection["subagents"][number]>,
+    ) => Effect.Effect<boolean>;
+    readonly changes?: (threadId: ThreadId) => Stream.Stream<void>;
+  }
+>()("t3/orchestration-v2/ThreadManagementService/ExternalDelegatedWorkMonitor") {}
+
 export class ThreadManagementService extends Context.Service<
   ThreadManagementService,
   ThreadManagementServiceShape
@@ -642,6 +653,7 @@ const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
   const worktreeRestore = yield* ThreadWorktreeRestore;
+  const externalDelegatedWork = yield* Effect.serviceOption(ExternalDelegatedWorkMonitor);
 
   const assertProviderInstanceEnabled: ThreadManagementServiceShape["assertProviderInstanceEnabled"] =
     (input) =>
@@ -1199,6 +1211,12 @@ const make = Effect.gen(function* () {
             : [message.delegatedCompletion.parentRunId],
         );
         if (wakes.some((parentRunId) => !dropped.has(parentRunId))) continue;
+        if (
+          String(run.userMessageId ?? "").startsWith("bot-wake-msg:") ||
+          own.some((message) => String(message.id).startsWith("bot-wake-msg:"))
+        ) {
+          continue;
+        }
         if (wakes.length > 0 || own.some((message) => message.notification === undefined))
           dropped.add(run.id);
       }
@@ -1223,6 +1241,13 @@ const make = Effect.gen(function* () {
       }
       if (progress.state !== "result_available" || progress.resultRun === undefined)
         return undefined;
+      if (
+        progress.resultRun.status === "completed" &&
+        Option.isSome(externalDelegatedWork) &&
+        (yield* externalDelegatedWork.value.hasActiveChildren(input.threadId, all.subagents))
+      ) {
+        return undefined;
+      }
       // The thread-wide check would count the runs left out above.
       const pending =
         dropped.size === 0
@@ -1253,41 +1278,54 @@ const make = Effect.gen(function* () {
 
     // A declined continuation records no event, so its effect settling wakes
     // the wait too.
-    const wait = Stream.merge(
-      Stream.mergeAll(
-        (
-          [
-            "run.updated",
-            "thread.deleted",
-            ...(input.untilOutput === true ? (["run.output-submitted"] as const) : []),
-            // What delegated work reads besides runs: tasks and their
-            // deliveries, and a provider thread's background tasks.
-            ...(untilDelegatedWorkSettled
-              ? (["subagent.updated", "provider-thread.updated"] as const)
-              : []),
-          ] as const
-        ).map((eventType) =>
-          orchestrator.streamStoredEventsFrom({
-            threadId: input.threadId,
-            afterSequence,
-            eventType,
-          }),
+    const externalChanges =
+      untilDelegatedWorkSettled &&
+      Option.isSome(externalDelegatedWork) &&
+      externalDelegatedWork.value.changes !== undefined
+        ? externalDelegatedWork.value.changes(input.threadId)
+        : Stream.empty;
+    const wait = Stream.mergeAll(
+      [
+        Stream.mergeAll(
+          (
+            [
+              "run.updated",
+              "thread.deleted",
+              ...(input.untilOutput === true ? (["run.output-submitted"] as const) : []),
+              // What delegated work reads besides runs: tasks and their
+              // deliveries, and a provider thread's background tasks.
+              ...(untilDelegatedWorkSettled
+                ? (["subagent.updated", "provider-thread.updated"] as const)
+                : []),
+            ] as const
+          ).map((eventType) =>
+            orchestrator.streamStoredEventsFrom({
+              threadId: input.threadId,
+              afterSequence,
+              eventType,
+            }),
+          ),
+          { concurrency: "unbounded" },
+        ).pipe(
+          Stream.mapError(loadError),
+          Stream.filter(
+            (stored) =>
+              untilDelegatedWorkSettled ||
+              stored.event.type !== "run.updated" ||
+              stored.event.payload.id === targetRunId ||
+              (input.runId === undefined && stored.event.payload.ordinal < selectedRun.ordinal) ||
+              stored.event.payload.restartContinuationOfRunId !== undefined,
+          ),
+          Stream.as(undefined),
         ),
-        { concurrency: "unbounded" },
-      ).pipe(
-        Stream.mapError(loadError),
-        Stream.filter(
-          (stored) =>
-            untilDelegatedWorkSettled ||
-            stored.event.type !== "run.updated" ||
-            stored.event.payload.id === targetRunId ||
-            (input.runId === undefined && stored.event.payload.ordinal < selectedRun.ordinal) ||
-            stored.event.payload.restartContinuationOfRunId !== undefined,
-        ),
-      ),
-      initial.pending
-        ? Stream.fromEffect(orchestrator.awaitRestartContinuation(initial.run))
-        : Stream.empty,
+        initial.pending
+          ? Stream.fromEffect(orchestrator.awaitRestartContinuation(initial.run)).pipe(
+              Stream.as(undefined),
+            )
+          : Stream.empty,
+        externalChanges,
+      ],
+      { concurrency: "unbounded" },
     ).pipe(
       Stream.mapEffect(() => readRuns.pipe(Effect.flatMap(evaluate))),
       Stream.filter((current) => current.settled),

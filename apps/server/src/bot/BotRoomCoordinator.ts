@@ -12,6 +12,7 @@ import {
   IsoDateTime,
   MessageId,
   type ProjectId,
+  type RunId,
   ThreadId,
   type ThreadToolOverrides,
 } from "@t3tools/contracts";
@@ -24,7 +25,11 @@ import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
-import { extractMentionedBots } from "./BotExecutionBridge.ts";
+import {
+  type BotRoomSettlementResult,
+  extractMentionedBots,
+  hasActiveBotChildWork,
+} from "./BotExecutionBridge.ts";
 import * as BotStore from "./BotStore.ts";
 import * as BotWorkspaceService from "./BotWorkspaceService.ts";
 
@@ -361,16 +366,36 @@ export function makeBotRoomCoordinator(input: {
   const handleThreadSettled = Effect.fn("BotRoomCoordinator.handleThreadSettled")(
     function* (params: {
       readonly threadId: ThreadId;
+      readonly runId?: RunId;
       readonly outcome: "completed" | "failed" | "interrupted" | "cancelled";
       readonly text: string;
-    }): Effect.fn.Return<boolean> {
+    }): Effect.fn.Return<BotRoomSettlementResult> {
       const msgOpt = yield* store
         .getRoomMessageByDispatchedThread(params.threadId)
         .pipe(Effect.orElseSucceed(() => Option.none()));
-      if (Option.isNone(msgOpt)) return false;
+      if (Option.isNone(msgOpt)) return "ignored";
 
       const msg = msgOpt.value;
-      if (msg.status !== "running") return true;
+      if (msg.status !== "running") return "settled";
+
+      // Defer settling the room bubble while this bot still has active dispatched child tasks
+      // or subagents so run 2's final summary is not truncated by run 1.
+      if (params.outcome === "completed") {
+        const proj = yield* projections
+          .getThreadProjection(params.threadId)
+          .pipe(Effect.orElseSucceed(() => null));
+        const stillHasActiveChildren = yield* hasActiveBotChildWork({
+          threadId: params.threadId,
+          projection: proj,
+          settledRunId: params.runId,
+          store,
+          threads,
+          onSnapshotChanged,
+        });
+        if (stillHasActiveChildren) {
+          return "deferred";
+        }
+      }
 
       const nextStatus = params.outcome === "completed" ? "completed" : "failed";
       const settledIso = IsoDateTime.make(DateTime.formatIso(yield* DateTime.now));
@@ -386,15 +411,15 @@ export function makeBotRoomCoordinator(input: {
       yield* onSnapshotChanged().pipe(Effect.ignore);
 
       if (params.outcome !== "completed" || params.text.trim().length === 0) {
-        return true;
+        return "settled";
       }
 
       const roomOpt = yield* store
         .getRoom(msg.roomId)
         .pipe(Effect.orElseSucceed(() => Option.none()));
-      if (Option.isNone(roomOpt)) return true;
+      if (Option.isNone(roomOpt)) return "settled";
       const room = roomOpt.value;
-      if (msg.hopDepth >= room.maxRelayHops) return true;
+      if (msg.hopDepth >= room.maxRelayHops) return "settled";
 
       const allProfiles = yield* store.listProfiles().pipe(Effect.orElseSucceed(() => [] as const));
       const memberSet = new Set(room.memberBotIds);
@@ -405,7 +430,7 @@ export function makeBotRoomCoordinator(input: {
         room,
         excludeBotId: msg.senderBotId ?? undefined,
       });
-      if (relayTargets.length === 0) return true;
+      if (relayTargets.length === 0) return "settled";
 
       const recentMessages = yield* store
         .listRoomMessages(room.id, ROOM_TRANSCRIPT_LIMIT * 2)
@@ -430,7 +455,7 @@ export function makeBotRoomCoordinator(input: {
         });
       }
       yield* onSnapshotChanged().pipe(Effect.ignore);
-      return true;
+      return "settled";
     },
   );
 
@@ -457,7 +482,16 @@ export function makeBotRoomCoordinator(input: {
           runStatus === "preparing" ||
           runStatus === "starting" ||
           runStatus === "running" ||
-          runStatus === "waiting");
+          runStatus === "waiting" ||
+          (runStatus === "completed" &&
+            (yield* hasActiveBotChildWork({
+              threadId: msg.dispatchedThreadId,
+              projection: proj,
+              settledRunId: latestRun?.id,
+              store,
+              threads,
+              onSnapshotChanged,
+            }))));
       if (isStillActive) {
         next.push(msg);
         continue;

@@ -43,8 +43,10 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
 
 export class BotStoreError extends Schema.TaggedError<BotStoreError>()("BotStoreError", {
   operation: Schema.String,
@@ -512,6 +514,7 @@ export class BotStore extends Context.Service<
     readonly listCollaborationChildThreadIds: (
       targetBotId: BotId,
     ) => Effect.Effect<ReadonlySet<ThreadId>, BotStoreError>;
+    readonly streamDispatchedChanges: (rootThreadId: ThreadId) => Stream.Stream<void>;
 
     readonly createEscalation: (
       escalation: StoredEscalation,
@@ -861,6 +864,7 @@ const ensureBotSchema = Effect.fn("BotStore.ensureBotSchema")(function* (sql: Sq
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* ensureBotSchema(sql).pipe(wrap("ensureBotSchema"));
+  const dispatchedChangesPubSub = yield* PubSub.sliding<ThreadId>(64);
 
   const listProfiles = Effect.fn("BotStore.listProfiles")(function* () {
     const rows = yield* sql<ProfileRow>`SELECT * FROM bot_profiles ORDER BY created_at ASC`.pipe(
@@ -1301,7 +1305,22 @@ const make = Effect.gen(function* () {
         hop_depth = excluded.hop_depth,
         updated_at = excluded.updated_at
     `.pipe(wrap("upsertDispatchedThread"));
+    yield* PubSub.publish(dispatchedChangesPubSub, entry.rootThreadId);
   });
+
+  const streamDispatchedChanges = (rootThreadId: ThreadId): Stream.Stream<void> =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        const subscription = yield* PubSub.subscribe(dispatchedChangesPubSub);
+        const live = Stream.fromSubscription(subscription).pipe(
+          Stream.filter((changedRootId) => changedRootId === rootThreadId),
+          Stream.as(undefined),
+        );
+        // Emit one immediate post-subscribe re-check so changes between the initial read and
+        // PubSub subscription are never missed.
+        return Stream.concat(Stream.make(undefined), live);
+      }),
+    );
 
   const getDispatchedThread = Effect.fn("BotStore.getDispatchedThread")(function* (
     childThreadId: ThreadId,
@@ -1580,6 +1599,7 @@ const make = Effect.gen(function* () {
     listExpiredWorktrees,
     countRunningForTargetBot,
     listCollaborationChildThreadIds,
+    streamDispatchedChanges,
     createEscalation,
     getEscalation,
     listPendingEscalations,
