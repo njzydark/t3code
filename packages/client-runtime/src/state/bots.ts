@@ -1,8 +1,10 @@
 import {
   AuthOrchestrationReadScope,
+  type BotAvatar,
   type BotChannel,
   type BotChannelId,
   type BotChannelStatus,
+  type BotCollaborationKind,
   type BotDispatchedThreadSummary,
   type BotEscalationRequest,
   type BotId,
@@ -10,11 +12,15 @@ import {
   type BotProfile,
   type BotRoom,
   type BotSessionBinding,
+  type BotSnapshot,
   type EnvironmentId,
+  type IsoDateTime,
+  type ProjectId,
   type ThreadId,
   WS_METHODS,
   sessionGrantsScope,
 } from "@t3tools/contracts";
+import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import type { ConnectionCatalogEntry } from "../connection/catalog.ts";
@@ -25,6 +31,31 @@ import {
   createEnvironmentRpcSubscriptionAtomFamily,
 } from "./runtime.ts";
 
+export interface ScopedBotCollaboration {
+  readonly direction: "outbound" | "inbound";
+  readonly targetEnvironmentId: EnvironmentId;
+  readonly targetEnvironmentLabel: string | null;
+  readonly childThreadId: ThreadId;
+  readonly targetProjectId: ProjectId;
+  readonly targetBotId: BotId | null;
+  readonly targetBotName: string | null;
+  readonly targetBotAvatar: BotAvatar | null;
+  readonly callerEnvironmentId: EnvironmentId | null;
+  readonly callerEnvironmentLabel: string | null;
+  readonly callerThreadId: ThreadId;
+  readonly callerBotId: BotId | null;
+  readonly callerName: string | null;
+  readonly callerBotAvatar: BotAvatar | null;
+  readonly collaborationKind: BotCollaborationKind | null;
+  readonly title: string | null;
+  readonly hopDepth: number;
+  readonly status: BotDispatchedThreadSummary["status"];
+  readonly awaitingInput: boolean;
+  readonly createdAt: IsoDateTime;
+  readonly updatedAt: IsoDateTime;
+  readonly raw: BotDispatchedThreadSummary;
+}
+
 export interface ScopedBotProfile {
   readonly environmentId: EnvironmentId;
   readonly profile: BotProfile;
@@ -33,6 +64,11 @@ export interface ScopedBotProfile {
     readonly status: BotChannelStatus | null;
   }>;
   readonly bindings: ReadonlyArray<BotSessionBinding>;
+  /** Pure cross-project dispatched coding tasks (excludes workspace-internal subagents and bot collaborations). */
+  readonly codingTasks: ReadonlyArray<BotDispatchedThreadSummary>;
+  /** Deduplicated bidirectional bot collaborations (outbound + inbound, merged across connected environments). */
+  readonly collaborations: ReadonlyArray<ScopedBotCollaboration>;
+  /** Compatibility list combining coding tasks and bidirectional collaborations. */
   readonly dispatchedThreads: ReadonlyArray<BotDispatchedThreadSummary>;
   readonly pendingPairings: ReadonlyArray<BotPairingRequest>;
   readonly pendingEscalations: ReadonlyArray<BotEscalationRequest>;
@@ -70,11 +106,342 @@ export interface AggregatedBotState {
   }>;
   readonly workspaceProjectKeys: ReadonlySet<string>;
   readonly threadBadges: ReadonlyMap<string, BotThreadBadge>;
+  /** Keyed by `botScopedKey(targetEnvironmentId, childThreadId)` for O(1) collaboration context lookup. */
+  readonly collaborationsByThreadKey: ReadonlyMap<string, ScopedBotCollaboration>;
   readonly attentionCount: number;
 }
 
 export function botScopedKey(environmentId: EnvironmentId, id: string): string {
   return `${environmentId}::${id}`;
+}
+
+interface MutableMergedCollaboration {
+  targetEnvironmentId: EnvironmentId;
+  targetEnvironmentLabel: string | null;
+  childThreadId: ThreadId;
+  targetProjectId: ProjectId;
+  targetBotId: BotId | null;
+  callerEnvironmentId: EnvironmentId | null;
+  callerEnvironmentLabel: string | null;
+  callerThreadId: ThreadId;
+  callerBotId: BotId | null;
+  callerName: string | null;
+  collaborationKind: BotCollaborationKind | null;
+  title: string | null;
+  hopDepth: number;
+  status: BotDispatchedThreadSummary["status"];
+  awaitingInput: boolean;
+  createdAt: IsoDateTime;
+  updatedAt: IsoDateTime;
+  hasAuthoritativeTarget: boolean;
+  raw: BotDispatchedThreadSummary;
+}
+
+export function aggregateBotSnapshots(
+  snapshots: ReadonlyArray<{
+    readonly environmentId: EnvironmentId;
+    readonly environmentLabel?: string | null;
+    readonly snapshot: BotSnapshot;
+  }>,
+): AggregatedBotState {
+  const bots: Array<ScopedBotProfile> = [];
+  const rooms: Array<ScopedBotRoom> = [];
+  const pendingPairings: Array<{
+    readonly environmentId: EnvironmentId;
+    readonly pairing: BotPairingRequest;
+    readonly channelName: string;
+  }> = [];
+  const pendingEscalations: Array<{
+    readonly environmentId: EnvironmentId;
+    readonly escalation: BotEscalationRequest;
+    readonly botName: string;
+  }> = [];
+  const workspaceProjectKeys = new Set<string>();
+  const threadBadges = new Map<string, BotThreadBadge>();
+
+  const envLabelById = new Map<EnvironmentId, string>();
+  const profileByEnvBotKey = new Map<string, BotProfile>();
+  const mergedCollaborations = new Map<string, MutableMergedCollaboration>();
+
+  // Pass 1: index environments, profiles, badges, governance items, and rooms;
+  // merge bidirectional collaboration records across connected environments by (targetEnvId, childThreadId).
+  for (const { environmentId, environmentLabel, snapshot: data } of snapshots) {
+    if (environmentLabel) {
+      envLabelById.set(environmentId, environmentLabel);
+    }
+
+    const statusByChannel = new Map<BotChannelId, BotChannelStatus>();
+    for (const s of data.statuses) {
+      statusByChannel.set(s.channelId, s);
+    }
+    const channelById = new Map<BotChannelId, BotChannel>();
+    for (const ch of data.channels) {
+      channelById.set(ch.id, ch);
+    }
+    const profileById = new Map<BotId, BotProfile>();
+    for (const profile of data.profiles) {
+      profileById.set(profile.id, profile);
+      profileByEnvBotKey.set(botScopedKey(environmentId, profile.id), profile);
+      workspaceProjectKeys.add(botScopedKey(environmentId, profile.workspaceProjectId));
+    }
+
+    for (const p of data.pendingPairings) {
+      pendingPairings.push({
+        environmentId,
+        pairing: p,
+        channelName: channelById.get(p.channelId)?.name ?? p.channelId,
+      });
+    }
+    for (const esc of data.pendingEscalations) {
+      pendingEscalations.push({
+        environmentId,
+        escalation: esc,
+        botName: profileById.get(esc.botId)?.name ?? esc.botId,
+      });
+    }
+
+    for (const b of data.bindings) {
+      const ch = channelById.get(b.channelId);
+      const prof = profileById.get(b.botId);
+      if (!ch || !prof) continue;
+      threadBadges.set(botScopedKey(environmentId, b.threadId), {
+        environmentId,
+        botId: prof.id,
+        botName: prof.name,
+        channelId: ch.id,
+        channelName: ch.name,
+        channelKind: ch.kind,
+        binding: b,
+        status: statusByChannel.get(ch.id) ?? null,
+      });
+    }
+
+    for (const room of data.rooms) {
+      const members = room.memberBotIds
+        .map((id) => profileById.get(id))
+        .filter((entry): entry is BotProfile => entry !== undefined);
+      rooms.push({ environmentId, room, members });
+    }
+
+    for (const d of data.dispatchedThreads) {
+      if (d.kind !== "bot_collaboration") continue;
+      const targetEnvId = d.targetEnvironmentId ?? environmentId;
+      const key = botScopedKey(targetEnvId, d.childThreadId);
+      const isAuthoritativeTarget = targetEnvId === environmentId;
+      const inferredCallerEnvId =
+        d.callerEnvironmentId ??
+        (d.targetEnvironmentId !== null && d.targetEnvironmentId !== environmentId
+          ? environmentId
+          : d.botId !== null
+            ? environmentId
+            : null);
+      const inferredCallerBotId = d.callerBotId ?? d.botId;
+      const inferredTargetLabel =
+        d.targetEnvironmentLabel ??
+        (isAuthoritativeTarget ? (environmentLabel ?? null) : null) ??
+        envLabelById.get(targetEnvId) ??
+        null;
+      const inferredCallerLabel =
+        d.callerEnvironmentLabel ??
+        (inferredCallerEnvId !== null ? (envLabelById.get(inferredCallerEnvId) ?? null) : null);
+
+      const existing = mergedCollaborations.get(key);
+      if (!existing) {
+        mergedCollaborations.set(key, {
+          targetEnvironmentId: targetEnvId,
+          targetEnvironmentLabel: inferredTargetLabel,
+          childThreadId: d.childThreadId,
+          targetProjectId: d.targetProjectId,
+          targetBotId: d.targetBotId,
+          callerEnvironmentId: inferredCallerEnvId,
+          callerEnvironmentLabel: inferredCallerLabel,
+          callerThreadId: d.rootThreadId,
+          callerBotId: inferredCallerBotId,
+          callerName: d.callerName ?? null,
+          collaborationKind: d.collaborationKind ?? null,
+          title: d.title,
+          hopDepth: d.hopDepth,
+          status: d.status,
+          awaitingInput: d.awaitingInput === true,
+          createdAt: d.createdAt,
+          updatedAt: d.updatedAt,
+          hasAuthoritativeTarget: isAuthoritativeTarget,
+          raw: d,
+        });
+      } else {
+        existing.targetEnvironmentLabel = existing.targetEnvironmentLabel ?? inferredTargetLabel;
+        existing.targetBotId = existing.targetBotId ?? d.targetBotId;
+        existing.callerEnvironmentId = existing.callerEnvironmentId ?? inferredCallerEnvId;
+        existing.callerEnvironmentLabel = existing.callerEnvironmentLabel ?? inferredCallerLabel;
+        existing.callerBotId = existing.callerBotId ?? inferredCallerBotId;
+        existing.callerName = existing.callerName ?? d.callerName ?? null;
+        existing.collaborationKind = existing.collaborationKind ?? d.collaborationKind ?? null;
+        existing.title = existing.title ?? d.title;
+        existing.hopDepth = Math.max(existing.hopDepth, d.hopDepth);
+        if (d.createdAt < existing.createdAt) {
+          existing.createdAt = d.createdAt;
+        }
+        if (d.updatedAt > existing.updatedAt) {
+          existing.updatedAt = d.updatedAt;
+        }
+        // Prefer the target machine's status & approval state when connected because the
+        // `bot-collab:*` thread executes there; otherwise take the fresher timestamp.
+        if (isAuthoritativeTarget && !existing.hasAuthoritativeTarget) {
+          existing.hasAuthoritativeTarget = true;
+          existing.targetProjectId = d.targetProjectId;
+          existing.status = d.status;
+          existing.awaitingInput = d.awaitingInput === true;
+          existing.raw = d;
+        } else if (
+          isAuthoritativeTarget === existing.hasAuthoritativeTarget &&
+          d.updatedAt >= existing.updatedAt
+        ) {
+          existing.status = d.status;
+          existing.awaitingInput = d.awaitingInput === true || existing.awaitingInput;
+          existing.raw = d;
+        }
+      }
+    }
+  }
+
+  // Finalize canonical collaborations map with resolved bot names, avatars, and environment labels.
+  const collaborationsByThreadKey = new Map<string, ScopedBotCollaboration>();
+  for (const [key, item] of mergedCollaborations) {
+    const targetProfile =
+      item.targetBotId !== null
+        ? profileByEnvBotKey.get(botScopedKey(item.targetEnvironmentId, item.targetBotId))
+        : undefined;
+    const callerProfile =
+      item.callerBotId !== null && item.callerEnvironmentId !== null
+        ? profileByEnvBotKey.get(botScopedKey(item.callerEnvironmentId, item.callerBotId))
+        : undefined;
+    const resolvedTargetEnvLabel =
+      item.targetEnvironmentLabel ?? envLabelById.get(item.targetEnvironmentId) ?? null;
+    const resolvedCallerEnvLabel =
+      item.callerEnvironmentLabel ??
+      (item.callerEnvironmentId !== null
+        ? (envLabelById.get(item.callerEnvironmentId) ?? null)
+        : null);
+
+    collaborationsByThreadKey.set(key, {
+      direction: "inbound",
+      targetEnvironmentId: item.targetEnvironmentId,
+      targetEnvironmentLabel: resolvedTargetEnvLabel,
+      childThreadId: item.childThreadId,
+      targetProjectId: item.targetProjectId,
+      targetBotId: item.targetBotId,
+      targetBotName: targetProfile?.name ?? null,
+      targetBotAvatar: targetProfile?.avatar ?? null,
+      callerEnvironmentId: item.callerEnvironmentId,
+      callerEnvironmentLabel: resolvedCallerEnvLabel,
+      callerThreadId: item.callerThreadId,
+      callerBotId: item.callerBotId,
+      callerName: callerProfile?.name ?? item.callerName,
+      callerBotAvatar: callerProfile?.avatar ?? null,
+      collaborationKind: item.collaborationKind,
+      title: item.title,
+      hopDepth: item.hopDepth,
+      status: item.status,
+      awaitingInput: item.awaitingInput,
+      createdAt: item.createdAt,
+      updatedAt: item.updatedAt,
+      raw: {
+        ...item.raw,
+        targetEnvironmentId: item.targetEnvironmentId,
+        targetEnvironmentLabel: resolvedTargetEnvLabel,
+        targetBotId: item.targetBotId,
+        callerName: callerProfile?.name ?? item.callerName,
+        callerBotId: item.callerBotId,
+        callerEnvironmentId: item.callerEnvironmentId,
+        callerEnvironmentLabel: resolvedCallerEnvLabel,
+        collaborationKind: item.collaborationKind,
+        awaitingInput: item.awaitingInput,
+        status: item.status,
+        updatedAt: item.updatedAt,
+      },
+    });
+  }
+
+  // Pass 2: assemble per-bot profiles with pure coding tasks + bidirectional collaborations.
+  for (const { environmentId, snapshot: data } of snapshots) {
+    const statusByChannel = new Map<BotChannelId, BotChannelStatus>();
+    for (const s of data.statuses) {
+      statusByChannel.set(s.channelId, s);
+    }
+
+    for (const profile of data.profiles) {
+      const ownChannels = data.channels
+        .filter((ch) => ch.botId === profile.id)
+        .map((channel) => ({ channel, status: statusByChannel.get(channel.id) ?? null }));
+      const ownChannelIds = new Set(ownChannels.map((item) => item.channel.id));
+
+      // Pure cross-project coding tasks: exclude bot collaborations and workspace-internal subagents.
+      const codingTasks = data.dispatchedThreads.filter((d) => {
+        if (d.botId !== profile.id || d.kind === "bot_collaboration") return false;
+        const targetEnv = d.targetEnvironmentId ?? environmentId;
+        const isWorkspaceInternalSubagent =
+          targetEnv === environmentId && d.targetProjectId === profile.workspaceProjectId;
+        return !isWorkspaceInternalSubagent;
+      });
+
+      const botCollaborations: Array<ScopedBotCollaboration> = [];
+      for (const collab of collaborationsByThreadKey.values()) {
+        const isOutbound =
+          collab.callerBotId === profile.id && collab.callerEnvironmentId === environmentId;
+        const isInbound =
+          collab.targetBotId === profile.id && collab.targetEnvironmentId === environmentId;
+        if (isOutbound) {
+          botCollaborations.push({ ...collab, direction: "outbound" });
+        } else if (isInbound) {
+          botCollaborations.push({ ...collab, direction: "inbound" });
+        }
+      }
+      botCollaborations.sort((a, b) => {
+        const aActive = a.status === "running" || a.awaitingInput ? 1 : 0;
+        const bActive = b.status === "running" || b.awaitingInput ? 1 : 0;
+        if (aActive !== bActive) return bActive - aActive;
+        return b.updatedAt.localeCompare(a.updatedAt);
+      });
+
+      // Compatibility list: coding tasks + deduplicated collaborations.
+      const compatById = new Map<string, BotDispatchedThreadSummary>();
+      for (const task of codingTasks) {
+        compatById.set(
+          botScopedKey(task.targetEnvironmentId ?? environmentId, task.childThreadId),
+          task,
+        );
+      }
+      for (const collab of botCollaborations) {
+        compatById.set(botScopedKey(collab.targetEnvironmentId, collab.childThreadId), collab.raw);
+      }
+      const dispatchedThreads = [...compatById.values()].sort((a, b) =>
+        b.updatedAt.localeCompare(a.updatedAt),
+      );
+
+      bots.push({
+        environmentId,
+        profile,
+        channels: ownChannels,
+        bindings: data.bindings.filter((b) => b.botId === profile.id),
+        codingTasks,
+        collaborations: botCollaborations,
+        dispatchedThreads,
+        pendingPairings: data.pendingPairings.filter((p) => ownChannelIds.has(p.channelId)),
+        pendingEscalations: data.pendingEscalations.filter((e) => e.botId === profile.id),
+      });
+    }
+  }
+
+  return {
+    bots,
+    rooms,
+    pendingPairings,
+    pendingEscalations,
+    workspaceProjectKeys,
+    threadBadges,
+    collaborationsByThreadKey,
+    attentionCount: pendingPairings.length + pendingEscalations.length,
+  };
 }
 
 export function createBotAtoms<R, E>(input: {
@@ -92,20 +459,11 @@ export function createBotAtoms<R, E>(input: {
   const sessions = createEnvironmentSessionAtoms(input.runtime);
 
   const aggregated = Atom.make<AggregatedBotState>((get) => {
-    const bots: Array<ScopedBotProfile> = [];
-    const rooms: Array<ScopedBotRoom> = [];
-    const pendingPairings: Array<{
+    const connectedSnapshots: Array<{
       readonly environmentId: EnvironmentId;
-      readonly pairing: BotPairingRequest;
-      readonly channelName: string;
+      readonly environmentLabel: string | null;
+      readonly snapshot: BotSnapshot;
     }> = [];
-    const pendingEscalations: Array<{
-      readonly environmentId: EnvironmentId;
-      readonly escalation: BotEscalationRequest;
-      readonly botName: string;
-    }> = [];
-    const workspaceProjectKeys = new Set<string>();
-    const threadBadges = new Map<string, BotThreadBadge>();
 
     for (const [environmentId, entry] of get(input.catalog).entries) {
       if (!entry.enabled) continue;
@@ -118,86 +476,14 @@ export function createBotAtoms<R, E>(input: {
       }
       const result = get(snapshot({ environmentId, input: {} }));
       if (!AsyncResult.isSuccess(result)) continue;
-      const data = result.value;
-
-      const statusByChannel = new Map<BotChannelId, BotChannelStatus>();
-      for (const s of data.statuses) {
-        statusByChannel.set(s.channelId, s);
-      }
-      const channelById = new Map<BotChannelId, BotChannel>();
-      for (const ch of data.channels) {
-        channelById.set(ch.id, ch);
-      }
-      const profileById = new Map<BotId, BotProfile>();
-      for (const profile of data.profiles) {
-        profileById.set(profile.id, profile);
-        workspaceProjectKeys.add(botScopedKey(environmentId, profile.workspaceProjectId));
-      }
-
-      for (const p of data.pendingPairings) {
-        pendingPairings.push({
-          environmentId,
-          pairing: p,
-          channelName: channelById.get(p.channelId)?.name ?? p.channelId,
-        });
-      }
-      for (const esc of data.pendingEscalations) {
-        pendingEscalations.push({
-          environmentId,
-          escalation: esc,
-          botName: profileById.get(esc.botId)?.name ?? esc.botId,
-        });
-      }
-
-      for (const b of data.bindings) {
-        const ch = channelById.get(b.channelId);
-        const prof = profileById.get(b.botId);
-        if (!ch || !prof) continue;
-        threadBadges.set(botScopedKey(environmentId, b.threadId), {
-          environmentId,
-          botId: prof.id,
-          botName: prof.name,
-          channelId: ch.id,
-          channelName: ch.name,
-          channelKind: ch.kind,
-          binding: b,
-          status: statusByChannel.get(ch.id) ?? null,
-        });
-      }
-
-      for (const profile of data.profiles) {
-        const ownChannels = data.channels
-          .filter((ch) => ch.botId === profile.id)
-          .map((channel) => ({ channel, status: statusByChannel.get(channel.id) ?? null }));
-        const ownChannelIds = new Set(ownChannels.map((item) => item.channel.id));
-        bots.push({
-          environmentId,
-          profile,
-          channels: ownChannels,
-          bindings: data.bindings.filter((b) => b.botId === profile.id),
-          dispatchedThreads: data.dispatchedThreads.filter((d) => d.botId === profile.id),
-          pendingPairings: data.pendingPairings.filter((p) => ownChannelIds.has(p.channelId)),
-          pendingEscalations: data.pendingEscalations.filter((e) => e.botId === profile.id),
-        });
-      }
-
-      for (const room of data.rooms) {
-        const members = room.memberBotIds
-          .map((id) => profileById.get(id))
-          .filter((entry): entry is BotProfile => entry !== undefined);
-        rooms.push({ environmentId, room, members });
-      }
+      connectedSnapshots.push({
+        environmentId,
+        environmentLabel: Option.isSome(entry.profile) ? entry.profile.value.label : null,
+        snapshot: result.value,
+      });
     }
 
-    return {
-      bots,
-      rooms,
-      pendingPairings,
-      pendingEscalations,
-      workspaceProjectKeys,
-      threadBadges,
-      attentionCount: pendingPairings.length + pendingEscalations.length,
-    };
+    return aggregateBotSnapshots(connectedSnapshots);
   }).pipe(Atom.withLabel("bots:aggregated"));
 
   const upsertProfile = createEnvironmentRpcCommand(input.runtime, {

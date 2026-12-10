@@ -461,22 +461,44 @@ export function BotSidebarList({ searchQuery = "" }: { readonly searchQuery?: st
                 (shell.projectId === item.profile.workspaceProjectId ||
                   bindingThreadIds.has(shell.id)),
             );
-            const dispatchedShells = item.dispatchedThreads.flatMap((task) => {
-              const targetEnv = task.targetEnvironmentId ?? item.environmentId;
-              const shell = shellByKey.get(`${targetEnv}:${task.childThreadId}`);
-              return shell ? [shell] : [];
-            });
+            const dispatchedShells = [
+              ...item.codingTasks.flatMap((task) => {
+                const targetEnv = task.targetEnvironmentId ?? item.environmentId;
+                const shell = shellByKey.get(`${targetEnv}:${task.childThreadId}`);
+                return shell ? [shell] : [];
+              }),
+              ...item.collaborations.flatMap((collab) => {
+                const shell = shellByKey.get(
+                  `${collab.targetEnvironmentId}:${collab.childThreadId}`,
+                );
+                return shell ? [shell] : [];
+              }),
+            ];
             const relatedShells = [...botThreads, ...dispatchedShells];
-            const approvalShellCount = relatedShells.filter(
+            const relatedShellByKey = new Map(
+              relatedShells.map((shell) => [`${shell.environmentId}:${shell.id}`, shell] as const),
+            );
+            const dedupedRelatedShells = [...relatedShellByKey.values()];
+            const approvalShellCount = dedupedRelatedShells.filter(
               (shell) => shell.hasPendingApprovals,
             ).length;
-            const userInputShellCount = relatedShells.filter(
+            const userInputShellCount = dedupedRelatedShells.filter(
               (shell) => !shell.hasPendingApprovals && shell.hasPendingUserInput,
             ).length;
+            const remoteCollabAwaitingCount = item.collaborations.filter((collab) => {
+              if (!collab.awaitingInput) return false;
+              const shell = relatedShellByKey.get(
+                `${collab.targetEnvironmentId}:${collab.childThreadId}`,
+              );
+              return !(shell?.hasPendingApprovals || shell?.hasPendingUserInput);
+            }).length;
             const pendingGovernanceCount =
               item.pendingPairings.length + item.pendingEscalations.length;
             const totalAlertCount =
-              approvalShellCount + userInputShellCount + pendingGovernanceCount;
+              approvalShellCount +
+              userInputShellCount +
+              remoteCollabAwaitingCount +
+              pendingGovernanceCount;
 
             const isBotThreadWorking = botThreads.some((shell) => {
               const runStatus = shell.latestRun?.status;
@@ -491,18 +513,31 @@ export function BotSidebarList({ searchQuery = "" }: { readonly searchQuery?: st
             const connectedChannels = item.channels.filter(
               (c) => c.status?.state === "connected",
             ).length;
-            const runningTasks = item.dispatchedThreads.filter((t) => {
-              if (t.status !== "running") return false;
+            const isActiveRunStatus = (
+              status: string | undefined,
+              fallbackRunning: boolean,
+            ): boolean => {
+              if (!fallbackRunning) return false;
+              return (
+                status !== "completed" &&
+                status !== "failed" &&
+                status !== "cancelled" &&
+                status !== "interrupted"
+              );
+            };
+            const runningCodingCount = item.codingTasks.filter((t) => {
               const targetEnv = t.targetEnvironmentId ?? item.environmentId;
               const runStatus = shellByKey.get(`${targetEnv}:${t.childThreadId}`)?.latestRun
                 ?.status;
-              return (
-                runStatus !== "completed" &&
-                runStatus !== "failed" &&
-                runStatus !== "cancelled" &&
-                runStatus !== "interrupted"
-              );
+              return isActiveRunStatus(runStatus, t.status === "running");
             }).length;
+            const runningCollabCount = item.collaborations.filter((collab) => {
+              const runStatus = shellByKey.get(
+                `${collab.targetEnvironmentId}:${collab.childThreadId}`,
+              )?.latestRun?.status;
+              return isActiveRunStatus(runStatus, collab.status === "running");
+            }).length;
+            const runningTasks = runningCodingCount + runningCollabCount;
             const isSelected =
               item.profile.workspaceProjectId !== null &&
               decodedPathname.includes(item.profile.workspaceProjectId);
@@ -557,7 +592,9 @@ export function BotSidebarList({ searchQuery = "" }: { readonly searchQuery?: st
                     ) : null}
                   </div>
                   <div className="flex items-center gap-1.5 text-2xs text-muted-foreground">
-                    {approvalShellCount > 0 || pendingGovernanceCount > 0 ? (
+                    {approvalShellCount > 0 ||
+                    remoteCollabAwaitingCount > 0 ||
+                    pendingGovernanceCount > 0 ? (
                       <>
                         <ShieldAlertIcon className="size-3 shrink-0 text-warning" />
                         <span className="truncate font-medium text-warning-foreground">

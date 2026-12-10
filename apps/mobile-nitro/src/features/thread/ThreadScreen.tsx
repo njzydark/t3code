@@ -1,5 +1,7 @@
 import { resolveThreadRequest } from "@t3tools/client-runtime/state/thread-status";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
+import { botScopedKey } from "@t3tools/client-runtime/state/bots";
+import { botClients } from "../../state/bots.ts";
 import {
   resolveThreadWorkingStartedAt,
   type ThreadStructure,
@@ -2048,6 +2050,21 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
     pendingEntry === null &&
     !historyLoading &&
     !hasMoreHistory;
+
+  const aggregatedBots = useAtomValue(botClients.aggregated);
+  const activeCollaboration =
+    aggregatedBots.collaborationsByThreadKey.get(botScopedKey(environmentId, threadId)) ?? null;
+  const collaborationSubtitle =
+    activeCollaboration === null
+      ? null
+      : activeCollaboration.callerName
+        ? activeCollaboration.callerEnvironmentLabel &&
+          activeCollaboration.callerEnvironmentId !== environmentId
+          ? m(
+              msg`Bot collaboration from ${{ caller: `${activeCollaboration.callerName} (${activeCollaboration.callerEnvironmentLabel})` }}`,
+            )
+          : m(msg`Bot collaboration from ${{ caller: activeCollaboration.callerName }}`)
+        : m(msg("Bot collaboration"));
 
   return (
     <TimelineContext.Provider value={actions}>

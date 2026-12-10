@@ -6,6 +6,7 @@ import {
   BotChannelId,
   BotChannelKind,
   BotChatKind,
+  type BotCollaborationKind,
   BotDeliveryCardStatus,
   BotDeliveryId,
   BotDeliveryOutcome,
@@ -74,11 +75,37 @@ export interface StoredDispatchedThread {
   readonly worktreePath: string | null;
   readonly kind: "coding" | "bot_collaboration";
   readonly targetBotId: BotId | null;
+  readonly callerName: string | null;
+  readonly callerBotId: BotId | null;
+  readonly callerEnvironmentId: EnvironmentId | null;
+  readonly callerEnvironmentLabel: string | null;
+  readonly collaborationKind: BotCollaborationKind | null;
+  readonly awaitingInput: boolean;
+  readonly remoteRunId: RunId | null;
   readonly hopDepth: number;
   readonly status: "running" | "completed" | "failed" | "cancelled";
   readonly createdAt: IsoDateTime;
   readonly updatedAt: IsoDateTime;
 }
+
+export type StoredDispatchedThreadInput = Omit<
+  StoredDispatchedThread,
+  | "callerName"
+  | "callerBotId"
+  | "callerEnvironmentId"
+  | "callerEnvironmentLabel"
+  | "collaborationKind"
+  | "awaitingInput"
+  | "remoteRunId"
+> & {
+  readonly callerName?: string | null;
+  readonly callerBotId?: BotId | null;
+  readonly callerEnvironmentId?: EnvironmentId | null;
+  readonly callerEnvironmentLabel?: string | null;
+  readonly collaborationKind?: BotCollaborationKind | null;
+  readonly awaitingInput?: boolean;
+  readonly remoteRunId?: RunId | null;
+};
 
 export interface StoredEscalation extends BotEscalationRequest {
   readonly bindingId: BotBindingId;
@@ -175,6 +202,13 @@ interface DispatchedRow {
   readonly worktree_path: string | null;
   readonly kind: string | null;
   readonly target_bot_id: string | null;
+  readonly caller_name?: string | null;
+  readonly caller_bot_id?: string | null;
+  readonly caller_environment_id?: string | null;
+  readonly caller_environment_label?: string | null;
+  readonly collaboration_kind?: string | null;
+  readonly awaiting_input?: number | null;
+  readonly remote_run_id?: string | null;
   readonly hop_depth: number | null;
   readonly status: string;
   readonly created_at: string;
@@ -380,6 +414,25 @@ const toDispatched = (row: DispatchedRow): StoredDispatchedThread => ({
   worktreePath: row.worktree_path,
   kind: row.kind === "bot_collaboration" ? "bot_collaboration" : "coding",
   targetBotId: row.target_bot_id === null ? null : BotId.make(row.target_bot_id),
+  callerName: row.caller_name ?? null,
+  callerBotId:
+    row.caller_bot_id === undefined || row.caller_bot_id === null
+      ? null
+      : BotId.make(row.caller_bot_id),
+  callerEnvironmentId:
+    row.caller_environment_id === undefined || row.caller_environment_id === null
+      ? null
+      : EnvironmentId.make(row.caller_environment_id),
+  callerEnvironmentLabel: row.caller_environment_label ?? null,
+  collaborationKind:
+    row.collaboration_kind === "question" || row.collaboration_kind === "handoff"
+      ? row.collaboration_kind
+      : null,
+  awaitingInput: row.awaiting_input === 1,
+  remoteRunId:
+    row.remote_run_id === undefined || row.remote_run_id === null
+      ? null
+      : RunId.make(row.remote_run_id),
   hopDepth: typeof row.hop_depth === "number" && row.hop_depth >= 0 ? row.hop_depth : 0,
   status:
     row.status === "completed" || row.status === "failed" || row.status === "cancelled"
@@ -496,7 +549,7 @@ export class BotStore extends Context.Service<
     ) => Effect.Effect<Option.Option<BotPairingRequest>, BotStoreError>;
 
     readonly upsertDispatchedThread: (
-      entry: StoredDispatchedThread,
+      entry: StoredDispatchedThreadInput,
     ) => Effect.Effect<void, BotStoreError>;
     readonly getDispatchedThread: (
       childThreadId: ThreadId,
@@ -505,6 +558,9 @@ export class BotStore extends Context.Service<
       rootThreadId: ThreadId,
     ) => Effect.Effect<ReadonlyArray<StoredDispatchedThread>, BotStoreError>;
     readonly listRecentDispatchedThreads: (
+      limit?: number,
+    ) => Effect.Effect<ReadonlyArray<StoredDispatchedThread>, BotStoreError>;
+    readonly listRecentCollaborations: (
       limit?: number,
     ) => Effect.Effect<ReadonlyArray<StoredDispatchedThread>, BotStoreError>;
     readonly listExpiredWorktrees: (
@@ -712,6 +768,13 @@ const ensureBotSchema = Effect.fn("BotStore.ensureBotSchema")(function* (sql: Sq
       worktree_path TEXT,
       kind TEXT NOT NULL DEFAULT 'coding',
       target_bot_id TEXT,
+      caller_name TEXT,
+      caller_bot_id TEXT,
+      caller_environment_id TEXT,
+      caller_environment_label TEXT,
+      collaboration_kind TEXT,
+      awaiting_input INTEGER NOT NULL DEFAULT 0,
+      remote_run_id TEXT,
       hop_depth INTEGER NOT NULL DEFAULT 0,
       status TEXT NOT NULL DEFAULT 'running',
       created_at TEXT NOT NULL,
@@ -737,6 +800,27 @@ const ensureBotSchema = Effect.fn("BotStore.ensureBotSchema")(function* (sql: Sq
   }
   if (!colNames.has("title")) {
     yield* sql`ALTER TABLE bot_dispatched_threads ADD COLUMN title TEXT`;
+  }
+  if (!colNames.has("caller_name")) {
+    yield* sql`ALTER TABLE bot_dispatched_threads ADD COLUMN caller_name TEXT`;
+  }
+  if (!colNames.has("caller_bot_id")) {
+    yield* sql`ALTER TABLE bot_dispatched_threads ADD COLUMN caller_bot_id TEXT`;
+  }
+  if (!colNames.has("caller_environment_id")) {
+    yield* sql`ALTER TABLE bot_dispatched_threads ADD COLUMN caller_environment_id TEXT`;
+  }
+  if (!colNames.has("caller_environment_label")) {
+    yield* sql`ALTER TABLE bot_dispatched_threads ADD COLUMN caller_environment_label TEXT`;
+  }
+  if (!colNames.has("collaboration_kind")) {
+    yield* sql`ALTER TABLE bot_dispatched_threads ADD COLUMN collaboration_kind TEXT`;
+  }
+  if (!colNames.has("awaiting_input")) {
+    yield* sql`ALTER TABLE bot_dispatched_threads ADD COLUMN awaiting_input INTEGER NOT NULL DEFAULT 0`;
+  }
+  if (!colNames.has("remote_run_id")) {
+    yield* sql`ALTER TABLE bot_dispatched_threads ADD COLUMN remote_run_id TEXT`;
   }
   const botIdCol = dispatchedCols.find((c) => c.name === "bot_id");
   if (botIdCol && botIdCol.notnull === 1) {
@@ -1269,13 +1353,15 @@ const make = Effect.gen(function* () {
   });
 
   const upsertDispatchedThread = Effect.fn("BotStore.upsertDispatchedThread")(function* (
-    entry: StoredDispatchedThread,
+    entry: StoredDispatchedThreadInput,
   ) {
     yield* sql`
       INSERT INTO bot_dispatched_threads (
         child_thread_id, bot_id, channel_id, binding_id, root_thread_id,
         target_project_id, target_environment_id, target_environment_label, title,
-        worktree_path, kind, target_bot_id, hop_depth, status, created_at, updated_at
+        worktree_path, kind, target_bot_id, caller_name, caller_bot_id,
+        caller_environment_id, caller_environment_label, collaboration_kind,
+        awaiting_input, remote_run_id, hop_depth, status, created_at, updated_at
       ) VALUES (
         ${entry.childThreadId},
         ${entry.botId},
@@ -1289,6 +1375,13 @@ const make = Effect.gen(function* () {
         ${entry.worktreePath},
         ${entry.kind},
         ${entry.targetBotId},
+        ${entry.callerName ?? null},
+        ${entry.callerBotId ?? null},
+        ${entry.callerEnvironmentId ?? null},
+        ${entry.callerEnvironmentLabel ?? null},
+        ${entry.collaborationKind ?? null},
+        ${entry.awaitingInput ? 1 : 0},
+        ${entry.remoteRunId ?? null},
         ${entry.hopDepth},
         ${entry.status},
         ${entry.createdAt},
@@ -1301,7 +1394,14 @@ const make = Effect.gen(function* () {
         title = COALESCE(excluded.title, bot_dispatched_threads.title),
         worktree_path = excluded.worktree_path,
         kind = excluded.kind,
-        target_bot_id = excluded.target_bot_id,
+        target_bot_id = COALESCE(excluded.target_bot_id, bot_dispatched_threads.target_bot_id),
+        caller_name = COALESCE(excluded.caller_name, bot_dispatched_threads.caller_name),
+        caller_bot_id = COALESCE(excluded.caller_bot_id, bot_dispatched_threads.caller_bot_id),
+        caller_environment_id = COALESCE(excluded.caller_environment_id, bot_dispatched_threads.caller_environment_id),
+        caller_environment_label = COALESCE(excluded.caller_environment_label, bot_dispatched_threads.caller_environment_label),
+        collaboration_kind = COALESCE(excluded.collaboration_kind, bot_dispatched_threads.collaboration_kind),
+        awaiting_input = excluded.awaiting_input,
+        remote_run_id = COALESCE(excluded.remote_run_id, bot_dispatched_threads.remote_run_id),
         hop_depth = excluded.hop_depth,
         updated_at = excluded.updated_at
     `.pipe(wrap("upsertDispatchedThread"));
@@ -1350,6 +1450,18 @@ const make = Effect.gen(function* () {
       ORDER BY updated_at DESC
       LIMIT ${limit}
     `.pipe(wrap("listRecentDispatchedThreads"));
+    return rows.map(toDispatched);
+  });
+
+  const listRecentCollaborations = Effect.fn("BotStore.listRecentCollaborations")(function* (
+    limit = 40,
+  ) {
+    const rows = yield* sql<DispatchedRow>`
+      SELECT * FROM bot_dispatched_threads
+      WHERE kind = 'bot_collaboration'
+      ORDER BY updated_at DESC
+      LIMIT ${limit}
+    `.pipe(wrap("listRecentCollaborations"));
     return rows.map(toDispatched);
   });
 
@@ -1596,6 +1708,7 @@ const make = Effect.gen(function* () {
     getDispatchedThread,
     listDispatchedByRoot,
     listRecentDispatchedThreads,
+    listRecentCollaborations,
     listExpiredWorktrees,
     countRunningForTargetBot,
     listCollaborationChildThreadIds,
