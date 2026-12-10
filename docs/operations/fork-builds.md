@@ -42,11 +42,14 @@ upstream baseline and omits patch-equivalent commits already in the last release
 ## Run Builds
 
 Run **Fork Release** manually from `codex/build` to select components and create
-a release draft on GitHub-hosted runners. The mobile and Relay workflows are
-reusable builders, not separate manual entry points. The desktop/CLI/web workflow
-also retains its standalone artifact-build entry point. These workflows do not
-publish to npm, submit to app stores, deploy to a cluster, or use the upstream's
-signing, Expo, or Cloudflare credentials.
+a release draft. Linux builds run on GitHub-hosted `ubuntu-24.04` runners, while
+macOS desktop and iOS builds support an online self-hosted Apple Silicon Mac
+runner (`macos_runner: auto`, falling back automatically to GitHub-hosted
+`macos-26`, or forced via `self-hosted` / `github`). The mobile and Relay
+workflows are reusable builders, not separate manual entry points. The
+desktop/CLI/web workflow also retains its standalone artifact-build entry point.
+These workflows do not publish to npm, deploy to a cluster, or use the
+upstream's signing, Expo, or Cloudflare credentials.
 
 Inherited upstream workflows are disabled in this fork's Actions settings because
 they use maintainer runners and services. Their files stay in the repository.
@@ -60,16 +63,28 @@ are intermediate artifacts, not installable applications.
 
 ### Publish a Fork Release
 
-Run **Fork Release** on `codex/build`. Choose the desktop/CLI/web target and
-mobile platforms, whether to include Relay archives, and optionally publish the
-Relay images to GHCR. The defaults include all currently supported targets;
-Windows and additional architectures are still not supported. Add user-facing
-changes in `notes`, or edit them in the resulting draft.
+Run **Fork Release** on `codex/build`. By default it builds the personal release
+set:
+
+- `target: macos-cli-web` (macOS arm64 desktop DMG + Linux x64 standalone CLI + static web; Linux desktop AppImage and Windows are off)
+- `mobile: ios` with `ios_testflight: true` (signed iOS IPA uploaded to TestFlight; Android is off)
+- `relay: true` with `publish_relay: true` (Relay `core` / `web` archives plus GHCR push)
+- `macos_runner: auto` (uses an online self-hosted macOS ARM64 runner with label `macos-build` / `ios` when available, otherwise automatically falls back to GitHub-hosted `macos-26`)
+
+Set repository Actions secret `RUNNER_DISCOVERY_TOKEN` to a fine-grained PAT
+with **Administration: Read** on the fork so `macos_runner: auto` can query
+`/repos/<owner>/<repo>/actions/runners`. Without that secret, `auto` safely
+falls back to `macos-26` (you can still choose `macos_runner: self-hosted` or
+`github` explicitly).
+
+Add user-facing changes in `notes`, or edit them in the resulting draft.
 
 Use these selections for component-only releases:
 
 | Components                       | `target`        | `mobile`  | `relay`  |
 | -------------------------------- | --------------- | --------- | -------- |
+| Default personal release         | `macos-cli-web` | `ios`     | enabled  |
+| All supported platforms          | `all`           | `all`     | enabled  |
 | Relay only                       | `none`          | `none`    | enabled  |
 | iOS only                         | `none`          | `ios`     | disabled |
 | Android only                     | `none`          | `android` | disabled |
@@ -165,17 +180,34 @@ CLI for WSL; do not replace that requirement with a cross-platform ZIP.
 
 ### iOS and Android
 
-Select `mobile: ios`, `android`, or `all` in **Fork Release** to build an unsigned
-iOS device IPA or an Android release APK, or both. Production package IDs are preserved. Expo OTA updates are disabled
-in the native build, and JavaScript is embedded; neither Metro nor an Expo
-account is needed to run the installed application.
+Select `mobile: ios`, `android`, or `all` in **Fork Release** to build an iOS
+device IPA or an Android release APK, or both. Expo OTA updates are disabled in
+the native build, and JavaScript is embedded; neither Metro nor an Expo account
+is needed to run the installed application.
 
-The iOS IPA needs re-signing with your own installation tool. Available
-capabilities and extensions depend on the profile used for re-signing; an
-unsigned archive does not guarantee every entitlement is available to a free
-Apple account. The workflow pins Xcode and the device SDK and fails explicitly
-if the runner no longer supplies them. See
-[mobile build details](../../scripts/fork/mobile.md).
+With `ios_testflight: true` (default), iOS builds use the custom bundle ID
+(`vars.T3CODE_IOS_BUNDLE_ID`, default `com.njzydark.t3code`) and Apple Team ID
+(`vars.T3CODE_IOS_TEAM_ID`, default `QNA45M2ZL8`), sign the main app and widget /
+sharing extensions for App Store Connect, verify the signed IPA, and upload it
+to TestFlight:
+
+- **Self-hosted Mac runner**: automatically reuses the local Apple Distribution
+  signing identity in Keychain, installed App Store provisioning profiles in
+  `~/Library/MobileDevice/Provisioning Profiles/`, and local App Store Connect
+  credentials in `~/.appstoreconnect/t3code-asc.json` +
+  `~/.appstoreconnect/private_keys/AuthKey_<keyId>.p8`.
+- **GitHub-hosted `macos-26` fallback (or explicit secrets override)**: set
+  repository secrets `APPLE_CERTIFICATE_P12_BASE64`,
+  `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ASC_KEY_ID`, `APPLE_ASC_ISSUER_ID`, and
+  `APPLE_ASC_KEY_P8_BASE64` (plus optional
+  `APPLE_PROVISIONING_PROFILES_TAR_BASE64` for manual profiles; otherwise Xcode
+  uses `-allowProvisioningUpdates` with the App Store Connect API key).
+
+Set `ios_testflight: false` to build an unsigned `com.t3tools.t3code` iOS IPA
+that requires re-signing with your own installation tool. GitHub-hosted
+`macos-26` keeps the pinned Xcode 26.6 / iOS SDK 26.5 check; self-hosted macOS
+runners use their installed Xcode after validating React Native's minimum Xcode
+version. See [mobile build details](../../scripts/fork/mobile.md).
 
 For Android updates that preserve app data, configure all four repository
 Actions secrets:

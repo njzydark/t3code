@@ -11,7 +11,13 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { createBuildConfig } from "../build-desktop-artifact.ts";
 import { disableBundledUpdater, packagingEnvironment, updaterGuard } from "./desktop-build.ts";
-import { buildPlan, repoRoot, validateVersion, writeProvenance } from "./prepare-build.ts";
+import {
+  buildPlan,
+  parseRunnerTarget,
+  repoRoot,
+  validateVersion,
+  writeProvenance,
+} from "./prepare-build.ts";
 
 it("validates versions and chooses only supported native targets", () => {
   for (const version of ["0.1.6", "1.2.3-fork.42.1", "1.2.3-alpha-1+build.01"]) {
@@ -51,6 +57,28 @@ it("validates versions and chooses only supported native targets", () => {
   const web = buildPlan("web", "", "0.1.6");
   assert.isTrue(web.web);
   assert.isFalse(web.bundle || web.cli);
+  const macosCliWeb = buildPlan(
+    "macos-cli-web",
+    "",
+    "0.1.6",
+    "42",
+    "1",
+    parseRunnerTarget('["self-hosted","macOS","ARM64","macos-build"]'),
+  );
+  assert.deepEqual(
+    macosCliWeb.desktop.map(({ target, runner, arch }) => ({ target, runner, arch })),
+    [
+      {
+        target: "desktop-macos-arm64",
+        runner: ["self-hosted", "macOS", "ARM64", "macos-build"],
+        arch: "arm64",
+      },
+    ],
+  );
+  assert.isTrue(macosCliWeb.cli && macosCliWeb.web && macosCliWeb.bundle);
+  assert.equal(parseRunnerTarget(undefined), "macos-26");
+  assert.equal(parseRunnerTarget('"macos-26"'), "macos-26");
+  assert.throws(() => parseRunnerTarget("[]"));
   assert.throws(() => buildPlan("desktop-win-x64", "", "0.1.6"));
 });
 

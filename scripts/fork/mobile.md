@@ -36,24 +36,23 @@ These builds cannot coexist with another installation using the same package
 identity. They cannot upgrade an official Android installation signed by its
 publisher. Back up anything needed before uninstalling an existing app.
 
-## iOS: unsigned device IPA
+## iOS: signed TestFlight IPA or unsigned device IPA
 
 The standard GitHub `macos-26` runner is pinned to
 `/Applications/Xcode_26.6.app/Contents/Developer`, Xcode 26.6 / device SDK 26.5.
-This matches the previously working local toolchain. Availability was checked
-against the [ARM64 runner image inventory](https://github.com/actions/runner-images/blob/main/images/macos/macos-26-arm64-Readme.md#xcode).
-The upstream EAS configuration currently requests a newer image; this workflow
-does not use EAS. Newer SDK-only code guarded in native sources stays guarded.
-The build fails if the pinned toolchain disappears, SDK versions change, or
-installed React Native requires newer Xcode. Do not lower native deployment
-targets or remove SDK guards to make CI green. The app config currently requires
-iOS 18.0; linked modules can impose a higher effective minimum. CocoaPods and
-Xcode also enforce native dependency requirements.
+Self-hosted Apple Silicon macOS runners use their active Xcode (`xcode-select -p`)
+while still enforcing React Native's minimum supported Xcode version.
 
-This is an **arm64 device** Release build, not a simulator app. All signing and
-provisioning are disabled with Xcode build flags, including the official
-development team. The `.app` is placed under `Payload/` and zipped directly;
-there is no App Store export or Apple certificate/provisioning secret.
+- **TestFlight mode (`ios_testflight: true`)**: builds with `T3CODE_IOS_BUNDLE_ID`
+  (default `com.njzydark.t3code`) and `T3CODE_IOS_TEAM_ID` (default `QNA45M2ZL8`),
+  archives and exports an App Store signed IPA (reusing local Keychain,
+  App Store provisioning profiles, and `~/.appstoreconnect/t3code-asc.json` on
+  self-hosted macOS, or `APPLE_*` repository secrets on any runner), verifies
+  main app and extension signatures/profiles, and uploads to TestFlight via
+  `xcrun altool --upload-app`.
+- **Unsigned mode (`ios_testflight: false`)**: keeps upstream `com.t3tools.t3code`,
+  disables signing and provisioning, zips `Payload/T3Code.app`, and verifies
+  absence of signatures/profiles so you can re-sign with your own tool.
 
 **An unsigned IPA is not directly installable.** Use your own signing tool and
 identity to re-sign it (including nested frameworks/extensions) and provision

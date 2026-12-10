@@ -15,6 +15,12 @@ on:
       version:
         type: string
         default: ""
+      ios_runner:
+        type: string
+        default: '"macos-26"'
+      ios_testflight:
+        type: boolean
+        default: false
     secrets:
       ANDROID_KEYSTORE_BASE64:
         required: false
@@ -23,6 +29,20 @@ on:
       ANDROID_KEY_ALIAS:
         required: false
       ANDROID_KEY_PASSWORD:
+        required: false
+      APPLE_CERTIFICATE_P12_BASE64:
+        required: false
+      APPLE_CERTIFICATE_PASSWORD:
+        required: false
+      APPLE_PROVISIONING_PROFILES_TAR_BASE64:
+        required: false
+      APPLE_ASC_KEY_ID:
+        required: false
+      APPLE_ASC_ISSUER_ID:
+        required: false
+      APPLE_ASC_KEY_P8_BASE64:
+        required: false
+      APPLE_KEYCHAIN_PASSWORD:
         required: false
 
 permissions:
@@ -42,7 +62,7 @@ jobs:
       fail-fast: false
       matrix:
         target: ${{ fromJSON(inputs.target == 'all' && '["ios","android"]' || format('["{0}"]', inputs.target)) }}
-    runs-on: ${{ matrix.target == 'ios' && 'macos-26' || 'ubuntu-24.04' }}
+    runs-on: ${{ fromJSON(matrix.target == 'ios' && (inputs.ios_runner || '"macos-26"') || '"ubuntu-24.04"') }}
     timeout-minutes: 120
     env:
       CI: "1"
@@ -54,6 +74,7 @@ jobs:
       NODE_OPTIONS: --max-old-space-size=4096
       MOBILE_BUILD_NUMBER: ${{ inputs.build_number || github.run_number }}
       FORK_IOS_BUILD_NUMBER: ${{ inputs.ios_build_number }}
+      FORK_IOS_TESTFLIGHT: ${{ inputs.ios_testflight }}
       T3CODE_MOBILE_VERSION: ${{ inputs.version }}
       CCACHE_BASEDIR: ${{ github.workspace }}
       CCACHE_MAXSIZE: 1G
@@ -66,6 +87,7 @@ jobs:
           GIT_TERMINAL_PROMPT: "0"
         run: |
           set -euo pipefail
+          find . -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
           git init .
           git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
           git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
@@ -73,7 +95,7 @@ jobs:
           git -c checkout.workers=0 checkout --detach FETCH_HEAD
 
       - name: Select pinned Xcode
-        if: matrix.target == 'ios'
+        if: matrix.target == 'ios' && runner.environment != 'self-hosted'
         run: |
           test -d /Applications/Xcode_26.6.app/Contents/Developer || {
             echo '::error::macos-26 no longer supplies Xcode 26.6. Review scripts/fork/mobile.md before updating the pin.'
@@ -113,7 +135,13 @@ jobs:
               sudo apt-get install -y --no-install-recommends ccache
             fi
           fi
-          echo "CCACHE_DIR=$RUNNER_TEMP/fork-mobile-ccache" >> "$GITHUB_ENV"
+          if [[ "${RUNNER_ENVIRONMENT:-}" == self-hosted ]]; then
+            cache_dir="$HOME/.cache/t3code-fork-mobile-ccache"
+            mkdir -p "$cache_dir"
+            echo "CCACHE_DIR=$cache_dir" >> "$GITHUB_ENV"
+          else
+            echo "CCACHE_DIR=$RUNNER_TEMP/fork-mobile-ccache" >> "$GITHUB_ENV"
+          fi
           ccache --version
 
       - name: Resolve native cache toolchain
@@ -159,7 +187,7 @@ jobs:
           key: fork-mobile-sdk-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.native.outputs.sdk }}
 
       - name: Cache CocoaPods and React Native downloads
-        if: matrix.target == 'ios'
+        if: matrix.target == 'ios' && runner.environment != 'self-hosted'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
@@ -172,6 +200,7 @@ jobs:
 
       # Commit-specific keys let immutable caches accumulate new object files.
       - name: Cache native compiler objects
+        if: runner.environment != 'self-hosted'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ runner.temp }}/fork-mobile-ccache
@@ -185,8 +214,19 @@ jobs:
       - name: Check packaging helpers
         run: python3 -B scripts/fork/mobile_test.py
 
-      - name: Build unsigned iOS device IPA
+      - name: Build iOS device IPA
         if: matrix.target == 'ios'
+        env:
+          T3CODE_IOS_BUNDLE_ID: ${{ vars.T3CODE_IOS_BUNDLE_ID }}
+          T3CODE_IOS_TEAM_ID: ${{ vars.T3CODE_IOS_TEAM_ID }}
+          APPLE_KEYCHAIN_NAME: ${{ vars.APPLE_KEYCHAIN_NAME }}
+          APPLE_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_PROVISIONING_PROFILES_TAR_BASE64: ${{ secrets.APPLE_PROVISIONING_PROFILES_TAR_BASE64 }}
+          APPLE_ASC_KEY_ID: ${{ secrets.APPLE_ASC_KEY_ID }}
+          APPLE_ASC_ISSUER_ID: ${{ secrets.APPLE_ASC_ISSUER_ID }}
+          APPLE_ASC_KEY_P8_BASE64: ${{ secrets.APPLE_ASC_KEY_P8_BASE64 }}
+          APPLE_KEYCHAIN_PASSWORD: ${{ secrets.APPLE_KEYCHAIN_PASSWORD }}
         run: bash scripts/fork/mobile-build.sh ios
 
       - name: Build signed Android release APK

@@ -5,26 +5,44 @@ on:
     inputs:
       target:
         type: string
-        default: all
+        default: macos-cli-web
       version:
         type: string
         required: true
       web_origin:
         type: string
         default: ""
+      macos_runner:
+        type: string
+        default: auto
+      resolved_macos_runner:
+        type: string
+        default: ""
+    secrets:
+      RUNNER_DISCOVERY_TOKEN:
+        required: false
   workflow_dispatch:
     inputs:
       target:
         description: Native artifact target (Windows is not supported; Linux desktop includes CLI)
         type: choice
-        default: all
+        default: macos-cli-web
         options:
+          - macos-cli-web
           - all
           - desktop-all
           - desktop-macos-arm64
           - desktop-linux-x64
           - cli-linux-x64
           - web
+      macos_runner:
+        description: macOS runner (auto prefers online self-hosted Mac, falls back to macos-26)
+        type: choice
+        default: auto
+        options:
+          - auto
+          - self-hosted
+          - github
       version:
         description: Optional SemVer; defaults to app-version-fork.run.attempt
         type: string
@@ -70,6 +88,7 @@ jobs:
           GIT_TERMINAL_PROMPT: "0"
         run: |
           set -euo pipefail
+          find . -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
           git init .
           git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
           git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
@@ -78,12 +97,27 @@ jobs:
       - uses: ./.github/actions/setup-ci-deps
         with:
           install: "false"
+      - id: runners
+        name: Resolve macOS runner
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RUNNER_DISCOVERY_TOKEN: ${{ secrets.RUNNER_DISCOVERY_TOKEN }}
+          RESOLVED_MACOS_RUNNER: ${{ inputs.resolved_macos_runner }}
+          MACOS_RUNNER_MODE: ${{ inputs.macos_runner || 'auto' }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$RESOLVED_MACOS_RUNNER" ]]; then
+            echo "desktop_macos_runner=$RESOLVED_MACOS_RUNNER" >> "$GITHUB_OUTPUT"
+          else
+            python3 -B scripts/fork/resolve-macos-runner.py "$MACOS_RUNNER_MODE" desktop_macos_runner:macos-build
+          fi
       - id: plan
         name: Validate dispatch and select native targets
         env:
           FORK_TARGET: ${{ inputs.target }}
           FORK_VERSION: ${{ inputs.version }}
           FORK_WEB_ORIGIN: ${{ inputs.web_origin }}
+          FORK_MACOS_RUNNER_JSON: ${{ steps.runners.outputs.desktop_macos_runner }}
         run: node scripts/fork/prepare-build.ts
 
   bundle:
@@ -102,6 +136,7 @@ jobs:
           GIT_TERMINAL_PROMPT: "0"
         run: |
           set -euo pipefail
+          find . -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
           git init .
           git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
           git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
@@ -163,6 +198,7 @@ jobs:
           GIT_TERMINAL_PROMPT: "0"
         run: |
           set -euo pipefail
+          find . -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
           git init .
           git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
           git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
@@ -218,6 +254,7 @@ jobs:
           GIT_TERMINAL_PROMPT: "0"
         run: |
           set -euo pipefail
+          find . -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
           git init .
           git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
           git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
@@ -272,6 +309,7 @@ jobs:
           GIT_TERMINAL_PROMPT: "0"
         run: |
           set -euo pipefail
+          find . -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
           git init .
           git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
           git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
