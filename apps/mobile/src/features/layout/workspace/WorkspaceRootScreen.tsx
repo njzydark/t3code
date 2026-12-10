@@ -74,7 +74,15 @@ function WorkspaceRootTitle(props: {
       : gt({ context: "screen title when every navigation tab is hidden" })`Navigation`;
   const showModeSwitcher = !settingsOpen && state.selectedTab === "threads";
   return (
-    <View style={{ width: maxWidth, minHeight: 32, justifyContent: "center" }}>
+    <View
+      pointerEvents="box-none"
+      style={{
+        width: maxWidth,
+        minHeight: 32,
+        justifyContent: "center",
+        alignItems: "flex-start",
+      }}
+    >
       <WorkspaceConnectionTitle
         brand={
           !settingsOpen && isSharedSlotTab(state.selectedTab) ? (

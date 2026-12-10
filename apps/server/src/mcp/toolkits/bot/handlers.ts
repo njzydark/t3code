@@ -1,26 +1,34 @@
 import {
   type BotError,
+  type BotId,
   type BotMcpAskResult,
+  type BotMcpCreateResult,
   type BotMcpListResult,
   type BotMcpRemoteEnvironmentError,
   type BotMcpSummary,
+  type BotMcpUpdateResult,
   type EnvironmentId,
   OrchestratorMcpFailure,
   type ThreadId,
 } from "@t3tools/contracts";
 import { formatThreadLink, hostedThreadLink } from "@t3tools/shared/threadLinks";
+import * as Digest from "effect/crypto/Digest";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Hex from "effect/encoding/Hex";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 
 import { MAX_BOT_COLLABORATION_HOPS } from "../../../bot/BotExecutionBridge.ts";
 import * as BotService from "../../../bot/BotService.ts";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
+import * as ProjectionStore from "../../../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as PeerLinks from "../../../peer/PeerLinks.ts";
 import { assertNotLinked, fencingLinkOrigin } from "../../linkOrigin.ts";
+import * as McpClientInput from "../../McpClientInput.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { readCaller } from "../../threadAccess.ts";
@@ -28,6 +36,8 @@ import { BotListTool, BotPeerAskTool, BotToolkit } from "./tools.ts";
 
 const PEER_BOT_LIST_TIMEOUT = Duration.seconds(6);
 const PEER_BOT_LIST_CONCURRENCY = 4;
+const encodeApprovalPayload = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+const textEncoder = new TextEncoder();
 
 const mapBotError = (error: BotError): OrchestratorMcpFailure => {
   switch (error.code) {
@@ -95,6 +105,8 @@ const buildHandlers = Effect.gen(function* () {
   const forwardingOpt = yield* Effect.serviceOption(PeerForwarding.PeerForwarding);
   const linksOpt = yield* Effect.serviceOption(PeerLinks.PeerLinks);
   const serverEnvOpt = yield* Effect.serviceOption(ServerEnvironment.ServerEnvironment);
+  const projectionsOpt = yield* Effect.serviceOption(ProjectionStore.ProjectionStoreV2);
+  const digestOpt = yield* Effect.serviceOption(Digest.Digest);
 
   const readLocalEnvironmentLabel = Effect.fnUntraced(function* () {
     if (Option.isNone(serverEnvOpt)) return undefined;
@@ -547,6 +559,289 @@ const buildHandlers = Effect.gen(function* () {
             .pipe(Effect.mapError(mapBotError));
         }),
       "stamped",
+    ),
+
+    t3_bot_memory_read: McpToolAccess.reads((input) =>
+      Effect.gen(function* () {
+        const scope = yield* McpInvocationContext.McpInvocationContext;
+        const bots = yield* BotService.BotService;
+        let targetBotId: BotId | undefined = input.botId;
+        if (targetBotId === undefined && scope.thread !== undefined) {
+          const resolved = yield* bots
+            .resolveBotForThread(scope.thread.threadId)
+            .pipe(Effect.mapError(mapBotError));
+          targetBotId = resolved?.id;
+        }
+        if (targetBotId === undefined) {
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "Specify botId or invoke t3_bot_memory_read from inside a bot thread.",
+          });
+        }
+        return yield* bots
+          .readWorkspaceFile({ botId: targetBotId, relativePath: input.relativePath })
+          .pipe(Effect.mapError(mapBotError));
+      }),
+    ),
+
+    t3_bot_memory_write: McpToolAccess.writesWithCapability((input) =>
+      Effect.gen(function* () {
+        const scope = yield* McpInvocationContext.McpInvocationContext;
+        if (scope.thread === undefined) {
+          return yield* new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message: "t3_bot_memory_write must be called from an active thread.",
+          });
+        }
+        if (
+          input.relativePath !== "MEMORY.md" &&
+          input.relativePath !== "PREFERENCES.md" &&
+          !input.relativePath.startsWith("topics/")
+        ) {
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message:
+              "t3_bot_memory_write only supports MEMORY.md, PREFERENCES.md, and topics/<slug>.md.",
+          });
+        }
+        const bots = yield* BotService.BotService;
+        const callerCtx = yield* bots
+          .inspectCallerCollaborationContext({
+            callerThreadId: scope.thread.threadId,
+            localEnvironmentId: scope.environmentId,
+          })
+          .pipe(Effect.mapError(mapBotError));
+        if (callerCtx.originTrust === "guest") {
+          return yield* new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message: "Guest messages cannot modify persistent bot memory.",
+          });
+        }
+        const targetBotId = input.botId ?? callerCtx.callerBot?.id;
+        if (targetBotId === undefined) {
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "Specify botId or invoke t3_bot_memory_write from inside a bot thread.",
+          });
+        }
+        return yield* bots
+          .writeWorkspaceFile({
+            botId: targetBotId,
+            relativePath: input.relativePath,
+            content: input.content,
+            expectedSha256: input.expectedSha256,
+          })
+          .pipe(Effect.mapError(mapBotError));
+      }),
+    ),
+
+    t3_bot_create: McpToolAccess.writesWithCapability((input) =>
+      Effect.gen(function* () {
+        const scope = yield* McpInvocationContext.McpInvocationContext;
+        if (scope.thread === undefined || scope.client?.linked === true) {
+          return yield* new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message: "t3_bot_create requires an interactive local thread.",
+          });
+        }
+        const callerContext = yield* readCaller();
+        const callerShell = callerContext.caller;
+        if (callerShell === undefined) {
+          return yield* new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message: "t3_bot_create requires an active local thread.",
+          });
+        }
+        yield* assertNotLinked({ scope, caller: callerShell }, "create bots");
+
+        if (Option.isSome(projectionsOpt) && callerShell.activeRunId !== null) {
+          const { runs } = yield* projectionsOpt.value
+            .getThreadRecords(callerShell.id, ["runs"], { runIds: [callerShell.activeRunId] })
+            .pipe(Effect.orElseSucceed(() => ({ runs: [] as const })));
+          const activeRun = runs[0];
+          if (activeRun !== undefined) {
+            const messages = yield* projectionsOpt.value
+              .getMessagesById(callerShell.id, [activeRun.userMessageId])
+              .pipe(Effect.orElseSucceed(() => new Map()));
+            const trigger = messages.get(activeRun.userMessageId);
+            if (trigger?.scheduledTaskId !== undefined) {
+              return yield* new OrchestratorMcpFailure({
+                code: "capability_denied",
+                message:
+                  "Scheduled runs cannot create bots directly. Propose the bot design to the user in an interactive thread.",
+              });
+            }
+          }
+        }
+
+        const bots = yield* BotService.BotService;
+        const callerCtx = yield* bots
+          .inspectCallerCollaborationContext({
+            callerThreadId: callerShell.id,
+            localEnvironmentId: scope.environmentId,
+          })
+          .pipe(Effect.mapError(mapBotError));
+        if (callerCtx.originTrust === "guest") {
+          return yield* new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message: "Guest messages cannot create bots.",
+          });
+        }
+
+        const approvalPayloadText = encodeApprovalPayload({
+          name: input.name,
+          rolePrompt: input.rolePrompt,
+          maxRuntimeMode: input.maxRuntimeMode ?? callerShell.runtimeMode,
+        });
+        const approvalDigest = Option.isSome(digestOpt)
+          ? Hex.encode(
+              yield* digestOpt.value
+                .digest(Digest.sha256, textEncoder.encode(approvalPayloadText))
+                .pipe(
+                  Effect.mapError(
+                    () =>
+                      new OrchestratorMcpFailure({
+                        code: "orchestration_error",
+                        message: "Failed to hash bot creation approval payload.",
+                      }),
+                  ),
+                ),
+            ).slice(0, 16)
+          : `${input.name}:${approvalPayloadText.length}`;
+        const approvalState = `bot-create:${approvalDigest}`;
+        const reply = yield* McpClientInput.answered("bot-create");
+        if (reply !== undefined) {
+          if (reply.answer !== "accepted" || reply.state !== approvalState) {
+            return yield* new OrchestratorMcpFailure({
+              code: "capability_denied",
+              message:
+                reply.answer === "declined"
+                  ? "The user declined creating this bot."
+                  : "Bot creation approval was not confirmed.",
+            });
+          }
+        } else {
+          const modeLabel = input.maxRuntimeMode ?? callerShell.runtimeMode;
+          const summaryLines = [
+            `Create persistent bot **${input.name}**?`,
+            `- Max runtime mode: ${modeLabel}`,
+            `- Role: ${input.rolePrompt.replace(/\s+/g, " ").trim().slice(0, 220)}`,
+          ];
+          const answer = yield* McpClientInput.askApproval({
+            key: "bot-create",
+            state: approvalState,
+            message: summaryLines.join("\n"),
+          });
+          if (answer !== "accepted") {
+            return yield* new OrchestratorMcpFailure({
+              code: "capability_denied",
+              message:
+                answer === "declined"
+                  ? "The user declined creating this bot."
+                  : answer === "unavailable"
+                    ? "Bot creation requires interactive user approval, which is unavailable on this client."
+                    : "Waiting for user approval to create this bot.",
+            });
+          }
+        }
+
+        const created = yield* bots
+          .createBotFromFactory({
+            callerThreadId: callerShell.id,
+            callerRuntimeMode: callerShell.runtimeMode,
+            name: input.name,
+            rolePrompt: input.rolePrompt,
+            modelSelection: input.modelSelection,
+            maxRuntimeMode: input.maxRuntimeMode,
+          })
+          .pipe(Effect.mapError(mapBotError));
+
+        return {
+          botId: created.profile.id,
+          name: created.profile.name,
+          workspaceProjectId: created.profile.workspaceProjectId,
+          mainThreadId: created.mainThreadId,
+          link: McpInvocationContext.threadLinkFor(
+            scope,
+            created.mainThreadId,
+            created.profile.name,
+          ),
+        } satisfies BotMcpCreateResult;
+      }),
+    ),
+
+    t3_bot_update: McpToolAccess.writesWithCapability((input) =>
+      Effect.gen(function* () {
+        const scope = yield* McpInvocationContext.McpInvocationContext;
+        if (scope.thread === undefined || scope.client?.linked === true) {
+          return yield* new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message: "t3_bot_update requires an interactive local thread.",
+          });
+        }
+        const callerContext = yield* readCaller();
+        const callerShell = callerContext.caller;
+        if (callerShell === undefined) {
+          return yield* new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message: "t3_bot_update requires an active local thread.",
+          });
+        }
+        yield* assertNotLinked({ scope, caller: callerShell }, "update bots");
+
+        if (Option.isSome(projectionsOpt) && callerShell.activeRunId !== null) {
+          const { runs } = yield* projectionsOpt.value
+            .getThreadRecords(callerShell.id, ["runs"], { runIds: [callerShell.activeRunId] })
+            .pipe(Effect.orElseSucceed(() => ({ runs: [] as const })));
+          const activeRun = runs[0];
+          if (activeRun !== undefined) {
+            const messages = yield* projectionsOpt.value
+              .getMessagesById(callerShell.id, [activeRun.userMessageId])
+              .pipe(Effect.orElseSucceed(() => new Map()));
+            const trigger = messages.get(activeRun.userMessageId);
+            if (trigger?.scheduledTaskId !== undefined) {
+              return yield* new OrchestratorMcpFailure({
+                code: "capability_denied",
+                message: "Scheduled runs cannot modify bots directly.",
+              });
+            }
+          }
+        }
+
+        const bots = yield* BotService.BotService;
+        const callerCtx = yield* bots
+          .inspectCallerCollaborationContext({
+            callerThreadId: callerShell.id,
+            localEnvironmentId: scope.environmentId,
+          })
+          .pipe(Effect.mapError(mapBotError));
+        if (callerCtx.originTrust === "guest") {
+          return yield* new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message: "Guest messages cannot update bots.",
+          });
+        }
+        const targetBotId = input.botId ?? callerCtx.callerBot?.id;
+        if (targetBotId === undefined) {
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "Specify botId or invoke t3_bot_update from inside a bot thread.",
+          });
+        }
+        const { profile } = yield* bots
+          .updateBotFromFactory({
+            botId: targetBotId,
+            name: input.name,
+            systemPromptPrefix: input.systemPromptPrefix,
+            enabled: input.enabled,
+          })
+          .pipe(Effect.mapError(mapBotError));
+        return {
+          botId: profile.id,
+          name: profile.name,
+          workspaceProjectId: profile.workspaceProjectId,
+        } satisfies BotMcpUpdateResult;
+      }),
     ),
   } satisfies McpToolAccess.Handlers<typeof BotToolkit.tools>;
 });

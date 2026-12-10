@@ -40,6 +40,7 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import * as BotTurnContext from "../bot/BotTurnContext.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
 import * as PreviewAgentActivity from "../preview/PreviewAgentActivity.ts";
@@ -730,6 +731,7 @@ export const layer: Layer.Layer<
     const providerEventIngestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
     const serverSettings = yield* ServerSettings.ServerSettingsService;
     const mcpAppModelContext = yield* McpAppModelContext.McpAppModelContext;
+    const botTurnContext = yield* Effect.serviceOption(BotTurnContext.BotTurnContext);
     const previewAgentActivity = yield* PreviewAgentActivity.PreviewAgentActivity;
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
     const finalizationObserver = yield* RunFinalizationService.RunFinalizationObserver;
@@ -2293,10 +2295,14 @@ export const layer: Layer.Layer<
           }),
         );
         yield* touchMcpCredential;
-        const appContext = yield* McpAppModelContext.forProvider(
-          mcpAppModelContext,
-          input.run.threadId,
-        );
+        const [mcpAppContext, botAppContext] = yield* Effect.all([
+          McpAppModelContext.forProvider(mcpAppModelContext, input.run.threadId),
+          BotTurnContext.forThread(botTurnContext, {
+            threadId: input.run.threadId,
+            projectId: input.appThread.projectId,
+          }),
+        ]);
+        const appContext = [...botAppContext, ...mcpAppContext];
         const turnInput = {
           appThread: input.appThread,
           threadId: input.run.threadId,

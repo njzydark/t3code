@@ -1,11 +1,26 @@
-import { BotId, type BotProfile, CommandId, ModelSelection, ProjectId } from "@t3tools/contracts";
+import {
+  BotId,
+  type BotProfile,
+  BotSha256Hex,
+  type BotWorkspaceFile,
+  type BotWorkspaceFileKind,
+  CommandId,
+  IsoDateTime,
+  ModelSelection,
+  ProjectId,
+} from "@t3tools/contracts";
+import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import * as Context from "effect/Context";
+import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
+import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
+import * as Semaphore from "effect/Semaphore";
 
 import * as ServerConfig from "../config.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -16,15 +31,45 @@ export class BotWorkspaceError extends Schema.TaggedError<BotWorkspaceError>()(
   {
     botId: BotId,
     operation: Schema.String,
+    code: Schema.optional(Schema.Literals(["validation", "conflict", "io"])),
     cause: Schema.Defect(),
   },
 ) {
   override get message(): string {
+    if (this.code === "conflict") {
+      return `Workspace file changed concurrently while ${this.operation} for bot ${this.botId}.`;
+    }
+    if (this.code === "validation") {
+      return `Invalid workspace file operation (${this.operation}) for bot ${this.botId}.`;
+    }
     return `Failed to ${this.operation} workspace for bot ${this.botId}.`;
   }
 }
 
 const encodeModelSelectionJson = Schema.encodeSync(Schema.fromJsonString(ModelSelection));
+const encodeJsonString = Schema.encodeSync(Schema.fromJsonString(Schema.String));
+const textEncoder = new TextEncoder();
+const textDecoder = new TextDecoder();
+
+export const BOT_CORE_WORKSPACE_FILES = [
+  "SOUL.md",
+  "IDENTITY.md",
+  "MEMORY.md",
+  "PREFERENCES.md",
+] as const;
+
+const BOT_WORKSPACE_FILE_PATH_PATTERN =
+  /^(?:SOUL\.md|IDENTITY\.md|MEMORY\.md|PREFERENCES\.md|topics\/[a-z0-9][a-z0-9-_]{0,63}\.md)$/;
+const SLUG_MD_PATTERN = /^[a-z0-9][a-z0-9-_]{0,63}\.md$/;
+const CORE_FILE_SET: ReadonlySet<string> = new Set(BOT_CORE_WORKSPACE_FILES);
+
+const MAX_DISPATCHED_MEMORY_ENTRIES = 20;
+const MAX_SESSION_MEMORY_ENTRIES = 5;
+export const BOT_MEMORY_BYTE_BUDGET = 12_000;
+const BOT_PROMPT_MEMORY_BYTES = 12_000;
+const BOT_PROMPT_FILE_BYTES = 6_000;
+const MEMORY_ARCHIVE_PATH = "topics/memory-archive.md";
+const TRUNCATED_NOTICE = "\n\n[Truncated]";
 
 const DEFAULT_SOUL_MD = (name: string) => `# Soul
 
@@ -68,14 +113,36 @@ Durable notes, preferences, machine aliases, and recurring project context maint
 ## Notes
 `;
 
-const MAX_DISPATCHED_MEMORY_ENTRIES = 20;
-const MAX_SESSION_MEMORY_ENTRIES = 5;
+const DEFAULT_PREFERENCES_MD = `# Preferences
+
+- Default response style: concise and actionable.
+- Code changes: prefer isolated worktrees and draft PRs/MRs unless explicitly instructed otherwise.
+`;
+
+const utf8ByteLength = (value: string): number => textEncoder.encode(value).length;
+
+export function truncateUtf8(content: string, byteBudget: number): string {
+  const bytes = textEncoder.encode(content);
+  if (bytes.length <= byteBudget) return content;
+  const noticeBytes = textEncoder.encode(TRUNCATED_NOTICE);
+  const contentBudget = Math.max(0, byteBudget - noticeBytes.length);
+  return `${textDecoder.decode(bytes.slice(0, contentBudget))}${TRUNCATED_NOTICE}`;
+}
 
 const collapseSingleLine = (text: string, maxChars: number): string => {
   const cleaned = redactOutboundGroupText(text).replace(/\s+/g, " ").trim();
   if (cleaned.length <= maxChars) return cleaned;
   return `${cleaned.slice(0, Math.max(0, maxChars - 1)).trimEnd()}…`;
 };
+
+function workspaceFileKind(relativePath: string): BotWorkspaceFileKind | null {
+  if (relativePath === "SOUL.md") return "soul";
+  if (relativePath === "IDENTITY.md") return "identity";
+  if (relativePath === "MEMORY.md") return "memory";
+  if (relativePath === "PREFERENCES.md") return "preferences";
+  if (relativePath.startsWith("topics/")) return "topic";
+  return null;
+}
 
 /**
  * Insert a bullet entry under a named `## <heading>` section in `MEMORY.md`
@@ -127,6 +194,91 @@ export function upsertMemorySectionEntry(input: {
   return `${[...before, ...rebuiltSection, ...trailingBlank, ...after].join("\n").trimEnd()}\n`;
 }
 
+/**
+ * Plan rolling archival of oldest bullet entries when `MEMORY.md` exceeds `byteBudget`.
+ * Prefers archiving oldest `## Notes` bullets first, then remaining bullet lines.
+ */
+export function planMemoryArchive(
+  content: string,
+  byteBudget = BOT_MEMORY_BYTE_BUDGET,
+): { readonly content: string; readonly archivedLines: ReadonlyArray<string> } {
+  const normalized = content.replace(/\r\n/g, "\n");
+  if (utf8ByteLength(normalized) <= byteBudget) {
+    return { content: normalized, archivedLines: [] };
+  }
+  const lines = normalized.split("\n");
+  const isBullet = (line: string) => /^\s*[-*+]\s+\S/.test(line);
+
+  // Build candidate removal order: oldest bullets in `## Notes` first, then other bullets.
+  const notesStart = lines.findIndex((line) => line.trim() === "## Notes");
+  const candidateIndexes: Array<number> = [];
+  if (notesStart !== -1) {
+    let notesEnd = lines.length;
+    for (let i = notesStart + 1; i < lines.length; i += 1) {
+      if (/^##\s+/.test(lines[i]!)) {
+        notesEnd = i;
+        break;
+      }
+    }
+    for (let i = notesStart + 1; i < notesEnd; i += 1) {
+      if (isBullet(lines[i]!)) candidateIndexes.push(i);
+    }
+  }
+  const inNotes = new Set(candidateIndexes);
+  for (let i = 0; i < lines.length; i += 1) {
+    if (!inNotes.has(i) && isBullet(lines[i]!)) {
+      candidateIndexes.push(i);
+    }
+  }
+
+  const removed = new Set<number>();
+  let nextContent = normalized;
+  for (const idx of candidateIndexes) {
+    if (utf8ByteLength(nextContent) <= byteBudget) break;
+    removed.add(idx);
+    nextContent = lines.filter((_, i) => !removed.has(i)).join("\n");
+  }
+  const archivedLines = lines
+    .filter((_, i) => removed.has(i))
+    .map((line) => redactOutboundGroupText(line));
+  return {
+    content: `${nextContent.trimEnd()}\n`,
+    archivedLines,
+  };
+}
+
+function appendMemoryArchiveEntries(
+  current: string | null,
+  archivedLines: ReadonlyArray<string>,
+  dateIso: string,
+): string {
+  const normalize = (line: string) =>
+    line
+      .trim()
+      .replace(/^[-*+]\s+/, "")
+      .replace(/\s+/g, " ")
+      .toLowerCase();
+  const existing = new Set(
+    (current ?? "")
+      .split("\n")
+      .map(normalize)
+      .filter((key) => key.length > 0),
+  );
+  const additions: Array<string> = [];
+  for (const line of archivedLines) {
+    const key = normalize(line);
+    if (key.length === 0 || existing.has(key)) continue;
+    existing.add(key);
+    additions.push(line);
+  }
+  if (additions.length === 0) return current ?? "# Memory Archive\n";
+  const block = [`## Archived ${dateIso}`, ...additions].join("\n");
+  if (current === null || current.trim().length === 0) {
+    return `# Memory Archive\n\n${block}\n`;
+  }
+  return `${current.trimEnd()}\n\n${block}\n`;
+}
+
 export function extractRoleSummaryFromMarkdown(markdown: string, maxChars = 220): string {
   const lines = markdown.replace(/\r\n/g, "\n").split("\n");
   const paragraphs: Array<string> = [];
@@ -141,11 +293,11 @@ export function extractRoleSummaryFromMarkdown(markdown: string, maxChars = 220)
   return collapseSingleLine(paragraphs.join(" "), maxChars);
 }
 
-const DEFAULT_PREFERENCES_MD = `# Preferences
-
-- Default response style: concise and actionable.
-- Code changes: prefer isolated worktrees and draft PRs/MRs unless explicitly instructed otherwise.
-`;
+export interface BotPromptContextPayload {
+  readonly key: string;
+  readonly text: string;
+  readonly updatedAt: string;
+}
 
 export class BotWorkspaceService extends Context.Service<
   BotWorkspaceService,
@@ -159,8 +311,28 @@ export class BotWorkspaceService extends Context.Service<
       { readonly projectId: ProjectId; readonly workspaceRoot: string },
       BotWorkspaceError
     >;
-    readonly syncDispatchGuide: (profile: BotProfile) => Effect.Effect<void, BotWorkspaceError>;
+    readonly pruneLegacyDispatchFiles: (botId: BotId) => Effect.Effect<void>;
     readonly readRoleSummary: (profile: BotProfile) => Effect.Effect<string>;
+    readonly listWorkspaceFiles: (
+      botId: BotId,
+    ) => Effect.Effect<ReadonlyArray<BotWorkspaceFile>, BotWorkspaceError>;
+    readonly readWorkspaceFile: (
+      botId: BotId,
+      relativePath: string,
+    ) => Effect.Effect<BotWorkspaceFile | null, BotWorkspaceError>;
+    readonly writeWorkspaceFile: (input: {
+      readonly botId: BotId;
+      readonly relativePath: string;
+      readonly content: string;
+      readonly expectedSha256?: string | null | undefined;
+    }) => Effect.Effect<BotWorkspaceFile, BotWorkspaceError>;
+    readonly deleteWorkspaceFile: (
+      botId: BotId,
+      relativePath: string,
+    ) => Effect.Effect<boolean, BotWorkspaceError>;
+    readonly buildBotPromptContext: (
+      profile: BotProfile,
+    ) => Effect.Effect<BotPromptContextPayload, BotWorkspaceError>;
     readonly appendMemoryNote: (input: {
       readonly botId: BotId;
       readonly note: string;
@@ -179,6 +351,10 @@ export class BotWorkspaceService extends Context.Service<
       readonly dateIso: string;
       readonly highlights: ReadonlyArray<string>;
     }) => Effect.Effect<void, BotWorkspaceError>;
+    readonly tidyMemory: (input: {
+      readonly botId: BotId;
+      readonly dateIso: string;
+    }) => Effect.Effect<void, BotWorkspaceError>;
   }
 >()("t3/bot/BotWorkspaceService") {}
 
@@ -186,9 +362,304 @@ const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const projects = yield* ProjectService.ProjectService;
+  const digest = yield* Digest.Digest;
+  const projectsOpt = yield* Effect.serviceOption(ProjectService.ProjectService);
+  const botLocks = new Map<string, Semaphore.Semaphore>();
+
+  const computeSha256 = (botId: BotId, content: string) =>
+    digest.digest(Digest.sha256, textEncoder.encode(content)).pipe(
+      Effect.map((bytes) => BotSha256Hex.make(Hex.encode(bytes))),
+      Effect.mapError(
+        (cause) => new BotWorkspaceError({ botId, operation: "hash content", code: "io", cause }),
+      ),
+    );
+
+  const withBotLock = <A, E, R>(botId: BotId, effect: Effect.Effect<A, E, R>) => {
+    let lock = botLocks.get(botId);
+    if (!lock) {
+      lock = Semaphore.makeUnsafe(1);
+      botLocks.set(botId, lock);
+    }
+    return lock.withPermits(1)(effect);
+  };
 
   const workspacePath = (botId: BotId) => path.join(config.stateDir, "bots", botId, "workspace");
+
+  const atomicWrite = (botId: BotId, operation: string, filePath: string, contents: string) =>
+    writeFileStringAtomically({ filePath, contents }).pipe(
+      Effect.provideService(FileSystem.FileSystem, fs),
+      Effect.provideService(Path.Path, path),
+      Effect.mapError((cause) => new BotWorkspaceError({ botId, operation, code: "io", cause })),
+    );
+
+  const isSymlink = (botId: BotId, target: string, operation: string) =>
+    fs.lstat(target).pipe(
+      Effect.map((info) => info.type === "SymbolicLink"),
+      Effect.catchIf(
+        (error) => error.reason._tag === "NotFound",
+        () => Effect.succeed(false),
+      ),
+      Effect.mapError((cause) => new BotWorkspaceError({ botId, operation, code: "io", cause })),
+    );
+
+  const resolveSafeTarget = Effect.fnUntraced(function* (
+    botId: BotId,
+    relativePath: string,
+    operation: string,
+  ) {
+    if (!BOT_WORKSPACE_FILE_PATH_PATTERN.test(relativePath)) {
+      return yield* new BotWorkspaceError({
+        botId,
+        operation: `${operation} (${relativePath})`,
+        code: "validation",
+        cause: new Error(`Workspace path "${relativePath}" is not permitted.`),
+      });
+    }
+    const root = path.resolve(workspacePath(botId));
+    const target = path.resolve(root, ...relativePath.split("/"));
+    if (target !== root && !target.startsWith(`${root}${path.sep}`)) {
+      return yield* new BotWorkspaceError({
+        botId,
+        operation: `${operation} (${relativePath})`,
+        code: "validation",
+        cause: new Error(`Workspace path "${relativePath}" escaped root.`),
+      });
+    }
+    if (yield* isSymlink(botId, target, operation)) {
+      return yield* new BotWorkspaceError({
+        botId,
+        operation: `${operation} (${relativePath})`,
+        code: "validation",
+        cause: new Error(`Workspace path "${relativePath}" cannot be a symbolic link.`),
+      });
+    }
+    const parent = path.dirname(target);
+    if (parent !== root && (yield* isSymlink(botId, parent, operation))) {
+      return yield* new BotWorkspaceError({
+        botId,
+        operation: `${operation} (${relativePath})`,
+        code: "validation",
+        cause: new Error(`Workspace parent directory for "${relativePath}" cannot be a symlink.`),
+      });
+    }
+    return target;
+  });
+
+  const fileMtimeIso = (mtime: Option.Option<Date>): IsoDateTime =>
+    IsoDateTime.make(
+      Option.match(mtime, {
+        onNone: () => "1970-01-01T00:00:00.000Z",
+        onSome: (date) => date.toISOString(),
+      }),
+    );
+
+  const readFileAt = Effect.fnUntraced(function* (
+    botId: BotId,
+    relativePath: string,
+    target: string,
+  ): Effect.fn.Return<BotWorkspaceFile | null, BotWorkspaceError> {
+    const stat = yield* fs.stat(target).pipe(
+      Effect.asSome,
+      Effect.catchIf(
+        (error) => error.reason._tag === "NotFound",
+        () => Effect.succeedNone,
+      ),
+      Effect.mapError(
+        (cause) =>
+          new BotWorkspaceError({ botId, operation: `stat ${relativePath}`, code: "io", cause }),
+      ),
+    );
+    if (Option.isNone(stat)) return null;
+    const content = yield* fs
+      .readFileString(target)
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new BotWorkspaceError({ botId, operation: `read ${relativePath}`, code: "io", cause }),
+        ),
+      );
+    const kind = workspaceFileKind(relativePath);
+    if (kind === null) {
+      return yield* new BotWorkspaceError({
+        botId,
+        operation: `classify ${relativePath}`,
+        code: "validation",
+        cause: new Error(`Unsupported workspace file kind for "${relativePath}".`),
+      });
+    }
+    return {
+      relativePath,
+      kind,
+      content,
+      sha256: yield* computeSha256(botId, content),
+      updatedAt: fileMtimeIso(stat.value.mtime),
+    };
+  });
+
+  const readWorkspaceFile = Effect.fn("BotWorkspaceService.readWorkspaceFile")(function* (
+    botId: BotId,
+    relativePath: string,
+  ) {
+    const target = yield* resolveSafeTarget(botId, relativePath, "read");
+    return yield* readFileAt(botId, relativePath, target);
+  });
+
+  const listExistingPaths = Effect.fnUntraced(function* (botId: BotId) {
+    const root = path.resolve(workspacePath(botId));
+    const rootExists = yield* fs
+      .exists(root)
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new BotWorkspaceError({ botId, operation: "check workspace", code: "io", cause }),
+        ),
+      );
+    if (!rootExists) return [] as ReadonlyArray<string>;
+    const paths: Array<string> = [];
+    for (const coreName of BOT_CORE_WORKSPACE_FILES) {
+      if (yield* fs.exists(path.join(root, coreName)).pipe(Effect.orElseSucceed(() => false))) {
+        paths.push(coreName);
+      }
+    }
+    for (const dir of ["topics"] as const) {
+      const dirPath = path.join(root, dir);
+      const stat = yield* fs.lstat(dirPath).pipe(
+        Effect.asSome,
+        Effect.catchIf(
+          (error) => error.reason._tag === "NotFound",
+          () => Effect.succeedNone,
+        ),
+        Effect.orElseSucceed(() => Option.none()),
+      );
+      if (Option.isNone(stat) || stat.value.type !== "Directory") continue;
+      const entries = yield* fs
+        .readDirectory(dirPath)
+        .pipe(Effect.orElseSucceed(() => [] as ReadonlyArray<string>));
+      for (const name of [...entries].toSorted()) {
+        if (!SLUG_MD_PATTERN.test(name)) continue;
+        paths.push(`${dir}/${name}`);
+      }
+    }
+    return paths;
+  });
+
+  const listWorkspaceFiles = Effect.fn("BotWorkspaceService.listWorkspaceFiles")(function* (
+    botId: BotId,
+  ) {
+    const paths = yield* listExistingPaths(botId);
+    const files = yield* Effect.forEach(paths, (relativePath) =>
+      readWorkspaceFile(botId, relativePath),
+    );
+    return files.filter((file): file is BotWorkspaceFile => file !== null);
+  });
+
+  const writeWorkspaceFileUnlocked = Effect.fnUntraced(function* (input: {
+    readonly botId: BotId;
+    readonly relativePath: string;
+    readonly content: string;
+    readonly expectedSha256?: string | null | undefined;
+  }) {
+    const target = yield* resolveSafeTarget(input.botId, input.relativePath, "write");
+    const current = yield* readFileAt(input.botId, input.relativePath, target);
+    if (input.expectedSha256 !== undefined && input.expectedSha256 !== (current?.sha256 ?? null)) {
+      return yield* new BotWorkspaceError({
+        botId: input.botId,
+        operation: `writing ${input.relativePath}`,
+        code: "conflict",
+        cause: new Error(
+          `Expected sha256 ${input.expectedSha256 ?? "null"}, got ${current?.sha256 ?? "null"}.`,
+        ),
+      });
+    }
+    yield* atomicWrite(input.botId, `write ${input.relativePath}`, target, input.content);
+    const written = yield* readFileAt(input.botId, input.relativePath, target);
+    if (written === null) {
+      return yield* new BotWorkspaceError({
+        botId: input.botId,
+        operation: `verify ${input.relativePath}`,
+        code: "io",
+        cause: new Error("Workspace file missing immediately after atomic write."),
+      });
+    }
+    return written;
+  });
+
+  const writeWorkspaceFile = Effect.fn("BotWorkspaceService.writeWorkspaceFile")(function* (input: {
+    readonly botId: BotId;
+    readonly relativePath: string;
+    readonly content: string;
+    readonly expectedSha256?: string | null | undefined;
+  }) {
+    return yield* withBotLock(input.botId, writeWorkspaceFileUnlocked(input));
+  });
+
+  const deleteWorkspaceFile = Effect.fn("BotWorkspaceService.deleteWorkspaceFile")(function* (
+    botId: BotId,
+    relativePath: string,
+  ) {
+    if (CORE_FILE_SET.has(relativePath)) {
+      return yield* new BotWorkspaceError({
+        botId,
+        operation: `delete ${relativePath}`,
+        code: "validation",
+        cause: new Error(`Core workspace file "${relativePath}" cannot be deleted.`),
+      });
+    }
+    return yield* withBotLock(
+      botId,
+      Effect.gen(function* () {
+        const target = yield* resolveSafeTarget(botId, relativePath, "delete");
+        return yield* fs.remove(target).pipe(
+          Effect.as(true),
+          Effect.catchIf(
+            (error) => error.reason._tag === "NotFound",
+            () => Effect.succeed(false),
+          ),
+          Effect.mapError(
+            (cause) =>
+              new BotWorkspaceError({
+                botId,
+                operation: `delete ${relativePath}`,
+                code: "io",
+                cause,
+              }),
+          ),
+        );
+      }),
+    );
+  });
+
+  const tidyMemoryUnlocked = Effect.fnUntraced(function* (botId: BotId, dateIso: string) {
+    const current = yield* readWorkspaceFile(botId, "MEMORY.md");
+    if (current === null) return;
+    const plan = planMemoryArchive(current.content, BOT_MEMORY_BYTE_BUDGET);
+    if (plan.archivedLines.length === 0 || plan.content === current.content) return;
+    const archiveCurrent = yield* readWorkspaceFile(botId, MEMORY_ARCHIVE_PATH);
+    const nextArchive = appendMemoryArchiveEntries(
+      archiveCurrent?.content ?? null,
+      plan.archivedLines,
+      dateIso,
+    );
+    yield* writeWorkspaceFileUnlocked({
+      botId,
+      relativePath: MEMORY_ARCHIVE_PATH,
+      content: nextArchive,
+      expectedSha256: archiveCurrent?.sha256 ?? null,
+    });
+    yield* writeWorkspaceFileUnlocked({
+      botId,
+      relativePath: "MEMORY.md",
+      content: plan.content,
+      expectedSha256: current.sha256,
+    });
+  });
+
+  const tidyMemory = Effect.fn("BotWorkspaceService.tidyMemory")(function* (input: {
+    readonly botId: BotId;
+    readonly dateIso: string;
+  }) {
+    yield* withBotLock(input.botId, tidyMemoryUnlocked(input.botId, input.dateIso));
+  });
 
   const ensureFile = Effect.fn("BotWorkspaceService.ensureFile")(function* (
     botId: BotId,
@@ -199,19 +670,30 @@ const make = Effect.gen(function* () {
       .exists(filePath)
       .pipe(
         Effect.mapError(
-          (cause) => new BotWorkspaceError({ botId, operation: "check file", cause }),
+          (cause) => new BotWorkspaceError({ botId, operation: "check file", code: "io", cause }),
         ),
       );
     if (!exists) {
-      yield* fs
-        .writeFileString(filePath, content)
-        .pipe(
-          Effect.mapError(
-            (cause) => new BotWorkspaceError({ botId, operation: "write seed file", cause }),
-          ),
-        );
+      yield* atomicWrite(botId, "write seed file", filePath, content);
     }
   });
+
+  const pruneLegacyDispatchFilesUnlocked = Effect.fnUntraced(function* (botId: BotId) {
+    const root = workspacePath(botId);
+    for (const filename of ["DISPATCH.md", "AGENTS.md", "CLAUDE.md"] as const) {
+      const filePath = path.join(root, filename);
+      const content = yield* fs.readFileString(filePath).pipe(Effect.orElseSucceed(() => null));
+      if (content !== null && /^# .+: Bot Workspace Instructions\r?\n/.test(content)) {
+        yield* fs.remove(filePath).pipe(Effect.ignore);
+      }
+    }
+  });
+
+  const pruneLegacyDispatchFiles = Effect.fn("BotWorkspaceService.pruneLegacyDispatchFiles")(
+    function* (botId: BotId) {
+      yield* withBotLock(botId, pruneLegacyDispatchFilesUnlocked(botId));
+    },
+  );
 
   const ensureWorkspace = Effect.fn("BotWorkspaceService.ensureWorkspace")(function* (input: {
     readonly botId: BotId;
@@ -219,22 +701,43 @@ const make = Effect.gen(function* () {
     readonly existingProjectId?: ProjectId;
   }) {
     const root = workspacePath(input.botId);
-    yield* fs
-      .makeDirectory(root, { recursive: true })
-      .pipe(
-        Effect.mapError(
-          (cause) =>
-            new BotWorkspaceError({ botId: input.botId, operation: "create directory", cause }),
-        ),
-      );
-    yield* ensureFile(input.botId, path.join(root, "SOUL.md"), DEFAULT_SOUL_MD(input.name));
-    yield* ensureFile(input.botId, path.join(root, "IDENTITY.md"), DEFAULT_IDENTITY_MD(input.name));
-    yield* ensureFile(input.botId, path.join(root, "MEMORY.md"), DEFAULT_MEMORY_MD);
-    yield* ensureFile(input.botId, path.join(root, "PREFERENCES.md"), DEFAULT_PREFERENCES_MD);
+    yield* withBotLock(
+      input.botId,
+      Effect.gen(function* () {
+        yield* fs.makeDirectory(root, { recursive: true }).pipe(
+          Effect.mapError(
+            (cause) =>
+              new BotWorkspaceError({
+                botId: input.botId,
+                operation: "create directory",
+                code: "io",
+                cause,
+              }),
+          ),
+        );
+        yield* ensureFile(input.botId, path.join(root, "SOUL.md"), DEFAULT_SOUL_MD(input.name));
+        yield* ensureFile(
+          input.botId,
+          path.join(root, "IDENTITY.md"),
+          DEFAULT_IDENTITY_MD(input.name),
+        );
+        yield* ensureFile(input.botId, path.join(root, "MEMORY.md"), DEFAULT_MEMORY_MD);
+        yield* ensureFile(input.botId, path.join(root, "PREFERENCES.md"), DEFAULT_PREFERENCES_MD);
+        yield* pruneLegacyDispatchFilesUnlocked(input.botId);
+      }),
+    );
 
     const projectId = input.existingProjectId ?? ProjectId.make(`bot:${input.botId}`);
+    if (Option.isNone(projectsOpt)) {
+      return yield* new BotWorkspaceError({
+        botId: input.botId,
+        operation: "register workspace project",
+        code: "io",
+        cause: new Error("ProjectService is unavailable."),
+      });
+    }
     const cmdSuffix = yield* randomUuidV4;
-    const bootstrapped = yield* projects
+    const bootstrapped = yield* projectsOpt.value
       .bootstrap({
         commandId: CommandId.make(`bot-workspace:${cmdSuffix}`),
         projectId,
@@ -247,6 +750,7 @@ const make = Effect.gen(function* () {
             new BotWorkspaceError({
               botId: input.botId,
               operation: "register workspace project",
+              code: "io",
               cause,
             }),
         ),
@@ -254,24 +758,13 @@ const make = Effect.gen(function* () {
     return { projectId: bootstrapped.project.id, workspaceRoot: root };
   });
 
-  const syncDispatchGuide = Effect.fn("BotWorkspaceService.syncDispatchGuide")(function* (
-    profile: BotProfile,
-  ) {
-    const root = workspacePath(profile.id);
+  const buildDispatchGuideText = (profile: BotProfile): string => {
     const workerModel =
       profile.dispatchPolicy.workerModelSelection ?? profile.defaultModelSelection;
     const workerEffort = workerModel.options?.find((opt) => typeof opt.value === "string")?.value;
     const workerModelSelectionJson = encodeModelSelectionJson(workerModel);
     const targetMachine = profile.dispatchPolicy.defaultEnvironmentId ?? "local (this server)";
-    const guide = [
-      `# ${profile.name}: Bot Workspace Instructions`,
-      "",
-      `You are **${profile.name}**, a persistent omnichannel assistant running inside T3 Code.`,
-      "",
-      "## Workspace Files",
-      "- Read `SOUL.md` first for your voice, temperament, and boundaries, then `IDENTITY.md`, `MEMORY.md`, and `PREFERENCES.md` for durable context.",
-      "- Persist durable user preferences, repository aliases, and recurring learnings into `MEMORY.md`.",
-      "",
+    return [
       "## Dispatch & Execution Policy",
       `- **Coordinator model**: \`${profile.defaultModelSelection.instanceId}/${profile.defaultModelSelection.model}\``,
       `- **Default worker model for dispatched coding tasks**: \`${workerModel.instanceId}/${workerModel.model}\`${workerEffort ? ` (effort: \`${workerEffort}\`)` : ""}`,
@@ -291,28 +784,61 @@ const make = Effect.gen(function* () {
       '- When the user mentions another bot with `@<BotName>` in their message, immediately call `t3_bot_ask` with `targetBot: "<BotName>"`, `kind` (`"question"` or `"handoff"`), and the user\'s request without asking for extra confirmation.',
       "- Pass `environmentId` to `t3_bot_ask` when targeting a bot on a linked machine or disambiguating duplicate names; pass `followUpThreadId` to continue an existing collaboration thread across turns. Report the collaboration link and end your turn without polling; their reply wakes you automatically.",
       "- Never attempt to loop back to a bot that already called you; answer your caller directly instead.",
-      ...(profile.systemPromptPrefix ? ["", "## Role Playbook", profile.systemPromptPrefix] : []),
-      "",
     ].join("\n");
-    yield* fs
-      .makeDirectory(root, { recursive: true })
-      .pipe(
-        Effect.mapError(
-          (cause) =>
-            new BotWorkspaceError({ botId: profile.id, operation: "ensure workspace dir", cause }),
-        ),
-      );
-    // Write DISPATCH.md plus AGENTS.md (auto-loaded by Codex) and CLAUDE.md (auto-loaded by Claude Code).
-    for (const filename of ["DISPATCH.md", "AGENTS.md", "CLAUDE.md"] as const) {
-      yield* fs
-        .writeFileString(path.join(root, filename), guide)
-        .pipe(
-          Effect.mapError(
-            (cause) =>
-              new BotWorkspaceError({ botId: profile.id, operation: `write ${filename}`, cause }),
-          ),
-        );
-    }
+  };
+
+  const buildBotPromptContext = Effect.fn("BotWorkspaceService.buildBotPromptContext")(function* (
+    profile: BotProfile,
+  ): Effect.fn.Return<BotPromptContextPayload, BotWorkspaceError> {
+    const root = path.resolve(workspacePath(profile.id));
+    const [soul, identity, preferences, memory, existingPaths] = yield* Effect.all([
+      readWorkspaceFile(profile.id, "SOUL.md"),
+      readWorkspaceFile(profile.id, "IDENTITY.md"),
+      readWorkspaceFile(profile.id, "PREFERENCES.md"),
+      readWorkspaceFile(profile.id, "MEMORY.md"),
+      listExistingPaths(profile.id),
+    ]);
+    const topics = existingPaths.filter((p) => p.startsWith("topics/"));
+
+    const sections = [
+      `<bot_persona name=${encodeJsonString(profile.name)} botId=${encodeJsonString(profile.id)}>`,
+      `You are running as the persistent assistant **${profile.name}** inside T3 Code. Stay in this persona across turns.`,
+      ...(profile.systemPromptPrefix?.trim()
+        ? ["", "## Role Instructions", profile.systemPromptPrefix.trim()]
+        : []),
+      ...(soul ? ["", "## Soul (SOUL.md)", truncateUtf8(soul.content, BOT_PROMPT_FILE_BYTES)] : []),
+      ...(identity
+        ? ["", "## Identity (IDENTITY.md)", truncateUtf8(identity.content, BOT_PROMPT_FILE_BYTES)]
+        : []),
+      ...(preferences
+        ? [
+            "",
+            "## Preferences (PREFERENCES.md)",
+            truncateUtf8(preferences.content, BOT_PROMPT_FILE_BYTES),
+          ]
+        : []),
+      "",
+      "## Always-Loaded Memory (MEMORY.md)",
+      memory ? truncateUtf8(memory.content, BOT_PROMPT_MEMORY_BYTES) : "(none)",
+      "",
+      "## Workspace & Memory Tools",
+      `Workspace root: ${root}`,
+      "Use `t3_bot_memory_read` / `t3_bot_memory_write` (with `expectedSha256`) to read or persist durable context in `MEMORY.md` or `topics/<slug>.md`.",
+      topics.length === 0 ? "Topics: none" : `Topics: ${topics.join(", ")}`,
+      "",
+      buildDispatchGuideText(profile),
+      "</bot_persona>",
+    ];
+
+    const text = sections.join("\n");
+    const fingerprint = (yield* computeSha256(profile.id, text)).slice(0, 16);
+    // Include content fingerprint in updatedAt so provider adapters re-deliver appContext
+    // whenever SOUL/MEMORY/topics or profile settings change, and skip unchanged resends.
+    return {
+      key: `bot_persona_${profile.id}`,
+      text,
+      updatedAt: `${profile.updatedAt}:${fingerprint}`,
+    };
   });
 
   const readRoleSummary = Effect.fn("BotWorkspaceService.readRoleSummary")(function* (
@@ -335,28 +861,24 @@ const make = Effect.gen(function* () {
 
   const updateMemoryFile = Effect.fn("BotWorkspaceService.updateMemoryFile")(function* (
     botId: BotId,
+    dateIso: string,
     transform: (current: string) => string,
   ) {
-    const root = workspacePath(botId);
-    const memoryPath = path.join(root, "MEMORY.md");
-    yield* fs
-      .makeDirectory(root, { recursive: true })
-      .pipe(
-        Effect.mapError(
-          (cause) => new BotWorkspaceError({ botId, operation: "ensure workspace dir", cause }),
-        ),
-      );
-    const current = yield* fs
-      .readFileString(memoryPath)
-      .pipe(Effect.orElseSucceed(() => DEFAULT_MEMORY_MD));
-    const next = transform(current);
-    yield* fs
-      .writeFileString(memoryPath, next)
-      .pipe(
-        Effect.mapError(
-          (cause) => new BotWorkspaceError({ botId, operation: "update MEMORY.md", cause }),
-        ),
-      );
+    yield* withBotLock(
+      botId,
+      Effect.gen(function* () {
+        const currentFile = yield* readWorkspaceFile(botId, "MEMORY.md");
+        const current = currentFile?.content ?? DEFAULT_MEMORY_MD;
+        const next = transform(current);
+        yield* writeWorkspaceFileUnlocked({
+          botId,
+          relativePath: "MEMORY.md",
+          content: next,
+          expectedSha256: currentFile?.sha256 ?? null,
+        });
+        yield* tidyMemoryUnlocked(botId, dateIso);
+      }),
+    );
   });
 
   const appendMemoryNote = Effect.fn("BotWorkspaceService.appendMemoryNote")(function* (input: {
@@ -367,7 +889,7 @@ const make = Effect.gen(function* () {
     const cleaned = collapseSingleLine(input.note, 400);
     if (cleaned.length === 0) return;
     const day = input.dateIso.slice(0, 10);
-    yield* updateMemoryFile(input.botId, (current) =>
+    yield* updateMemoryFile(input.botId, input.dateIso, (current) =>
       upsertMemorySectionEntry({
         markdown: current,
         heading: "Notes",
@@ -392,7 +914,7 @@ const make = Effect.gen(function* () {
       const entry = compactSummary
         ? `- [${day}] [${input.status}] ${input.projectName} · ${compactTitle}: ${compactSummary}`
         : `- [${day}] [${input.status}] ${input.projectName} · ${compactTitle}`;
-      yield* updateMemoryFile(input.botId, (current) =>
+      yield* updateMemoryFile(input.botId, input.dateIso, (current) =>
         upsertMemorySectionEntry({
           markdown: current,
           heading: "Recent Dispatched Tasks",
@@ -417,7 +939,7 @@ const make = Effect.gen(function* () {
       if (compactHighlights.length === 0) return;
       const day = input.dateIso.slice(0, 10);
       const entry = `- [${day}] ${compactHighlights.join(" | ")}`;
-      yield* updateMemoryFile(input.botId, (current) =>
+      yield* updateMemoryFile(input.botId, input.dateIso, (current) =>
         upsertMemorySectionEntry({
           markdown: current,
           heading: "Previous Session Highlights",
@@ -432,11 +954,17 @@ const make = Effect.gen(function* () {
   return BotWorkspaceService.of({
     workspacePath,
     ensureWorkspace,
-    syncDispatchGuide,
+    pruneLegacyDispatchFiles,
     readRoleSummary,
+    listWorkspaceFiles,
+    readWorkspaceFile,
+    writeWorkspaceFile,
+    deleteWorkspaceFile,
+    buildBotPromptContext,
     appendMemoryNote,
     recordDispatchedTaskMemory,
     recordSessionRolloverMemory,
+    tidyMemory,
   });
 });
 

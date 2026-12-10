@@ -1,9 +1,12 @@
+import type { BotAvatarVisualState } from "@t3tools/client-runtime/bot-avatar";
 import { useGT, useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
-import { AuthOrchestrationOperateScope, EnvironmentId } from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope, type BotProfile, EnvironmentId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
+import { Pressable, View } from "react-native";
 
+import { AppText as Text } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
 import { serverEnvironment } from "../../state/server";
 import { shellEnvironment } from "../../state/shell";
@@ -12,6 +15,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 
 import { AppBar } from "../../components/ui/AppBar";
 import type { AppBarAction, AppBarMenu } from "../../components/ui/AppBar.types";
+import { BotAvatar } from "../bots/BotAvatar";
 import {
   useAdaptiveWorkspaceLayout,
   useWorkspacePaneState,
@@ -24,9 +28,17 @@ import {
   type ThreadGitControlsProps,
 } from "./ThreadGitControls";
 
+export interface ThreadHeaderBotInfo {
+  readonly profile: BotProfile;
+  readonly avatarState: BotAvatarVisualState;
+  readonly statusText: string;
+  readonly onOpenDetails: () => void;
+}
+
 export function ThreadHeader(props: {
   readonly title: string;
   readonly subtitle: string;
+  readonly botHeader?: ThreadHeaderBotInfo | null | undefined;
   readonly gitControls: ThreadGitControlsProps;
   readonly onReturnToThread?: () => void;
   readonly draft?: boolean;
@@ -47,6 +59,70 @@ export function ThreadHeader(props: {
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const openInEditor = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });
   const filesVisible = props.inspectorMode === "files" && panes.auxiliaryPaneVisible;
+
+  const botHeader = props.botHeader ?? null;
+  if (botHeader !== null) {
+    const statusColorClass =
+      botHeader.avatarState === "alert"
+        ? "text-warning-foreground"
+        : botHeader.avatarState === "thinking"
+          ? "text-primary-text"
+          : "text-foreground-muted";
+    const botActions: AppBarAction[] = [
+      {
+        accessibilityLabel: gt`Bot details & actions`,
+        icon: "ellipsis",
+        tintColor: botHeader.avatarState === "alert" ? "#f59e0b" : undefined,
+        onPress: botHeader.onOpenDetails,
+      },
+    ];
+    return (
+      <AppBar
+        title={botHeader.profile.name}
+        titleContent={
+          <Pressable
+            accessibilityHint={gt`Open bot details, tasks, files, and settings`}
+            accessibilityLabel={`${botHeader.profile.name}, ${botHeader.statusText}`}
+            accessibilityRole="button"
+            className="flex-row items-center justify-center gap-2 self-center px-1"
+            onPress={botHeader.onOpenDetails}
+          >
+            <BotAvatar avatar={botHeader.profile.avatar} size={26} state={botHeader.avatarState} />
+            <View className="items-center">
+              <Text
+                className="font-t3-semibold text-foreground"
+                numberOfLines={1}
+                style={{ fontSize: 15, lineHeight: 18 }}
+              >
+                {botHeader.profile.name}
+              </Text>
+              <Text
+                className={statusColorClass}
+                numberOfLines={1}
+                style={{ fontSize: 11, lineHeight: 13 }}
+              >
+                {botHeader.statusText}
+              </Text>
+            </View>
+          </Pressable>
+        }
+        optionsVersion={`bot:${botHeader.profile.id}:${botHeader.profile.name}:${botHeader.avatarState}:${botHeader.statusText}`}
+        onBackToList={goBack}
+        backInSplitView={
+          props.onReturnToThread
+            ? {
+                accessibilityLabel: gt`Return to chat`,
+                icon: "chevron.left",
+                onPress: props.onReturnToThread,
+              }
+            : undefined
+        }
+        actions={botActions}
+        hideBottomBorder
+      />
+    );
+  }
+
   const actions: AppBarAction[] = props.hasThreadCwd
     ? [
         {

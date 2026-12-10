@@ -1974,6 +1974,7 @@ function OpenCommandPaletteDialog(props: {
     title:
       sidebarWorkspaceMode === "bot" ? gt`Switch sidebar to T3 Code` : gt`Switch sidebar to T3 Bot`,
     icon: <BotIcon className={ITEM_ICON_CLASS} />,
+    shortcutCommand: "workspace.toggleBotMode",
     run: async () => {
       setSidebarWorkspaceMode(sidebarWorkspaceMode === "bot" ? "code" : "bot");
     },

@@ -295,6 +295,23 @@ export const ChatHeader = memo(function ChatHeader({
           <span className="truncate text-sm font-medium text-foreground">
             {activeBot.profile.name}
           </span>
+          {activeBot.avatarState === "alert" ? (
+            <span className="inline-flex shrink-0 items-center gap-1 text-2xs font-medium text-warning-foreground">
+              <span
+                aria-hidden="true"
+                className="size-1.5 rounded-full bg-warning motion-safe:animate-status-pulse"
+              />
+              <T>Needs attention</T>
+            </span>
+          ) : activeBot.avatarState === "thinking" ? (
+            <span className="inline-flex shrink-0 items-center gap-1 text-2xs text-info">
+              <span
+                aria-hidden="true"
+                className="size-1.5 rounded-full bg-info motion-safe:animate-status-pulse"
+              />
+              <T>Working…</T>
+            </span>
+          ) : null}
         </div>
       </div>
     );

@@ -20,15 +20,10 @@ import {
   linkOriginIsFenced,
   MessageId,
   type MilestoneEvent,
-  type ModelSelection,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2LinkOrigin,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2TurnItem,
-  type OrchestratorMcpFailure,
+  OrchestrationV2Subagent,
   ProjectId,
-  ProviderInstanceId,
   RunId,
   type RuntimeMode,
   ThreadId,
@@ -36,8 +31,6 @@ import {
   isProviderSendTurnSupportedImageMimeType,
   isRuntimeModeAbove,
 } from "@t3tools/contracts";
-import { subagentHoldsCompletion } from "@t3tools/provider-core/server/subagentProjection";
-import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -57,6 +50,7 @@ import * as MilestoneHub from "../milestones/MilestoneHub.ts";
 import type * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import { listAgentTools } from "../mcp/resolveAgentTools.ts";
 import { DispatchModeLimit } from "../orchestration-v2/DispatchModeLimit.ts";
+import type * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
@@ -66,8 +60,23 @@ import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { runDurableBotEventLoop } from "./BotEventCursorRunner.ts";
+import {
+  botChainKey,
+  extractFinalAssistantText,
+  extractMentionedBots,
+  extractSessionRolloverHighlights,
+  formatBotCollaborationEnvelope,
+  hasActiveBotChildWork,
+  isPermanentRemoteCollabFailure,
+  MAX_BOT_COLLABORATION_HOPS,
+  narrowRuntimeMode,
+  parseBotCollaborationHeader,
+  summarizeTurnItem,
+} from "./BotExecutionHelpers.ts";
+import { effectiveRuntimeModeCeiling } from "./BotRouter.ts";
+import { makeBotSlashCommandHandler } from "./BotSlashCommands.ts";
 import * as BotStore from "./BotStore.ts";
-import { effectiveRuntimeModeCeiling, type ParsedSlashCommand } from "./BotRouter.ts";
 import * as BotWorkspaceService from "./BotWorkspaceService.ts";
 import {
   type BotChannelAdapter,
@@ -79,122 +88,20 @@ import {
   redactOutboundGroupText,
 } from "./ChannelAdapter.ts";
 
+export {
+  extractMentionedBots,
+  formatBotCollaborationEnvelope,
+  hasActiveBotChildWork,
+  MAX_BOT_COLLABORATION_HOPS,
+  narrowRuntimeMode,
+  parseBotCollaborationHeader,
+} from "./BotExecutionHelpers.ts";
+
 const PROGRESS_THROTTLE_MS = 600;
 const ESCALATION_TTL_MS = 30 * 60_000;
 const REMOTE_COLLAB_WAIT_MS = 25_000;
 const REMOTE_COLLAB_MAX_TRANSIENT_RETRIES = 20;
-export const MAX_BOT_COLLABORATION_HOPS = 3;
 const MAX_LINEAGE_WALK_HOPS = 8;
-
-const isPermanentRemoteCollabFailure = (error: OrchestratorMcpFailure): boolean =>
-  error.code === "capability_denied" ||
-  error.code === "thread_not_found" ||
-  error.code === "run_not_found";
-
-const botChainKey = (environmentId: EnvironmentId | null | undefined, botId: BotId): string =>
-  environmentId ? `${environmentId}:${botId}` : String(botId);
-
-const RUNTIME_MODE_RANK: Record<RuntimeMode, number> = {
-  "approval-required": 0,
-  "auto-accept-edits": 1,
-  auto: 2,
-  "full-access": 3,
-};
-
-export function narrowRuntimeMode(...modes: ReadonlyArray<RuntimeMode | undefined>): RuntimeMode {
-  let effective: RuntimeMode = "full-access";
-  for (const mode of modes) {
-    if (mode !== undefined && RUNTIME_MODE_RANK[mode] < RUNTIME_MODE_RANK[effective]) {
-      effective = mode;
-    }
-  }
-  return effective;
-}
-
-export function formatBotCollaborationEnvelope(input: {
-  readonly fromName: string;
-  readonly kind: BotCollaborationKind;
-  readonly trust: BotSenderTrust;
-  readonly hopDepth: number;
-  readonly maxHops: number;
-  readonly chain?: ReadonlyArray<string> | undefined;
-  readonly body: string;
-}): string {
-  const safeFrom = input.fromName.replace(/[|\r\n]/g, " ").trim() || "T3 Code";
-  const safeChain =
-    input.chain && input.chain.length > 0
-      ? ` | chain: ${input.chain
-          .map((entry) => entry.replace(/[|,\r\n\]]/g, "").trim())
-          .filter((entry) => entry.length > 0)
-          .join(",")}`
-      : "";
-  return `[bot_collaboration | from: ${safeFrom} | kind: ${input.kind} | trust: ${input.trust} | hop: ${input.hopDepth}/${input.maxHops}${safeChain}]\n\n${input.body}`;
-}
-
-const BOT_COLLAB_HEADER_PATTERN =
-  /\[bot_collaboration\s*\|\s*from:\s*[^|\r\n]+?\s*\|\s*kind:\s*(?:question|handoff)\s*\|\s*trust:\s*([a-z0-9_-]+)\s*\|\s*hop:\s*(\d+)\/\d+(?:\s*\|\s*chain:\s*([^\]\r\n]+))?\]/i;
-
-export function parseBotCollaborationHeader(text: string): {
-  readonly trust: BotSenderTrust;
-  readonly hopDepth: number;
-  readonly chain: ReadonlyArray<string>;
-} | null {
-  const match = BOT_COLLAB_HEADER_PATTERN.exec(text);
-  if (!match) return null;
-  const rawTrust = (match[1] ?? "").toLowerCase();
-  const trust: BotSenderTrust =
-    rawTrust === "guest" ? "guest" : rawTrust === "trusted" ? "trusted" : "owner";
-  const hopDepth = Number.parseInt(match[2] ?? "0", 10);
-  const chain = (match[3] ?? "")
-    .split(",")
-    .map((entry) => entry.trim())
-    .filter((entry) => entry.length > 0);
-  return {
-    trust,
-    hopDepth: Number.isFinite(hopDepth) && hopDepth >= 0 ? hopDepth : 0,
-    chain,
-  };
-}
-
-export function extractMentionedBots(
-  text: string,
-  profiles: ReadonlyArray<BotProfile>,
-  excludeBotId?: BotId,
-): ReadonlyArray<BotProfile> {
-  if (!text.includes("@")) return [];
-  const lower = text.toLowerCase();
-  const matched: Array<BotProfile> = [];
-  const seen = new Set<BotId>();
-  const sorted = [...profiles]
-    .filter((p) => p.enabled && p.id !== excludeBotId && p.name.trim().length > 0)
-    .sort((a, b) => b.name.length - a.name.length);
-  for (const profile of sorted) {
-    const cleanName = profile.name.trim().toLowerCase();
-    const tokens = [`@"${cleanName}"`, `@${cleanName}`];
-    for (const token of tokens) {
-      let idx = lower.indexOf(token);
-      while (idx !== -1) {
-        const prevChar = idx === 0 ? " " : lower[idx - 1]!;
-        const nextChar = lower[idx + token.length];
-        const nextAfterDot = lower[idx + token.length + 1];
-        const leftOk = !/[a-z0-9._+-]/i.test(prevChar);
-        const rightOk =
-          token.endsWith('"') ||
-          nextChar === undefined ||
-          (!/[a-z0-9_-]/i.test(nextChar) &&
-            !(nextChar === "." && nextAfterDot !== undefined && /[a-z0-9]/i.test(nextAfterDot)));
-        if (leftOk && rightOk && !seen.has(profile.id)) {
-          seen.add(profile.id);
-          matched.push(profile);
-          break;
-        }
-        idx = lower.indexOf(token, idx + token.length);
-      }
-      if (seen.has(profile.id)) break;
-    }
-  }
-  return matched;
-}
 
 interface ActiveTurnTracker {
   readonly deliveryId: BotDeliveryId;
@@ -219,172 +126,6 @@ interface PendingApprovalTracker {
   readonly handle: BotMessageHandle;
 }
 
-function summarizeTurnItem(item: OrchestrationV2TurnItem): BotToolActivity | null {
-  const status: BotToolActivity["status"] =
-    item.status === "failed" ? "failed" : item.status === "completed" ? "completed" : "running";
-  switch (item.type) {
-    case "command_execution":
-      return { label: `命令: ${item.input.slice(0, 60)}`, status };
-    case "file_change":
-      return { label: `修改文件: ${item.fileName}`, status };
-    case "dynamic_tool":
-      return { label: `工具: ${item.toolName ?? "tool"}`, status };
-    case "web_search":
-      return { label: `搜索: ${(item.patterns?.[0] ?? "").slice(0, 50)}`, status };
-    default:
-      return null;
-  }
-}
-
-function extractFinalAssistantText(
-  projection: Awaited<
-    ReturnType<ProjectionStore.ProjectionStoreV2["Service"]["getThreadProjection"]>
-  > extends Effect.Effect<infer A, any, any>
-    ? A
-    : never,
-  runId: RunId,
-): string {
-  const runMessages = projection.messages.filter(
-    (msg) => msg.role === "assistant" && msg.runId === runId && msg.text.trim().length > 0,
-  );
-  if (runMessages.length > 0) {
-    return runMessages.map((msg) => msg.text.trim()).join("\n\n");
-  }
-  const latest = [...projection.messages]
-    .reverse()
-    .find((msg) => msg.role === "assistant" && msg.text.trim().length > 0);
-  return latest?.text.trim() ?? "";
-}
-
-const BOT_ENVELOPE_PREFIX =
-  /^(?:\[bot_instructions\]\r?\n[\s\S]*?\r?\n\[\/bot_instructions\]\r?\n\r?\n)?(?:\[mentioned_bots:[^\r\n]*\]\r?\n\r?\n)?(?:\[(?:channel_sender|bot_collaboration|bot_room)[^\r\n]*\]\r?\n\r?\n)?(?:\[(?:recent_group_context|quoted_message|room_transcript|room_rules)\]\r?\n[\s\S]*?\r?\n\[\/(?:recent_group_context|quoted_message|room_transcript|room_rules)\]\r?\n\r?\n)*/i;
-
-function stripBotEnvelopes(rawText: string): string {
-  return rawText.replace(BOT_ENVELOPE_PREFIX, "").trim();
-}
-
-function extractSessionRolloverHighlights(
-  projection: Awaited<
-    ReturnType<ProjectionStore.ProjectionStoreV2["Service"]["getThreadProjection"]>
-  > extends Effect.Effect<infer A, any, any>
-    ? A
-    : never,
-): ReadonlyArray<string> {
-  const highlights: Array<string> = [];
-  for (let i = 0; i < projection.messages.length; i += 1) {
-    const msg = projection.messages[i]!;
-    if (msg.role !== "user" || msg.createdBy === "system") continue;
-    const cleanUser = stripBotEnvelopes(msg.text);
-    if (cleanUser.length === 0) continue;
-    let reply = "";
-    for (let j = i + 1; j < projection.messages.length; j += 1) {
-      const candidate = projection.messages[j]!;
-      if (candidate.role === "user") break;
-      if (candidate.role === "assistant" && candidate.text.trim().length > 0) {
-        reply = candidate.text.trim();
-      }
-    }
-    const shortQ = cleanUser.replace(/\s+/g, " ").slice(0, 70);
-    const shortA = reply.replace(/\s+/g, " ").slice(0, 70);
-    highlights.push(shortA.length > 0 ? `${shortQ} -> ${shortA}` : shortQ);
-  }
-  return highlights.slice(-4);
-}
-
-export const hasActiveBotChildWork = Effect.fn("BotExecutionBridge.hasActiveBotChildWork")(
-  function* (params: {
-    readonly threadId: ThreadId;
-    readonly projection:
-      | Pick<OrchestrationV2ThreadProjection, "runs" | "messages" | "subagents" | "providerThreads">
-      | null
-      | undefined;
-    readonly settledRunId?: RunId | undefined;
-    readonly store: BotStore.BotStore["Service"];
-    readonly threads: Pick<ThreadManagement.ThreadManagementService["Service"], "getThreadShell">;
-    readonly onSnapshotChanged?: () => Effect.Effect<void>;
-    readonly healDeletedChildren?: boolean;
-  }): Effect.fn.Return<boolean> {
-    const { threadId, projection, settledRunId, store, threads } = params;
-    const healDeletedChildren = params.healDeletedChildren !== false;
-
-    const subagents = projection?.subagents ?? [];
-    if (subagents.some(subagentHoldsCompletion)) {
-      return true;
-    }
-    const providerThreads = projection?.providerThreads ?? [];
-    if (
-      providerThreads.some((thread) =>
-        backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []),
-      )
-    ) {
-      return true;
-    }
-
-    // If a fast child already completed and queued a wake/continuation run before run 1 finalized,
-    // keep settlement deferred until that wake run finishes.
-    const runs = projection?.runs ?? [];
-    const messages = projection?.messages ?? [];
-    const settledRun =
-      settledRunId === undefined ? undefined : runs.find((r) => r.id === settledRunId);
-    for (const run of runs) {
-      if (run.id === settledRunId) continue;
-      if (settledRun !== undefined && run.ordinal <= settledRun.ordinal) continue;
-      const isHeld = run.status === "queued" && run.queueHeld === true;
-      if (ThreadManagement.isTerminalRunStatus(run.status) || isHeld) continue;
-      if (run.restartContinuationOfRunId !== undefined) return true;
-      if (String(run.userMessageId ?? "").startsWith("bot-wake-msg:")) return true;
-      const triggerMsg = messages.find(
-        (m) => m.id === run.userMessageId || (m.role === "user" && m.runId === run.id),
-      );
-      if (
-        triggerMsg !== undefined &&
-        (String(triggerMsg.id).startsWith("bot-wake-msg:") ||
-          triggerMsg.delegatedCompletion !== undefined)
-      ) {
-        return true;
-      }
-    }
-
-    const dispatchedChildren = yield* store
-      .listDispatchedByRoot(threadId)
-      .pipe(Effect.orElseSucceed(() => [] as const));
-    let healedAny = false;
-    let foundLiveChild = false;
-    for (const child of dispatchedChildren) {
-      if (child.status !== "running" || child.childThreadId === threadId) continue;
-      if (child.targetEnvironmentId !== null) {
-        const matchingRemote = subagents.find(
-          (subagent) => subagent.remoteChild?.threadId === child.childThreadId,
-        );
-        if (matchingRemote !== undefined && !subagentHoldsCompletion(matchingRemote)) {
-          continue;
-        }
-        foundLiveChild = true;
-        break;
-      }
-      const childShell = yield* threads
-        .getThreadShell(child.childThreadId)
-        .pipe(Effect.orElseSucceed(() => null));
-      if (childShell === null || childShell.deletedAt !== null) {
-        if (healDeletedChildren) {
-          const nowIso = IsoDateTime.make(DateTime.formatIso(yield* DateTime.now));
-          yield* store
-            .upsertDispatchedThread({ ...child, status: "cancelled", updatedAt: nowIso })
-            .pipe(Effect.ignore);
-          healedAny = true;
-        }
-        continue;
-      }
-      foundLiveChild = true;
-      break;
-    }
-    if (healedAny && params.onSnapshotChanged !== undefined) {
-      yield* params.onSnapshotChanged().pipe(Effect.ignore);
-    }
-    return foundLiveChild;
-  },
-);
-
 export type BotRoomSettlementResult = "settled" | "deferred" | "ignored";
 
 export function makeBotExecutionBridge(input: {
@@ -404,6 +145,7 @@ export function makeBotExecutionBridge(input: {
   readonly scope: Scope.Scope;
   readonly getAdapter: (channelId: BotChannelId) => BotChannelAdapter | undefined;
   readonly onSnapshotChanged: () => Effect.Effect<void>;
+  readonly eventSink?: EventSink.EventSinkV2["Service"] | undefined;
   readonly peerForwarding?: PeerForwarding.PeerForwarding["Service"] | undefined;
   readonly peerLinks?: PeerLinks.PeerLinks["Service"] | undefined;
   readonly localEnvironmentId?: EnvironmentId | undefined;
@@ -432,6 +174,7 @@ export function makeBotExecutionBridge(input: {
     scope,
     getAdapter,
     onSnapshotChanged,
+    eventSink,
     peerForwarding,
     peerLinks,
     localEnvironmentId,
@@ -1705,7 +1448,6 @@ export function makeBotExecutionBridge(input: {
             }),
         ),
       );
-    yield* workspace.syncDispatchGuide(targetProfile).pipe(Effect.ignore);
 
     const envelope = formatBotCollaborationEnvelope({
       fromName: callerName,
@@ -2016,7 +1758,6 @@ export function makeBotExecutionBridge(input: {
             }),
         ),
       );
-    yield* workspace.syncDispatchGuide(targetProfile).pipe(Effect.ignore);
 
     const callerLabel = req.callerEnvironmentLabel
       ? `${req.callerName} (${req.callerEnvironmentLabel})`
@@ -2391,318 +2132,19 @@ export function makeBotExecutionBridge(input: {
     return updated;
   });
 
-  const handleSlashCommand = Effect.fn("BotExecutionBridge.handleSlashCommand")(
-    function* (cmdInput: {
-      readonly command: ParsedSlashCommand;
-      readonly profile: BotProfile;
-      readonly channel: BotChannel;
-      readonly adapter: BotChannelAdapter;
-      readonly target: BotReplyTarget;
-      readonly conversationKey: string;
-      readonly senderTrust: BotSenderTrust;
-      readonly existingBinding: Option.Option<BotStore.StoredBotSessionBinding>;
-    }) {
-      const { command, profile, channel, adapter, target, senderTrust, existingBinding } = cmdInput;
-      switch (command.name) {
-        case "help": {
-          yield* adapter
-            .sendText(
-              target,
-              [
-                `🤖 **${profile.name}** 可用指令：`,
-                `- \`/new\`: 开启新的 Bot 主会话（自动把旧会话要点写入 MEMORY.md）`,
-                `- \`/remember <内容>\`: 写入一条长期记忆到 MEMORY.md`,
-                `- \`/status\`: 查看当前会话、模型、权限与派发任务状态`,
-                `- \`/project <名称>\`: 切换当前会话默认项目`,
-                `- \`/model <模型名>\`: 切换当前会话模型`,
-                `- \`/mode <approval|auto|full>\`: 调整权限模式（受渠道天花板限制）`,
-                `- \`/stop\`: 停止当前正在执行的任务`,
-              ].join("\n"),
-            )
-            .pipe(Effect.ignore);
-          return;
-        }
-        case "remember": {
-          if (senderTrust === "guest") {
-            yield* adapter.sendText(target, "仅机主可写入长期记忆。").pipe(Effect.ignore);
-            return;
-          }
-          if (!command.arg) {
-            yield* adapter
-              .sendText(target, "用法：/remember <需要长期记住的偏好、项目别名或关键信息>")
-              .pipe(Effect.ignore);
-            return;
-          }
-          const nowIso = IsoDateTime.make(DateTime.formatIso(yield* DateTime.now));
-          yield* workspace
-            .appendMemoryNote({ botId: profile.id, note: command.arg, dateIso: nowIso })
-            .pipe(Effect.ignore);
-          yield* adapter.sendText(target, `已写入 MEMORY.md：${command.arg}`).pipe(Effect.ignore);
-          return;
-        }
-        case "new": {
-          const nowIso = IsoDateTime.make(DateTime.formatIso(yield* DateTime.now));
-          if (Option.isSome(existingBinding)) {
-            yield* captureSessionHighlightsIntoMemory(
-              profile.id,
-              existingBinding.value.threadId,
-              nowIso,
-            );
-          }
-          const ensuredWs = yield* workspace
-            .ensureWorkspace({
-              botId: profile.id,
-              name: profile.name,
-              existingProjectId: profile.workspaceProjectId,
-            })
-            .pipe(
-              Effect.orElseSucceed(() => ({
-                projectId: profile.workspaceProjectId,
-                workspaceRoot: workspace.workspacePath(profile.id),
-              })),
-            );
-          const policyCeiling = managedPolicy.document?.limits?.maxRuntimeMode;
-          const runtimeMode = effectiveRuntimeModeCeiling({
-            profileMax: profile.maxRuntimeMode,
-            channel,
-            chatKind: target.chatKind,
-            policyCeiling,
-          });
-          const toolOverrides = yield* resolveBotToolOverrides(profile, ensuredWs.projectId);
-          const launched = yield* launches
-            .launch({
-              commandId: CommandId.make(`bot-new:${yield* randomUuidV4}`),
-              projectId: ensuredWs.projectId,
-              title: profile.name,
-              titleRenamed: false,
-              modelSelection: profile.defaultModelSelection,
-              runtimeMode,
-              interactionMode: "default",
-              ...(toolOverrides === undefined ? {} : { toolOverrides }),
-              workspaceStrategy: { type: "root" },
-              createdBy: "user",
-              creationSource: "server",
-            })
-            .pipe(Effect.result);
-
-          if (Option.isSome(existingBinding)) {
-            yield* store.archiveBinding(existingBinding.value.id).pipe(Effect.ignore);
-          }
-
-          if (Result.isSuccess(launched)) {
-            const mirrorDefault = Option.isSome(existingBinding)
-              ? existingBinding.value.mirrorClientTurns
-              : channel.config.kind === "feishu"
-                ? channel.config.mirrorClientTurns
-                : false;
-            yield* store
-              .upsertBinding({
-                id: BotBindingId.make(`bind:${yield* randomUuidV4}`),
-                botId: profile.id,
-                channelId: channel.id,
-                conversationKey: cmdInput.conversationKey,
-                threadId: launched.success.threadId,
-                chatKind: target.chatKind,
-                displayLabel: Option.isSome(existingBinding)
-                  ? existingBinding.value.displayLabel
-                  : `${channel.name} · ${target.chatKind === "group" ? "群聊" : "私聊"}`,
-                overrideProjectId: null,
-                overrideEnvironmentId: null,
-                overrideModelSelection: null,
-                overrideRuntimeMode: null,
-                replyContext: target.replyContext,
-                mirrorClientTurns: mirrorDefault,
-                turnCount: 0,
-                lastActiveAt: nowIso,
-                archivedAt: null,
-              })
-              .pipe(Effect.ignore);
-            yield* onSnapshotChanged().pipe(Effect.ignore);
-            yield* adapter
-              .sendText(
-                target,
-                "已开启新会话，下一条消息将在新会话中进行（T3 Bot 页面将同步切换）。",
-              )
-              .pipe(Effect.ignore);
-            return;
-          }
-
-          freshThreadConversationKeys.add(`${channel.id}::${cmdInput.conversationKey}`);
-          yield* onSnapshotChanged().pipe(Effect.ignore);
-          yield* adapter
-            .sendText(target, "已重置当前会话，下一条消息将开启新的 Thread。")
-            .pipe(Effect.ignore);
-          return;
-        }
-        case "stop": {
-          if (Option.isNone(existingBinding)) {
-            yield* adapter.sendText(target, "当前没有活跃会话。").pipe(Effect.ignore);
-            return;
-          }
-          yield* threads
-            .forceStopThread({
-              threadId: existingBinding.value.threadId,
-            })
-            .pipe(Effect.ignore);
-          yield* adapter.sendText(target, "已请求终止当前任务。").pipe(Effect.ignore);
-          return;
-        }
-        case "status": {
-          const model =
-            Option.isSome(existingBinding) && existingBinding.value.overrideModelSelection !== null
-              ? existingBinding.value.overrideModelSelection.model
-              : profile.defaultModelSelection.model;
-          const modeCeiling = effectiveRuntimeModeCeiling({
-            profileMax: profile.maxRuntimeMode,
-            channel,
-            chatKind: target.chatKind,
-            policyCeiling: managedPolicy.document?.limits?.maxRuntimeMode,
-          });
-          const dispatched = Option.isSome(existingBinding)
-            ? yield* store
-                .listDispatchedByRoot(existingBinding.value.threadId)
-                .pipe(Effect.orElseSucceed(() => []))
-            : [];
-          const runningSub = dispatched.filter((d) => d.status === "running").length;
-          yield* adapter
-            .sendText(
-              target,
-              [
-                `🤖 Bot: ${profile.name}`,
-                `模型: ${model}`,
-                `权限天花板: ${modeCeiling}`,
-                `当前会话: ${Option.isSome(existingBinding) ? existingBinding.value.threadId : "未建立（发消息即创建）"}`,
-                `轮次: ${Option.isSome(existingBinding) ? existingBinding.value.turnCount : 0}`,
-                `派发子任务: ${runningSub} 运行中 / ${dispatched.length} 总计`,
-              ].join("\n"),
-            )
-            .pipe(Effect.ignore);
-          return;
-        }
-        case "project": {
-          if (senderTrust === "guest") {
-            yield* adapter.sendText(target, "仅机主可切换会话项目。").pipe(Effect.ignore);
-            return;
-          }
-          const snap = yield* projects.snapshot.pipe(Effect.orElseSucceed(() => null));
-          if (!snap) {
-            yield* adapter.sendText(target, "无法读取项目列表。").pipe(Effect.ignore);
-            return;
-          }
-          const activeProjects = snap.projects.filter((p) => p.deletedAt === null);
-          if (!command.arg) {
-            const lines = activeProjects.slice(0, 15).map((p) => `- ${p.title} (${p.id})`);
-            yield* adapter.sendText(target, `可选项目：\n${lines.join("\n")}`).pipe(Effect.ignore);
-            return;
-          }
-          const query = command.arg.toLowerCase();
-          const found = activeProjects.find(
-            (p) => p.id.toLowerCase() === query || p.title.toLowerCase().includes(query),
-          );
-          if (!found) {
-            yield* adapter.sendText(target, `未找到匹配项目：${command.arg}`).pipe(Effect.ignore);
-            return;
-          }
-          if (Option.isSome(existingBinding)) {
-            yield* store
-              .upsertBinding({ ...existingBinding.value, overrideProjectId: found.id })
-              .pipe(Effect.ignore);
-          }
-          yield* adapter.sendText(target, `已切换默认项目为：${found.title}`).pipe(Effect.ignore);
-          return;
-        }
-        case "model": {
-          if (senderTrust === "guest") {
-            yield* adapter.sendText(target, "仅机主可切换模型。").pipe(Effect.ignore);
-            return;
-          }
-          if (!command.arg) {
-            const allProviders = yield* providers.getProviders.pipe(Effect.orElseSucceed(() => []));
-            const names = allProviders.flatMap((p) =>
-              p.models.slice(0, 4).map((m) => `${p.instanceId}/${m.slug}`),
-            );
-            yield* adapter
-              .sendText(target, `可用模型示例：\n${names.slice(0, 12).join("\n")}`)
-              .pipe(Effect.ignore);
-            return;
-          }
-          const allProviders = yield* providers.getProviders.pipe(Effect.orElseSucceed(() => []));
-          const q = command.arg.toLowerCase();
-          let matched: ModelSelection | null = null;
-          for (const p of allProviders) {
-            for (const m of p.models) {
-              const full = `${p.instanceId}/${m.slug}`.toLowerCase();
-              if (full === q || m.slug.toLowerCase() === q || m.slug.toLowerCase().includes(q)) {
-                matched = { instanceId: ProviderInstanceId.make(p.instanceId), model: m.slug };
-                break;
-              }
-            }
-            if (matched) break;
-          }
-          if (!matched) {
-            yield* adapter.sendText(target, `未找到模型：${command.arg}`).pipe(Effect.ignore);
-            return;
-          }
-          if (Option.isSome(existingBinding)) {
-            yield* store
-              .upsertBinding({ ...existingBinding.value, overrideModelSelection: matched })
-              .pipe(Effect.ignore);
-          }
-          yield* adapter.sendText(target, `已切换模型为：${matched.model}`).pipe(Effect.ignore);
-          return;
-        }
-        case "mode": {
-          if (senderTrust === "guest") {
-            yield* adapter.sendText(target, "仅机主可调整权限模式。").pipe(Effect.ignore);
-            return;
-          }
-          const alias = command.arg.toLowerCase();
-          const requested: RuntimeMode | null =
-            alias === "approval" || alias === "approval-required"
-              ? "approval-required"
-              : alias === "auto" || alias === "auto-accept-edits"
-                ? "auto-accept-edits"
-                : alias === "full" || alias === "full-access"
-                  ? "full-access"
-                  : null;
-          if (!requested) {
-            yield* adapter
-              .sendText(target, "用法：/mode approval | auto | full")
-              .pipe(Effect.ignore);
-            return;
-          }
-          const ceiling = effectiveRuntimeModeCeiling({
-            profileMax: profile.maxRuntimeMode,
-            channel,
-            chatKind: target.chatKind,
-            policyCeiling: managedPolicy.document?.limits?.maxRuntimeMode,
-          });
-          if (isRuntimeModeAbove(requested, ceiling)) {
-            yield* adapter
-              .sendText(target, `拒绝提权：当前渠道权限天花板为 ${ceiling}。`)
-              .pipe(Effect.ignore);
-            return;
-          }
-          if (Option.isSome(existingBinding)) {
-            yield* store
-              .upsertBinding({ ...existingBinding.value, overrideRuntimeMode: requested })
-              .pipe(Effect.ignore);
-          }
-          yield* adapter.sendText(target, `已调整权限模式为：${requested}`).pipe(Effect.ignore);
-          return;
-        }
-        case "env": {
-          yield* adapter
-            .sendText(
-              target,
-              "当前运行在宿主机环境；Bot 会通过已互联的 Peer Links 自动跨机调度任务。",
-            )
-            .pipe(Effect.ignore);
-          return;
-        }
-      }
-    },
-  );
+  const handleSlashCommand = makeBotSlashCommandHandler({
+    store,
+    workspace,
+    threads,
+    launches,
+    projects,
+    providers,
+    managedPolicy,
+    freshThreadConversationKeys,
+    captureSessionHighlightsIntoMemory,
+    resolveBotToolOverrides,
+    onSnapshotChanged,
+  });
 
   const handleAction = Effect.fn("BotExecutionBridge.handleAction")(function* (actionInput: {
     readonly action: BotInboundAction;
@@ -3814,10 +3256,18 @@ export function makeBotExecutionBridge(input: {
 
   const startEventListeners = Effect.fn("BotExecutionBridge.startEventListeners")(function* () {
     yield* Effect.forkIn(scope)(
-      threads.streamDomainEvents.pipe(
-        Stream.runForEach((event) => handleDomainEvent(event)),
-        Effect.catchCause((cause) => Effect.logWarning("Bot domain event stream ended", { cause })),
-      ),
+      eventSink !== undefined
+        ? runDurableBotEventLoop({
+            store,
+            eventSink,
+            handleEvent: handleDomainEvent,
+          })
+        : threads.streamDomainEvents.pipe(
+            Stream.runForEach((event) => handleDomainEvent(event)),
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Bot domain event stream ended", { cause }),
+            ),
+          ),
     );
     // Subscribe inside the forked fiber's Effect.scoped so the PubSub subscription stays alive for
     // the full lifetime of BotService rather than closing when the startup setup fiber completes.
