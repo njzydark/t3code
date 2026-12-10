@@ -114,6 +114,18 @@ it.effect("omits update feeds without changing the production app identity", () 
     assert.isNull(config.publish);
     assert.equal(config.appId, "com.t3tools.t3code");
     assert.equal(config.productName, "T3 Code (Beta)");
+    const signedEnv = packagingEnvironment(
+      {
+        GITHUB_REPOSITORY: "pingdotgg/t3code",
+        APPLE_API_KEY: "/tmp/AuthKey.p8",
+      },
+      { signed: true, updateRepository: "njzydark/t3code" },
+    );
+    assert.equal(signedEnv.T3CODE_DESKTOP_SIGNED, "true");
+    assert.equal(signedEnv.T3CODE_DESKTOP_UPDATE_REPOSITORY, "njzydark/t3code");
+    assert.equal(signedEnv.CSC_IDENTITY_AUTO_DISCOVERY, "true");
+    assert.equal(signedEnv.APPLE_API_KEY, "/tmp/AuthKey.p8");
+    assert.equal(signedEnv.GITHUB_REPOSITORY, "");
   }).pipe(
     Effect.provide(
       Layer.mergeAll(
@@ -135,7 +147,11 @@ it("writes target-specific provenance and independently verifiable checksums", a
   const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-fork-provenance-"));
   try {
     await NodeFSP.writeFile(NodePath.join(directory, "t3-test.tar.gz"), "artifact bytes");
-    await writeProvenance(directory, "cli-linux-x64", "0.1.6-fork.1");
+    await writeProvenance(directory, "cli-linux-x64", "0.1.6-fork.1", {
+      signed: true,
+      autoUpdate: true,
+      upstreamBaseline: "0.1.6 · main@161d82c (2026-12-07)",
+    });
     const manifest = JSON.parse(
       await NodeFSP.readFile(
         NodePath.join(directory, "fork-cli-linux-x64-provenance.json"),
@@ -143,6 +159,9 @@ it("writes target-specific provenance and independently verifiable checksums", a
       ),
     );
     assert.equal(manifest.version, "0.1.6-fork.1");
+    assert.equal(manifest.signed, true);
+    assert.equal(manifest.autoUpdate, true);
+    assert.equal(manifest.upstreamBaseline, "0.1.6 · main@161d82c (2026-12-07)");
     assert.deepEqual(
       manifest.files.map((file: { name: string }) => file.name),
       ["t3-test.tar.gz"],

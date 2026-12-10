@@ -117,7 +117,16 @@ export function run(command: string, args: string[], env = process.env) {
     throw new Error(`${command} exited with ${result.status ?? result.signal}`);
 }
 
-export async function writeProvenance(directory: string, target: string, version: string) {
+export async function writeProvenance(
+  directory: string,
+  target: string,
+  version: string,
+  options?: {
+    readonly signed?: boolean | undefined;
+    readonly autoUpdate?: boolean | undefined;
+    readonly upstreamBaseline?: string | undefined;
+  },
+) {
   const paths = (await NodeFSP.readdir(directory, { recursive: true, withFileTypes: true }))
     .filter((entry) => entry.isFile())
     .map((entry) => NodePath.join(entry.parentPath, entry.name))
@@ -132,10 +141,12 @@ export async function writeProvenance(directory: string, target: string, version
     })),
   );
   const name = `fork-${target}-provenance.json`;
+  const upstreamBaseline = options?.upstreamBaseline?.trim() || undefined;
   const manifest = `${JSON.stringify(
     {
       target,
       version,
+      ...(upstreamBaseline ? { upstreamBaseline } : {}),
       repository: process.env.GITHUB_REPOSITORY,
       ref: process.env.GITHUB_REF,
       commit: process.env.GITHUB_SHA,
@@ -144,8 +155,8 @@ export async function writeProvenance(directory: string, target: string, version
       platform: process.platform,
       arch: process.arch,
       node: process.version,
-      signed: false,
-      autoUpdate: false,
+      signed: options?.signed ?? false,
+      autoUpdate: options?.autoUpdate ?? false,
       files,
     },
     null,

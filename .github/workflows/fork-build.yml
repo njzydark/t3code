@@ -9,6 +9,9 @@ on:
       version:
         type: string
         required: true
+      upstream_baseline:
+        type: string
+        default: ""
       web_origin:
         type: string
         default: ""
@@ -20,6 +23,16 @@ on:
         default: ""
     secrets:
       RUNNER_DISCOVERY_TOKEN:
+        required: false
+      APPLE_DEVELOPER_ID_P12_BASE64:
+        required: false
+      APPLE_DEVELOPER_ID_PASSWORD:
+        required: false
+      APPLE_ASC_KEY_ID:
+        required: false
+      APPLE_ASC_ISSUER_ID:
+        required: false
+      APPLE_ASC_KEY_P8_BASE64:
         required: false
   workflow_dispatch:
     inputs:
@@ -128,6 +141,8 @@ jobs:
     env:
       APP_VERSION: ${{ needs.prepare.outputs.version }}
       HAS_DESKTOP: ${{ needs.prepare.outputs.has_desktop }}
+      T3CODE_DESKTOP_UPDATE_REPOSITORY: ${{ github.repository }}
+      T3CODE_UPSTREAM_BASELINE: ${{ inputs.upstream_baseline }}
     steps:
       # Credential cleanup in checkout traverses orphaned gitlinks in .repos.
       - name: Checkout public source without submodule traversal
@@ -190,6 +205,8 @@ jobs:
       APP_VERSION: ${{ needs.prepare.outputs.version }}
       PLATFORM: ${{ matrix.platform }}
       ARCH: ${{ matrix.arch }}
+      T3CODE_DESKTOP_UPDATE_REPOSITORY: ${{ github.repository }}
+      T3CODE_UPSTREAM_BASELINE: ${{ inputs.upstream_baseline }}
     steps:
       # Credential cleanup in checkout traverses orphaned gitlinks in .repos.
       - name: Checkout public source without submodule traversal
@@ -226,12 +243,98 @@ jobs:
           set -euo pipefail
           (cd release-fork/internal && shasum -a 256 -c fork-internal-SHA256SUMS.txt)
           tar -xzf "release-fork/internal/fork-js-bundle-${APP_VERSION}.tar.gz"
-      - name: Package unsigned desktop with persistent updater guard
+      - name: Configure macOS Developer ID signing and notarization
+        if: matrix.platform == 'mac'
+        shell: bash
+        env:
+          APPLE_DEVELOPER_ID_P12_BASE64: ${{ secrets.APPLE_DEVELOPER_ID_P12_BASE64 }}
+          APPLE_DEVELOPER_ID_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_PASSWORD }}
+          APPLE_ASC_KEY_ID: ${{ secrets.APPLE_ASC_KEY_ID }}
+          APPLE_ASC_ISSUER_ID: ${{ secrets.APPLE_ASC_ISSUER_ID }}
+          APPLE_ASC_KEY_P8_BASE64: ${{ secrets.APPLE_ASC_KEY_P8_BASE64 }}
+        run: |
+          set -euo pipefail
+          signed=false
+          if [[ -n "${APPLE_DEVELOPER_ID_P12_BASE64:-}" && -n "${APPLE_DEVELOPER_ID_PASSWORD:-}" ]]; then
+            p12_file="$RUNNER_TEMP/fork-dev-id.p12"
+            python3 - "$p12_file" <<'PY'
+          import base64, os, sys
+          from pathlib import Path
+          Path(sys.argv[1]).write_bytes(base64.b64decode("".join(os.environ["APPLE_DEVELOPER_ID_P12_BASE64"].split()), validate=True))
+          PY
+            chmod 600 "$p12_file"
+            echo "CSC_LINK=$p12_file" >> "$GITHUB_ENV"
+            echo "CSC_KEY_PASSWORD=$APPLE_DEVELOPER_ID_PASSWORD" >> "$GITHUB_ENV"
+            echo "CSC_IDENTITY_AUTO_DISCOVERY=true" >> "$GITHUB_ENV"
+            signed=true
+            echo "Using Developer ID certificate from APPLE_DEVELOPER_ID_P12_BASE64."
+          elif [[ "${RUNNER_ENVIRONMENT:-}" == self-hosted ]]; then
+            identities="$(security find-identity -v -p codesigning || true)"
+            dev_id="$(python3 - "$identities" <<'PY'
+          import re, sys
+          matches = re.findall(r'^\s*\d+\)\s+([0-9A-Fa-f]{40})\s+"Developer ID Application:\s*([^"]+)"', sys.argv[1], re.M)
+          if matches:
+              print(matches[0][1].strip())
+          PY
+          )"
+            if [[ -n "$dev_id" ]]; then
+              echo "CSC_NAME=$dev_id" >> "$GITHUB_ENV"
+              echo "CSC_IDENTITY_AUTO_DISCOVERY=true" >> "$GITHUB_ENV"
+              signed=true
+              echo "Using local self-hosted Keychain identity: $dev_id"
+            fi
+          fi
+
+          if [[ "$signed" == true ]]; then
+            echo "FORK_MACOS_SIGNED=true" >> "$GITHUB_ENV"
+            if [[ -n "${APPLE_ASC_KEY_ID:-}" && -n "${APPLE_ASC_ISSUER_ID:-}" && -n "${APPLE_ASC_KEY_P8_BASE64:-}" ]]; then
+              p8_file="$RUNNER_TEMP/fork-notarize-authkey.p8"
+              python3 - "$p8_file" <<'PY'
+          import base64, os, sys
+          from pathlib import Path
+          Path(sys.argv[1]).write_bytes(base64.b64decode("".join(os.environ["APPLE_ASC_KEY_P8_BASE64"].split()), validate=True))
+          PY
+              chmod 600 "$p8_file"
+              echo "APPLE_API_KEY=$p8_file" >> "$GITHUB_ENV"
+              echo "APPLE_API_KEY_ID=$APPLE_ASC_KEY_ID" >> "$GITHUB_ENV"
+              echo "APPLE_API_ISSUER=$APPLE_ASC_ISSUER_ID" >> "$GITHUB_ENV"
+              echo "Configured macOS notarization via APPLE_ASC_* secrets."
+            elif [[ "${RUNNER_ENVIRONMENT:-}" == self-hosted && -f "$HOME/.appstoreconnect/t3code-asc.json" ]]; then
+              asc_meta="$(python3 - "$HOME/.appstoreconnect/t3code-asc.json" <<'PY'
+          import json, sys
+          data = json.load(open(sys.argv[1], encoding="utf-8"))
+          print(str(data.get("keyId") or "").strip())
+          print(str(data.get("issuerId") or "").strip())
+          PY
+          )"
+              key_id="$(printf '%s\n' "$asc_meta" | sed -n '1p')"
+              issuer_id="$(printf '%s\n' "$asc_meta" | sed -n '2p')"
+              key_file="$HOME/.appstoreconnect/private_keys/AuthKey_${key_id}.p8"
+              if [[ -n "$key_id" && -n "$issuer_id" && -f "$key_file" ]]; then
+                echo "APPLE_API_KEY=$key_file" >> "$GITHUB_ENV"
+                echo "APPLE_API_KEY_ID=$key_id" >> "$GITHUB_ENV"
+                echo "APPLE_API_ISSUER=$issuer_id" >> "$GITHUB_ENV"
+                echo "Configured macOS notarization via local ~/.appstoreconnect/t3code-asc.json (key $key_id)."
+              else
+                echo "::warning::Local App Store Connect key missing; macOS build will sign without notarization."
+              fi
+            else
+              echo "::warning::No App Store Connect API key configured; macOS build will sign without notarization."
+            fi
+          else
+            echo "FORK_MACOS_SIGNED=false" >> "$GITHUB_ENV"
+            echo "::warning::No Developer ID Application certificate found; building unsigned macOS DMG with in-app updates disabled. Install a Developer ID Application cert in Keychain (or configure APPLE_DEVELOPER_ID_P12_BASE64 / APPLE_DEVELOPER_ID_PASSWORD) to enable signed notarized in-app updates."
+          fi
+      - name: Package desktop artifact
         shell: bash
         run: |
           set -euo pipefail
           node scripts/update-release-package-versions.ts "$APP_VERSION"
           node scripts/fork/desktop-build.ts "$PLATFORM" "$ARCH" "$APP_VERSION"
+      - name: Clean temporary macOS signing credentials
+        if: always() && matrix.platform == 'mac'
+        shell: bash
+        run: rm -f "$RUNNER_TEMP/fork-dev-id.p12" "$RUNNER_TEMP/fork-notarize-authkey.p8"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: fork-${{ matrix.target }}-${{ needs.prepare.outputs.version }}
@@ -301,6 +404,8 @@ jobs:
       APP_VERSION: ${{ needs.prepare.outputs.version }}
       VITE_HOSTED_APP_CHANNEL: latest
       VITE_HOSTED_APP_URL: ${{ inputs.web_origin }}
+      T3CODE_DESKTOP_UPDATE_REPOSITORY: ${{ github.repository }}
+      T3CODE_UPSTREAM_BASELINE: ${{ inputs.upstream_baseline }}
     steps:
       # Credential cleanup in checkout traverses orphaned gitlinks in .repos.
       - name: Checkout public source without submodule traversal
