@@ -14,6 +14,7 @@ import {
   DEFAULT_BOT_TOOL_BINDING,
   EnvironmentId,
   IsoDateTime,
+  MessageId,
   NodeId,
   OrchestratorMcpFailure,
   ProjectId,
@@ -65,6 +66,7 @@ import {
 import {
   botRoomThreadId,
   buildRoomPrompt,
+  makeBotRoomCoordinator,
   resolveRoomTargetBots,
   selectDeltaRoomTranscript,
 } from "./BotRoomCoordinator.ts";
@@ -2073,6 +2075,1011 @@ describe("TelegramAdapter, BotRoomCoordinator & self-contained BotStore", () => 
         assert.isTrue(fenceErr.message.includes("not created by this link"));
 
         yield* Scope.close(scope, Effect.void as never);
+      }).pipe(Effect.provide(makeTestLayer())),
+  );
+});
+
+describe("Multi-hop collaboration wake, deferred settlement & Group Room", () => {
+  interface TestRun {
+    readonly id: RunId;
+    readonly ordinal: number;
+    readonly status:
+      | "queued"
+      | "preparing"
+      | "starting"
+      | "running"
+      | "waiting"
+      | "completed"
+      | "failed"
+      | "interrupted"
+      | "cancelled";
+    readonly userMessageId: MessageId;
+    readonly queueHeld?: boolean;
+    readonly restartContinuationOfRunId?: RunId;
+  }
+
+  interface TestMessage {
+    readonly id: MessageId;
+    readonly runId: RunId | null;
+    readonly role: "user" | "assistant";
+    readonly text: string;
+    readonly senderThreadId?: ThreadId;
+    readonly createdBy?: string;
+    readonly creationSource?: string;
+  }
+
+  interface TestThreadState {
+    readonly id: ThreadId;
+    readonly projectId: ProjectId;
+    readonly title: string;
+    deletedAt: IsoDateTime | null;
+    readonly runs: Array<TestRun>;
+    readonly messages: Array<TestMessage>;
+    readonly subagents: Array<{
+      readonly id: string;
+      readonly status: string;
+      readonly completionDelivery?: { readonly state: string };
+      readonly remoteChild?: { readonly threadId: ThreadId };
+    }>;
+  }
+
+  interface SentWakeRecord {
+    readonly threadId: ThreadId;
+    readonly projectId: ProjectId;
+    readonly messageId: MessageId;
+    readonly senderThreadId?: ThreadId;
+    readonly text: string;
+  }
+
+  const makeHarness = Effect.fn("BotTest.makeMultiHopHarness")(function* (options?: {
+    readonly withRoomCoordinator?: boolean;
+  }) {
+    const store = yield* BotStore.BotStore;
+    const scope = yield* Scope.make();
+    const nowDt = yield* DateTime.now;
+    const nowIso = IsoDateTime.make(DateTime.formatIso(nowDt));
+
+    const threadStates = new Map<ThreadId, TestThreadState>();
+    const sentMessages: Array<SentWakeRecord> = [];
+    const domainQueue = yield* Queue.unbounded<unknown>();
+    const processedQueue = yield* Queue.unbounded<unknown>();
+
+    const registerThread = (
+      id: ThreadId,
+      projectId: ProjectId,
+      title = String(id),
+    ): TestThreadState => {
+      const state: TestThreadState = {
+        id,
+        projectId,
+        title,
+        deletedAt: null,
+        runs: [],
+        messages: [],
+        subagents: [],
+      };
+      threadStates.set(id, state);
+      return state;
+    };
+
+    const addRun = (
+      threadId: ThreadId,
+      runId: RunId,
+      params: {
+        readonly userMessageId: MessageId;
+        readonly senderThreadId?: ThreadId;
+        readonly userText?: string;
+        readonly assistantText?: string;
+        readonly status: TestRun["status"];
+      },
+    ) => {
+      const state = threadStates.get(threadId);
+      if (!state) throw new Error(`Unknown thread ${threadId}`);
+      const existing = state.runs.find((r) => r.id === runId);
+      if (!existing) {
+        state.runs.push({
+          id: runId,
+          ordinal: state.runs.length + 1,
+          status: params.status,
+          userMessageId: params.userMessageId,
+        });
+      } else {
+        (existing as { status: TestRun["status"] }).status = params.status;
+      }
+      if (!state.messages.some((m) => m.id === params.userMessageId)) {
+        state.messages.push({
+          id: params.userMessageId,
+          runId,
+          role: "user",
+          text: params.userText ?? "prompt",
+          ...(params.senderThreadId !== undefined ? { senderThreadId: params.senderThreadId } : {}),
+        });
+      }
+      if (params.assistantText !== undefined) {
+        state.messages.push({
+          id: MessageId.make(`asst:${runId}`),
+          runId,
+          role: "assistant",
+          text: params.assistantText,
+        });
+      }
+    };
+
+    const emitAndDrain = (event: unknown) =>
+      Effect.gen(function* () {
+        yield* Queue.offer(domainQueue, event);
+        yield* Queue.offer(domainQueue, { type: "__drain_sentinel__" });
+        // Pulling the sentinel from processedQueue guarantees the preceding event finished handleDomainEvent.
+        while (true) {
+          const item = (yield* Queue.take(processedQueue)) as { readonly type?: string };
+          if (item.type === "__drain_sentinel__") break;
+        }
+      });
+
+    const emitRunTerminal = (
+      threadId: ThreadId,
+      runId: RunId,
+      status: "completed" | "failed" | "interrupted" | "cancelled",
+      assistantText?: string,
+    ) =>
+      Effect.gen(function* () {
+        const state = threadStates.get(threadId)!;
+        const run = state.runs.find((r) => r.id === runId)!;
+        (run as { status: TestRun["status"] }).status = status;
+        if (assistantText !== undefined) {
+          state.messages.push({
+            id: MessageId.make(`asst:${runId}:${state.messages.length}`),
+            runId,
+            role: "assistant",
+            text: assistantText,
+          });
+        }
+        yield* emitAndDrain({
+          type: "run.updated",
+          threadId,
+          runId,
+          payload: {
+            id: runId,
+            threadId,
+            ordinal: run.ordinal,
+            status,
+            userMessageId: run.userMessageId,
+            completedAt: nowDt,
+          },
+        });
+      });
+
+    const mkProfile = (id: string, name: string) =>
+      store.upsertProfile({
+        id: BotId.make(id),
+        name,
+        avatar: DEFAULT_BOT_AVATAR,
+        workspaceProjectId: ProjectId.make(`proj:${id}`),
+        allowedProjectIds: [],
+        defaultModelSelection: {
+          instanceId: ProviderInstanceId.make("codex"),
+          model: "gpt-5.4",
+        },
+        maxRuntimeMode: "full-access",
+        systemPromptPrefix: null,
+        tools: DEFAULT_BOT_TOOL_BINDING,
+        dispatchPolicy: DEFAULT_BOT_DISPATCH_POLICY,
+        sessionPolicy: DEFAULT_BOT_SESSION_POLICY,
+        quotaPolicy: DEFAULT_BOT_QUOTA_POLICY,
+        enabled: true,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      });
+
+    const threadsMock = {
+      getThreadShell: (tid: ThreadId) => {
+        const state = threadStates.get(tid);
+        if (!state) return Effect.succeed(null);
+        return Effect.succeed({
+          id: state.id,
+          projectId: state.projectId,
+          title: state.title,
+          deletedAt: state.deletedAt,
+          latestRunId: state.runs.at(-1)?.id ?? null,
+          worktreePath: null,
+          updatedAt: nowIso,
+        });
+      },
+      sendToThread: (req: {
+        readonly projectId: ProjectId;
+        readonly threadId: ThreadId;
+        readonly messageId: MessageId;
+        readonly senderThreadId?: ThreadId;
+        readonly text: string;
+      }) =>
+        Effect.sync(() => {
+          sentMessages.push({
+            threadId: req.threadId,
+            projectId: req.projectId,
+            messageId: req.messageId,
+            ...(req.senderThreadId !== undefined ? { senderThreadId: req.senderThreadId } : {}),
+            text: req.text,
+          });
+          const state = threadStates.get(req.threadId);
+          const runId = RunId.make(`run:${req.threadId}:${(state?.runs.length ?? 0) + 1}`);
+          if (state) {
+            addRun(req.threadId, runId, {
+              userMessageId: req.messageId,
+              ...(req.senderThreadId !== undefined ? { senderThreadId: req.senderThreadId } : {}),
+              userText: req.text,
+              status: "queued",
+            });
+          }
+          return { run: { id: runId }, delivery: "queued" as const };
+        }),
+      streamDomainEvents: Stream.fromQueue(domainQueue).pipe(
+        Stream.tap((event) => Queue.offer(processedQueue, event)),
+      ),
+    };
+
+    const projectionsMock = {
+      getThreadProjection: (tid: ThreadId) => {
+        const state = threadStates.get(tid);
+        if (!state) return Effect.succeed(null);
+        return Effect.succeed({
+          thread: {
+            id: state.id,
+            projectId: state.projectId,
+            title: state.title,
+            deletedAt: state.deletedAt,
+            lineage: { parentThreadId: null },
+          },
+          runs: state.runs,
+          messages: state.messages,
+          subagents: state.subagents,
+          providerThreads: [],
+        });
+      },
+      getRun: (tid: ThreadId, runId: RunId) => {
+        const state = threadStates.get(tid);
+        return Effect.succeed(state?.runs.find((r) => r.id === runId));
+      },
+      listActiveThreads: () => Effect.succeed([]),
+    };
+
+    const launchesMock = {
+      launch: (req: {
+        readonly threadId: ThreadId;
+        readonly projectId: ProjectId;
+        readonly title: string;
+        readonly initialMessage: { readonly messageId: MessageId; readonly text: string };
+      }) =>
+        Effect.sync(() => {
+          registerThread(req.threadId, req.projectId, req.title);
+          const runId = RunId.make(`run:${req.threadId}:1`);
+          addRun(req.threadId, runId, {
+            userMessageId: req.initialMessage.messageId,
+            userText: req.initialMessage.text,
+            status: "running",
+          });
+          return {
+            threadId: req.threadId,
+            projection: {
+              thread: { id: req.threadId, projectId: req.projectId, worktreePath: null },
+              runs: [{ id: runId, userMessageId: req.initialMessage.messageId }],
+              messages: [],
+            },
+          };
+        }),
+    };
+
+    let roomCoordinatorRef: ReturnType<typeof makeBotRoomCoordinator> | null = null;
+    const bridge = makeBotExecutionBridge({
+      store,
+      workspace: {
+        ensureWorkspace: ({ existingProjectId }: { readonly existingProjectId: ProjectId }) =>
+          Effect.succeed({ projectId: existingProjectId, workspaceRoot: "/tmp/bot-ws" }),
+        syncDispatchGuide: () => Effect.void,
+        workspacePath: () => "/tmp/bot-ws",
+        recordDispatchedTaskMemory: () => Effect.void,
+      } as never,
+      threads: threadsMock as never,
+      launches: launchesMock as never,
+      projections: projectionsMock as never,
+      milestones: { subscribe: () => Effect.succeed(Stream.empty) } as never,
+      projects: {
+        getById: (pid: ProjectId) => Effect.succeedSome({ id: pid, title: String(pid) }),
+      } as never,
+      providers: { getProviders: Effect.succeed([]) } as never,
+      settings: { getSettings: Effect.succeed(null) } as never,
+      managedPolicy: { document: null } as never,
+      config: { attachmentsDir: "/tmp/att" } as never,
+      fs: {} as never,
+      path: {} as never,
+      scope,
+      getAdapter: () => undefined,
+      onSnapshotChanged: () => Effect.void,
+      ...(options?.withRoomCoordinator
+        ? {
+            onRoomThreadSettled: (settled) =>
+              roomCoordinatorRef
+                ? roomCoordinatorRef.handleThreadSettled(settled)
+                : Effect.succeed("ignored" as const),
+          }
+        : {}),
+    });
+
+    const roomCoordinator = options?.withRoomCoordinator
+      ? makeBotRoomCoordinator({
+          store,
+          workspace: {
+            ensureWorkspace: ({ existingProjectId }: { readonly existingProjectId: ProjectId }) =>
+              Effect.succeed({ projectId: existingProjectId, workspaceRoot: "/tmp/bot-ws" }),
+            syncDispatchGuide: () => Effect.void,
+            workspacePath: () => "/tmp/bot-ws",
+          } as never,
+          launches: launchesMock as never,
+          threads: threadsMock as never,
+          projections: projectionsMock as never,
+          resolveBotToolOverrides: () => Effect.undefined,
+          onSnapshotChanged: () => Effect.void,
+        })
+      : null;
+    roomCoordinatorRef = roomCoordinator;
+
+    yield* bridge.startEventListeners();
+
+    return {
+      store,
+      scope,
+      nowIso,
+      bridge,
+      roomCoordinator,
+      threadStates,
+      sentMessages,
+      registerThread,
+      addRun,
+      emitAndDrain,
+      emitRunTerminal,
+      mkProfile,
+    };
+  });
+
+  it.effect(
+    "defers bot-collab settlement on run 1 until t3_thread_launch child C finishes and wakes Bot A with run 2 summary",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness();
+        const botA = yield* h.mkProfile("bot:a", "Commander Bot");
+        const botB = yield* h.mkProfile("bot:b", "Dev Bot");
+        const codeProject = ProjectId.make("proj:repo");
+
+        const threadA = ThreadId.make("th:bot-a-home");
+        h.registerThread(threadA, botA.workspaceProjectId, "Commander Home");
+
+        // 1. Bot A asks Bot B -> creates bot-collab thread B (run 1).
+        const askRes = yield* h.bridge.askBot({
+          callerThreadId: threadA,
+          callerRuntimeMode: "full-access",
+          targetBot: botB.id,
+          kind: "handoff",
+          message: "Fix bug and verify tests",
+          linkForThread: (tid) => `link:${tid}`,
+        });
+        const threadB = askRes.threadId;
+        const runB1 = askRes.runId!;
+
+        // 2. Inside run 1, Bot B calls t3_thread_launch -> spawns coding thread C.
+        const threadC = ThreadId.make("th:coding-c");
+        h.registerThread(threadC, codeProject, "Fix bug PR");
+        const runC1 = RunId.make("run:c:1");
+        h.addRun(threadC, runC1, {
+          userMessageId: MessageId.make("msg:c:1"),
+          senderThreadId: threadB,
+          status: "running",
+        });
+        yield* h.emitAndDrain({
+          type: "message.updated",
+          threadId: threadC,
+          payload: {
+            id: MessageId.make("msg:c:1"),
+            role: "user",
+            createdBy: "agent",
+            creationSource: "mcp",
+            senderThreadId: threadB,
+            text: "Implement fix",
+          },
+        });
+
+        // 3. Bot B's run 1 ends while C is still running -> MUST defer settlement and NOT wake Bot A.
+        yield* h.emitRunTerminal(threadB, runB1, "completed", "Started coding thread C.");
+        const bAfterRun1 = yield* h.store.getDispatchedThread(threadB);
+        assert.strictEqual(Option.getOrThrow(bAfterRun1).status, "running");
+        assert.strictEqual(h.sentMessages.length, 0);
+
+        // 4. Thread C completes -> wakes Bot B (run 2) via bot-wake-msg:*.
+        yield* h.emitRunTerminal(threadC, runC1, "completed", "All 42 tests pass.");
+        const cAfterDone = yield* h.store.getDispatchedThread(threadC);
+        assert.strictEqual(Option.getOrThrow(cAfterDone).status, "completed");
+        assert.strictEqual(h.sentMessages.length, 1);
+        assert.strictEqual(h.sentMessages[0]!.threadId, threadB);
+        assert.strictEqual(h.sentMessages[0]!.senderThreadId, threadC);
+        assert.isTrue(String(h.sentMessages[0]!.messageId).startsWith("bot-wake-msg:"));
+
+        // 5. Bot B runs run 2 (triggered by C's wake) and finishes -> settles B and wakes Bot A!
+        const runB2 = h.threadStates.get(threadB)!.runs.at(-1)!.id;
+        yield* h.emitRunTerminal(
+          threadB,
+          runB2,
+          "completed",
+          "Final summary: bug fixed and all 42 tests pass.",
+        );
+        const bAfterRun2 = yield* h.store.getDispatchedThread(threadB);
+        assert.strictEqual(Option.getOrThrow(bAfterRun2).status, "completed");
+        assert.strictEqual(h.sentMessages.length, 2);
+        assert.strictEqual(h.sentMessages[1]!.threadId, threadA);
+        assert.strictEqual(h.sentMessages[1]!.senderThreadId, threadB);
+        assert.isTrue(h.sentMessages[1]!.text.includes("[Bot collaboration completed]"));
+        assert.isTrue(
+          h.sentMessages[1]!.text.includes("Final summary: bug fixed and all 42 tests pass."),
+        );
+
+        yield* Scope.close(h.scope, Effect.void as never);
+      }).pipe(Effect.provide(makeTestLayer())),
+  );
+
+  it.effect(
+    "waits for both parallel child tasks C1 and C2 to complete before waking Bot A once",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness();
+        const botA = yield* h.mkProfile("bot:a", "Commander Bot");
+        const botB = yield* h.mkProfile("bot:b", "Dev Bot");
+        const codeProject = ProjectId.make("proj:repo");
+
+        const threadA = ThreadId.make("th:a-par");
+        h.registerThread(threadA, botA.workspaceProjectId, "Commander Home");
+        const askRes = yield* h.bridge.askBot({
+          callerThreadId: threadA,
+          callerRuntimeMode: "full-access",
+          targetBot: botB.id,
+          kind: "handoff",
+          message: "Run frontend and backend checks in parallel",
+          linkForThread: (tid) => `link:${tid}`,
+        });
+        const threadB = askRes.threadId;
+        const runB1 = askRes.runId!;
+
+        const launchChild = (tid: ThreadId, runId: RunId, msgId: MessageId) =>
+          Effect.gen(function* () {
+            h.registerThread(tid, codeProject, String(tid));
+            h.addRun(tid, runId, {
+              userMessageId: msgId,
+              senderThreadId: threadB,
+              status: "running",
+            });
+            yield* h.emitAndDrain({
+              type: "message.updated",
+              threadId: tid,
+              payload: {
+                id: msgId,
+                role: "user",
+                createdBy: "agent",
+                creationSource: "mcp",
+                senderThreadId: threadB,
+                text: "Do work",
+              },
+            });
+          });
+
+        const threadC1 = ThreadId.make("th:c1");
+        const runC1 = RunId.make("run:c1:1");
+        const threadC2 = ThreadId.make("th:c2");
+        const runC2 = RunId.make("run:c2:1");
+        yield* launchChild(threadC1, runC1, MessageId.make("msg:c1:1"));
+        yield* launchChild(threadC2, runC2, MessageId.make("msg:c2:1"));
+
+        // Run 1 ends -> deferred while C1 and C2 are running.
+        yield* h.emitRunTerminal(threadB, runB1, "completed", "Dispatched C1 and C2.");
+        assert.strictEqual(
+          Option.getOrThrow(yield* h.store.getDispatchedThread(threadB)).status,
+          "running",
+        );
+        assert.strictEqual(h.sentMessages.filter((m) => m.threadId === threadA).length, 0);
+
+        // C1 finishes -> wakes B (run 2), but C2 is still running so run 2 MUST still defer!
+        yield* h.emitRunTerminal(threadC1, runC1, "completed", "Frontend green.");
+        const runB2 = h.threadStates.get(threadB)!.runs.at(-1)!.id;
+        yield* h.emitRunTerminal(threadB, runB2, "completed", "C1 done, waiting on C2.");
+        assert.strictEqual(
+          Option.getOrThrow(yield* h.store.getDispatchedThread(threadB)).status,
+          "running",
+        );
+        assert.strictEqual(h.sentMessages.filter((m) => m.threadId === threadA).length, 0);
+
+        // C2 finishes -> wakes B (run 3) -> run 3 settles B and wakes Bot A once!
+        yield* h.emitRunTerminal(threadC2, runC2, "completed", "Backend green.");
+        const runB3 = h.threadStates.get(threadB)!.runs.at(-1)!.id;
+        yield* h.emitRunTerminal(
+          threadB,
+          runB3,
+          "completed",
+          "Both frontend and backend checks passed.",
+        );
+        assert.strictEqual(
+          Option.getOrThrow(yield* h.store.getDispatchedThread(threadB)).status,
+          "completed",
+        );
+        const wakesToA = h.sentMessages.filter((m) => m.threadId === threadA);
+        assert.strictEqual(wakesToA.length, 1);
+        assert.isTrue(wakesToA[0]!.text.includes("Both frontend and backend checks passed."));
+
+        yield* Scope.close(h.scope, Effect.void as never);
+      }).pipe(Effect.provide(makeTestLayer())),
+  );
+
+  it.effect(
+    "handles child failure, immediate parent failure, manual child deletion, and startup reconciliation",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness();
+        const botA = yield* h.mkProfile("bot:a", "Commander Bot");
+        const botB = yield* h.mkProfile("bot:b", "Dev Bot");
+        const codeProject = ProjectId.make("proj:repo");
+
+        const threadA = ThreadId.make("th:a-edge");
+        h.registerThread(threadA, botA.workspaceProjectId, "Commander Home");
+
+        // Case 1: Child C fails -> wakes B -> B summarizes failure and wakes Bot A.
+        const ask1 = yield* h.bridge.askBot({
+          callerThreadId: threadA,
+          callerRuntimeMode: "full-access",
+          targetBot: botB.id,
+          kind: "handoff",
+          message: "Run migration",
+          linkForThread: (tid) => `link:${tid}`,
+        });
+        const threadC1 = ThreadId.make("th:c-fail");
+        const runC1 = RunId.make("run:c-fail:1");
+        h.registerThread(threadC1, codeProject, "Migration");
+        h.addRun(threadC1, runC1, {
+          userMessageId: MessageId.make("msg:c-fail:1"),
+          senderThreadId: ask1.threadId,
+          status: "running",
+        });
+        yield* h.emitAndDrain({
+          type: "message.updated",
+          threadId: threadC1,
+          payload: {
+            id: MessageId.make("msg:c-fail:1"),
+            role: "user",
+            createdBy: "agent",
+            creationSource: "mcp",
+            senderThreadId: ask1.threadId,
+            text: "Run migration",
+          },
+        });
+        yield* h.emitRunTerminal(ask1.threadId, ask1.runId!, "completed", "Started migration.");
+        yield* h.emitRunTerminal(threadC1, runC1, "failed", "Migration failed: missing column.");
+        const runB2 = h.threadStates.get(ask1.threadId)!.runs.at(-1)!.id;
+        yield* h.emitRunTerminal(
+          ask1.threadId,
+          runB2,
+          "completed",
+          "Summary: migration failed due to missing column.",
+        );
+        const wakesAfterFail = h.sentMessages.filter((m) => m.threadId === threadA);
+        assert.strictEqual(wakesAfterFail.length, 1);
+        assert.isTrue(
+          wakesAfterFail[0]!.text.includes("Summary: migration failed due to missing column."),
+        );
+
+        // Case 2: Parent bot-collab itself fails while child is running -> settles immediately without deferring.
+        const ask2 = yield* h.bridge.askBot({
+          callerThreadId: threadA,
+          callerRuntimeMode: "full-access",
+          targetBot: botB.id,
+          kind: "handoff",
+          message: "Crash test",
+          linkForThread: (tid) => `link:${tid}`,
+        });
+        const threadC2 = ThreadId.make("th:c-live-2");
+        h.registerThread(threadC2, codeProject, "Live Child");
+        h.addRun(threadC2, RunId.make("run:c2-live:1"), {
+          userMessageId: MessageId.make("msg:c2-live:1"),
+          senderThreadId: ask2.threadId,
+          status: "running",
+        });
+        yield* h.emitAndDrain({
+          type: "message.updated",
+          threadId: threadC2,
+          payload: {
+            id: MessageId.make("msg:c2-live:1"),
+            role: "user",
+            createdBy: "agent",
+            creationSource: "mcp",
+            senderThreadId: ask2.threadId,
+            text: "Run",
+          },
+        });
+        yield* h.emitRunTerminal(ask2.threadId, ask2.runId!, "failed", "Provider error");
+        assert.strictEqual(
+          Option.getOrThrow(yield* h.store.getDispatchedThread(ask2.threadId)).status,
+          "failed",
+        );
+        assert.strictEqual(h.sentMessages.filter((m) => m.threadId === threadA).length, 2);
+
+        // Case 3: Child thread manually deleted after run 1 deferred -> cleans up child & settles parent!
+        const ask3 = yield* h.bridge.askBot({
+          callerThreadId: threadA,
+          callerRuntimeMode: "full-access",
+          targetBot: botB.id,
+          kind: "handoff",
+          message: "Delete child test",
+          linkForThread: (tid) => `link:${tid}`,
+        });
+        const threadC3 = ThreadId.make("th:c-deleted");
+        h.registerThread(threadC3, codeProject, "Deleted Child");
+        h.addRun(threadC3, RunId.make("run:c3:1"), {
+          userMessageId: MessageId.make("msg:c3:1"),
+          senderThreadId: ask3.threadId,
+          status: "running",
+        });
+        yield* h.emitAndDrain({
+          type: "message.updated",
+          threadId: threadC3,
+          payload: {
+            id: MessageId.make("msg:c3:1"),
+            role: "user",
+            createdBy: "agent",
+            creationSource: "mcp",
+            senderThreadId: ask3.threadId,
+            text: "Work",
+          },
+        });
+        yield* h.emitRunTerminal(ask3.threadId, ask3.runId!, "completed", "Waiting on child.");
+        assert.strictEqual(
+          Option.getOrThrow(yield* h.store.getDispatchedThread(ask3.threadId)).status,
+          "running",
+        );
+
+        // Startup reconciliation MUST NOT prematurely mark ask3 completed while C3 is still live & running.
+        yield* h.bridge.reconcileRunningDispatchedThreads();
+        assert.strictEqual(
+          Option.getOrThrow(yield* h.store.getDispatchedThread(ask3.threadId)).status,
+          "running",
+        );
+
+        // Now user deletes thread C3 -> thread.deleted cleans up C3 and settles ask3 cleanly.
+        h.threadStates.get(threadC3)!.deletedAt = h.nowIso;
+        yield* h.emitAndDrain({
+          type: "thread.deleted",
+          threadId: threadC3,
+          payload: { deletedAt: h.nowIso },
+        });
+        assert.strictEqual(
+          Option.getOrThrow(yield* h.store.getDispatchedThread(threadC3)).status,
+          "cancelled",
+        );
+        assert.strictEqual(
+          Option.getOrThrow(yield* h.store.getDispatchedThread(ask3.threadId)).status,
+          "completed",
+        );
+        assert.strictEqual(h.sentMessages.filter((m) => m.threadId === threadA).length, 3);
+
+        yield* Scope.close(h.scope, Effect.void as never);
+      }).pipe(Effect.provide(makeTestLayer())),
+  );
+
+  it.effect("propagates 3-hop upward wakes A -> B -> B2 -> C cleanly", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      const botA = yield* h.mkProfile("bot:a", "Bot A");
+      const botB = yield* h.mkProfile("bot:b", "Bot B");
+      const botB2 = yield* h.mkProfile("bot:b2", "Bot B2");
+      const codeProject = ProjectId.make("proj:repo");
+
+      const threadA = ThreadId.make("th:3hop-a");
+      h.registerThread(threadA, botA.workspaceProjectId, "Bot A Home");
+
+      const hop1 = yield* h.bridge.askBot({
+        callerThreadId: threadA,
+        callerRuntimeMode: "full-access",
+        targetBot: botB.id,
+        kind: "handoff",
+        message: "Ask B2 to investigate",
+        linkForThread: (tid) => `link:${tid}`,
+      });
+      const hop2 = yield* h.bridge.askBot({
+        callerThreadId: hop1.threadId,
+        callerRuntimeMode: "full-access",
+        targetBot: botB2.id,
+        kind: "handoff",
+        message: "Launch coding task C",
+        linkForThread: (tid) => `link:${tid}`,
+      });
+      const threadC = ThreadId.make("th:3hop-c");
+      const runC1 = RunId.make("run:3hop-c:1");
+      h.registerThread(threadC, codeProject, "Leaf C");
+      h.addRun(threadC, runC1, {
+        userMessageId: MessageId.make("msg:3hop-c:1"),
+        senderThreadId: hop2.threadId,
+        status: "running",
+      });
+      yield* h.emitAndDrain({
+        type: "message.updated",
+        threadId: threadC,
+        payload: {
+          id: MessageId.make("msg:3hop-c:1"),
+          role: "user",
+          createdBy: "agent",
+          creationSource: "mcp",
+          senderThreadId: hop2.threadId,
+          text: "Execute leaf task",
+        },
+      });
+
+      // Both B and B2 finish run 1 -> both stay running (deferred), zero wakes sent upstream.
+      yield* h.emitRunTerminal(hop1.threadId, hop1.runId!, "completed", "Delegated to B2.");
+      yield* h.emitRunTerminal(hop2.threadId, hop2.runId!, "completed", "Launched C.");
+      assert.strictEqual(
+        Option.getOrThrow(yield* h.store.getDispatchedThread(hop1.threadId)).status,
+        "running",
+      );
+      assert.strictEqual(
+        Option.getOrThrow(yield* h.store.getDispatchedThread(hop2.threadId)).status,
+        "running",
+      );
+      assert.strictEqual(h.sentMessages.length, 0);
+
+      // C completes -> wakes B2.
+      yield* h.emitRunTerminal(threadC, runC1, "completed", "Leaf C result.");
+      assert.strictEqual(h.sentMessages.length, 1);
+      assert.strictEqual(h.sentMessages[0]!.threadId, hop2.threadId);
+      assert.strictEqual(h.sentMessages[0]!.senderThreadId, threadC);
+
+      // B2 run 2 completes -> settles B2 and wakes B.
+      const runB2Second = h.threadStates.get(hop2.threadId)!.runs.at(-1)!.id;
+      yield* h.emitRunTerminal(hop2.threadId, runB2Second, "completed", "B2 summary of C.");
+      assert.strictEqual(
+        Option.getOrThrow(yield* h.store.getDispatchedThread(hop2.threadId)).status,
+        "completed",
+      );
+      assert.strictEqual(h.sentMessages.length, 2);
+      assert.strictEqual(h.sentMessages[1]!.threadId, hop1.threadId);
+      assert.strictEqual(h.sentMessages[1]!.senderThreadId, hop2.threadId);
+
+      // B run 2 completes -> settles B and wakes A!
+      const runBSecond = h.threadStates.get(hop1.threadId)!.runs.at(-1)!.id;
+      yield* h.emitRunTerminal(hop1.threadId, runBSecond, "completed", "B final report to A.");
+      assert.strictEqual(
+        Option.getOrThrow(yield* h.store.getDispatchedThread(hop1.threadId)).status,
+        "completed",
+      );
+      assert.strictEqual(h.sentMessages.length, 3);
+      assert.strictEqual(h.sentMessages[2]!.threadId, threadA);
+      assert.strictEqual(h.sentMessages[2]!.senderThreadId, hop1.threadId);
+      assert.isTrue(h.sentMessages[2]!.text.includes("B final report to A."));
+
+      yield* Scope.close(h.scope, Effect.void as never);
+    }).pipe(Effect.provide(makeTestLayer())),
+  );
+
+  it.effect("blocks direct bounce wakes, unattributed wakes, and lineage cycles", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      const proj = ProjectId.make("proj:cycle");
+
+      // 1. Direct bounce: B has rootThreadId=A, and B's run was triggered by bot-wake-msg from A.
+      const threadA = ThreadId.make("th:bounce-a");
+      const threadB = ThreadId.make("th:bounce-b");
+      h.registerThread(threadA, proj, "A");
+      h.registerThread(threadB, proj, "B");
+      yield* h.store.upsertDispatchedThread({
+        childThreadId: threadB,
+        botId: null,
+        channelId: null,
+        bindingId: null,
+        rootThreadId: threadA,
+        targetProjectId: proj,
+        targetEnvironmentId: null,
+        targetEnvironmentLabel: null,
+        title: "B",
+        worktreePath: null,
+        kind: "bot_collaboration",
+        targetBotId: null,
+        hopDepth: 1,
+        status: "running",
+        createdAt: h.nowIso,
+        updatedAt: h.nowIso,
+      });
+      const bounceRunId = RunId.make("run:bounce-b:1");
+      h.addRun(threadB, bounceRunId, {
+        userMessageId: MessageId.make("bot-wake-msg:from-a"),
+        senderThreadId: threadA,
+        status: "running",
+      });
+      yield* h.emitRunTerminal(threadB, bounceRunId, "completed", "Should not bounce back to A.");
+      assert.strictEqual(h.sentMessages.length, 0);
+
+      // 2. Unattributed bot-wake-msg (missing senderThreadId) is also blocked.
+      const threadU = ThreadId.make("th:unattrib-u");
+      h.registerThread(threadU, proj, "U");
+      yield* h.store.upsertDispatchedThread({
+        childThreadId: threadU,
+        botId: null,
+        channelId: null,
+        bindingId: null,
+        rootThreadId: threadA,
+        targetProjectId: proj,
+        targetEnvironmentId: null,
+        targetEnvironmentLabel: null,
+        title: "U",
+        worktreePath: null,
+        kind: "coding",
+        targetBotId: null,
+        hopDepth: 0,
+        status: "running",
+        createdAt: h.nowIso,
+        updatedAt: h.nowIso,
+      });
+      const unattribRunId = RunId.make("run:unattrib:1");
+      h.addRun(threadU, unattribRunId, {
+        userMessageId: MessageId.make("bot-wake-msg:legacy"),
+        status: "running",
+      });
+      yield* h.emitRunTerminal(threadU, unattribRunId, "completed", "Legacy wake.");
+      assert.strictEqual(h.sentMessages.length, 0);
+
+      // 3. Multi-hop lineage cycle in bot_dispatched_threads: X -> Y -> Z -> X.
+      const threadX = ThreadId.make("th:cyc-x");
+      const threadY = ThreadId.make("th:cyc-y");
+      const threadZ = ThreadId.make("th:cyc-z");
+      h.registerThread(threadX, proj, "X");
+      h.registerThread(threadY, proj, "Y");
+      h.registerThread(threadZ, proj, "Z");
+      for (const [child, root] of [
+        [threadY, threadX],
+        [threadZ, threadY],
+        [threadX, threadZ],
+      ] as const) {
+        yield* h.store.upsertDispatchedThread({
+          childThreadId: child,
+          botId: null,
+          channelId: null,
+          bindingId: null,
+          rootThreadId: root,
+          targetProjectId: proj,
+          targetEnvironmentId: null,
+          targetEnvironmentLabel: null,
+          title: String(child),
+          worktreePath: null,
+          kind: "bot_collaboration",
+          targetBotId: null,
+          hopDepth: 1,
+          status: "completed",
+          createdAt: h.nowIso,
+          updatedAt: h.nowIso,
+        });
+      }
+      // Mark Y running while X and Z are completed so Y attempts to wake X on completion.
+      yield* h.store.upsertDispatchedThread({
+        childThreadId: threadY,
+        botId: null,
+        channelId: null,
+        bindingId: null,
+        rootThreadId: threadX,
+        targetProjectId: proj,
+        targetEnvironmentId: null,
+        targetEnvironmentLabel: null,
+        title: "Y",
+        worktreePath: null,
+        kind: "bot_collaboration",
+        targetBotId: null,
+        hopDepth: 1,
+        status: "running",
+        createdAt: h.nowIso,
+        updatedAt: h.nowIso,
+      });
+      const cycRunId = RunId.make("run:cyc-y:1");
+      h.addRun(threadY, cycRunId, {
+        userMessageId: MessageId.make("bot-wake-msg:from-z"),
+        senderThreadId: threadZ,
+        status: "running",
+      });
+      yield* h.emitRunTerminal(threadY, cycRunId, "completed", "Cycle attempt.");
+      assert.strictEqual(h.sentMessages.length, 0);
+
+      yield* Scope.close(h.scope, Effect.void as never);
+    }).pipe(Effect.provide(makeTestLayer())),
+  );
+
+  it.effect(
+    "defers Group Room message settlement while a bot's t3_thread_launch child is running and delivers run 2 summary",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness({ withRoomCoordinator: true });
+        const botBuilder = yield* h.mkProfile("bot:builder", "Builder");
+        const botReviewer = yield* h.mkProfile("bot:reviewer", "Reviewer");
+        const codeProject = ProjectId.make("proj:repo");
+
+        const roomId = BotRoomId.make("room:multi-hop");
+        yield* h.store.upsertRoom({
+          id: roomId,
+          name: "Engineering Room",
+          memberBotIds: [botBuilder.id, botReviewer.id],
+          defaultBotId: botBuilder.id,
+          groupSoul: null,
+          maxRelayHops: 2,
+          createdAt: h.nowIso,
+          updatedAt: h.nowIso,
+        });
+
+        const sent = yield* h.roomCoordinator!.sendUserMessage({
+          roomId,
+          text: "@Builder fix the build and report back",
+        });
+        assert.strictEqual(sent.triggeredBotIds.length, 1);
+        const builderThreadId = botRoomThreadId(roomId, botBuilder.id);
+        const builderRun1 = h.threadStates.get(builderThreadId)!.runs[0]!.id;
+
+        // Builder launches a coding thread C during run 1.
+        const threadC = ThreadId.make("th:room-child-c");
+        const runC1 = RunId.make("run:room-c:1");
+        h.registerThread(threadC, codeProject, "Build Fix");
+        h.addRun(threadC, runC1, {
+          userMessageId: MessageId.make("msg:room-c:1"),
+          senderThreadId: builderThreadId,
+          status: "running",
+        });
+        yield* h.emitAndDrain({
+          type: "message.updated",
+          threadId: threadC,
+          payload: {
+            id: MessageId.make("msg:room-c:1"),
+            role: "user",
+            createdBy: "agent",
+            creationSource: "mcp",
+            senderThreadId: builderThreadId,
+            text: "Fix build",
+          },
+        });
+
+        // Run 1 finishes -> Group Room bubble MUST stay running (not truncated with run 1 text!).
+        yield* h.emitRunTerminal(
+          builderThreadId,
+          builderRun1,
+          "completed",
+          "Starting build fix task...",
+        );
+        const msgsAfterRun1 = yield* h.store.listRoomMessages(roomId, 20);
+        const builderMsg1 = msgsAfterRun1.find((m) => m.senderBotId === botBuilder.id)!;
+        assert.strictEqual(builderMsg1.status, "running");
+        assert.strictEqual(builderMsg1.text, "");
+
+        // Reconciling room messages on load MUST ALSO keep it running while C is active.
+        const reconciledWhileActive =
+          yield* h.roomCoordinator!.reconcileRoomMessages(msgsAfterRun1);
+        const builderMsgReconciled = reconciledWhileActive.find(
+          (m) => m.senderBotId === botBuilder.id,
+        )!;
+        assert.strictEqual(builderMsgReconciled.status, "running");
+
+        // C completes -> wakes Builder's room thread -> run 2 completes with final summary + @Reviewer relay.
+        yield* h.emitRunTerminal(threadC, runC1, "completed", "Build fixed and green.");
+        const builderRun2 = h.threadStates.get(builderThreadId)!.runs.at(-1)!.id;
+        yield* h.emitRunTerminal(
+          builderThreadId,
+          builderRun2,
+          "completed",
+          "Build is green now! @Reviewer please take a look.",
+        );
+
+        const msgsAfterRun2 = yield* h.store.listRoomMessages(roomId, 20);
+        const builderMsg2 = msgsAfterRun2.find((m) => m.senderBotId === botBuilder.id)!;
+        assert.strictEqual(builderMsg2.status, "completed");
+        assert.strictEqual(builderMsg2.text, "Build is green now! @Reviewer please take a look.");
+        const reviewerRelay = msgsAfterRun2.find((m) => m.senderBotId === botReviewer.id);
+        assert.isDefined(reviewerRelay);
+        assert.strictEqual(reviewerRelay!.status, "running");
+        assert.strictEqual(reviewerRelay!.hopDepth, 1);
+
+        yield* Scope.close(h.scope, Effect.void as never);
       }).pipe(Effect.provide(makeTestLayer())),
   );
 });

@@ -632,6 +632,17 @@ export interface ThreadManagementServiceShape {
   readonly streamReactorEvents: Orchestrator.OrchestratorV2["Service"]["streamReactorEvents"];
 }
 
+export class ExternalDelegatedWorkMonitor extends Context.Service<
+  ExternalDelegatedWorkMonitor,
+  {
+    readonly hasActiveChildren: (
+      threadId: ThreadId,
+      subagents?: ReadonlyArray<OrchestrationV2ThreadProjection["subagents"][number]>,
+    ) => Effect.Effect<boolean>;
+    readonly changes?: (threadId: ThreadId) => Stream.Stream<void>;
+  }
+>()("t3/orchestration-v2/ThreadManagementService/ExternalDelegatedWorkMonitor") {}
+
 export class ThreadManagementService extends Context.Service<
   ThreadManagementService,
   ThreadManagementServiceShape
@@ -712,6 +723,7 @@ const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
   const worktreeRestore = yield* ThreadWorktreeRestore;
+  const externalDelegatedWork = yield* Effect.serviceOption(ExternalDelegatedWorkMonitor);
 
   const assertProviderInstanceEnabled: ThreadManagementServiceShape["assertProviderInstanceEnabled"] =
     (input) =>
@@ -1409,6 +1421,12 @@ const make = Effect.gen(function* () {
           return sourceRunId === undefined ? [] : [sourceRunId];
         });
         if (wakes.some((parentRunId) => !dropped.has(parentRunId))) continue;
+        if (
+          String(run.userMessageId ?? "").startsWith("bot-wake-msg:") ||
+          own.some((message) => String(message.id).startsWith("bot-wake-msg:"))
+        ) {
+          continue;
+        }
         if (wakes.length > 0 || own.some((message) => message.notification === undefined))
           dropped.add(run.id);
       }
