@@ -19,6 +19,7 @@ import {
   type MilestoneEvent,
   type ModelSelection,
   type OrchestrationV2DomainEvent,
+  type OrchestrationV2Subagent,
   type OrchestrationV2TurnItem,
   ProjectId,
   ProviderInstanceId,
@@ -894,6 +895,8 @@ export function makeBotExecutionBridge(input: {
       rootThreadId: input.rootThreadId,
       targetProjectId: input.targetProjectId,
       targetEnvironmentId: input.targetEnvironmentId ?? null,
+      targetEnvironmentLabel: null,
+      title: launched.projection.thread.title ?? null,
       worktreePath: launched.projection.thread.worktreePath ?? null,
       kind: "coding",
       targetBotId: null,
@@ -1138,6 +1141,8 @@ export function makeBotExecutionBridge(input: {
             rootThreadId: askInput.callerThreadId,
             targetProjectId: targetWs.projectId,
             targetEnvironmentId: null,
+            targetEnvironmentLabel: null,
+            title: followUpShell.title ?? null,
             worktreePath: null,
             kind: "bot_collaboration",
             targetBotId: targetProfile.id,
@@ -1199,6 +1204,8 @@ export function makeBotExecutionBridge(input: {
         rootThreadId: askInput.callerThreadId,
         targetProjectId: targetWs.projectId,
         targetEnvironmentId: null,
+        targetEnvironmentLabel: null,
+        title: compactTitle,
         worktreePath: null,
         kind: "bot_collaboration",
         targetBotId: targetProfile.id,
@@ -1242,6 +1249,8 @@ export function makeBotExecutionBridge(input: {
           rootThreadId: askInput.callerThreadId,
           targetProjectId: targetWs.projectId,
           targetEnvironmentId: null,
+          targetEnvironmentLabel: null,
+          title: compactTitle,
           worktreePath: null,
           kind: "bot_collaboration",
           targetBotId: targetProfile.id,
@@ -2047,17 +2056,32 @@ export function makeBotExecutionBridge(input: {
     }
   });
 
+  const mapSubagentStatusToDispatched = (
+    status: OrchestrationV2Subagent["status"],
+  ): "running" | "completed" | "failed" | "cancelled" => {
+    if (status === "completed") return "completed";
+    if (status === "failed") return "failed";
+    if (status === "cancelled" || status === "interrupted") return "cancelled";
+    return "running";
+  };
+
   const recordBotDispatchedThread = Effect.fnUntraced(function* (params: {
     readonly childThreadId: ThreadId;
     readonly parentThreadId: ThreadId;
     readonly targetProjectId: ProjectId;
+    readonly targetEnvironmentId?: EnvironmentId | null;
+    readonly targetEnvironmentLabel?: string | null;
+    readonly title?: string | null;
     readonly worktreePath: string | null;
+    readonly status?: "running" | "completed" | "failed" | "cancelled";
+    readonly createdAt?: IsoDateTime;
+    readonly updatedAt?: IsoDateTime;
   }) {
-    if (params.childThreadId === params.parentThreadId) return;
+    if (params.childThreadId === params.parentThreadId) return null;
     const existingDispatched = yield* store
       .getDispatchedThread(params.childThreadId)
       .pipe(Effect.orElseSucceed(() => Option.none()));
-    if (Option.isSome(existingDispatched)) return;
+    if (Option.isSome(existingDispatched)) return existingDispatched.value.botId;
 
     // Never register a reverse edge (parent is already a child of childThreadId) or an existing IM Home Chat.
     const reverseDispatched = yield* store
@@ -2067,12 +2091,12 @@ export function makeBotExecutionBridge(input: {
       Option.isSome(reverseDispatched) &&
       reverseDispatched.value.rootThreadId === params.childThreadId
     ) {
-      return;
+      return null;
     }
     const childHasActiveBinding = yield* store
       .getActiveBindingByThread(params.childThreadId)
       .pipe(Effect.orElseSucceed(() => Option.none()));
-    if (Option.isSome(childHasActiveBinding)) return;
+    if (Option.isSome(childHasActiveBinding)) return null;
 
     const parentBinding = yield* store
       .getActiveBindingByThread(params.parentThreadId)
@@ -2089,7 +2113,7 @@ export function makeBotExecutionBridge(input: {
         botId = allProfiles.find((p) => p.workspaceProjectId === parentShell.projectId)?.id ?? null;
       }
     }
-    if (botId === null) return;
+    if (botId === null) return null;
 
     const nowIso = IsoDateTime.make(DateTime.formatIso(yield* DateTime.now));
     yield* store
@@ -2100,17 +2124,108 @@ export function makeBotExecutionBridge(input: {
         bindingId: Option.isSome(parentBinding) ? parentBinding.value.id : null,
         rootThreadId: params.parentThreadId,
         targetProjectId: params.targetProjectId,
-        targetEnvironmentId: null,
+        targetEnvironmentId: params.targetEnvironmentId ?? null,
+        targetEnvironmentLabel: params.targetEnvironmentLabel ?? null,
+        title: params.title ?? null,
         worktreePath: params.worktreePath,
         kind: "coding",
         targetBotId: null,
         hopDepth: 0,
-        status: "running",
-        createdAt: nowIso,
-        updatedAt: nowIso,
+        status: params.status ?? "running",
+        createdAt: params.createdAt ?? nowIso,
+        updatedAt: params.updatedAt ?? nowIso,
       })
       .pipe(Effect.ignore);
     yield* onSnapshotChanged();
+    return botId;
+  });
+
+  /**
+   * Track and settle cross-machine tasks delegated to a linked environment (`remoteChild`).
+   * Because the child thread runs on the remote host, no local `thread.created` or child `run.updated`
+   * fires here; the parent Bot thread receives `subagent.updated` events instead.
+   */
+  const syncRemoteSubagentDispatched = Effect.fnUntraced(function* (
+    parentThreadId: ThreadId,
+    subagent: OrchestrationV2Subagent,
+    options?: { readonly notifyMemory?: boolean },
+  ) {
+    if (subagent.origin !== "app_owned" || subagent.remoteChild === undefined) return false;
+    const remote = subagent.remoteChild;
+    const childThreadId = remote.threadId;
+    const nextStatus = mapSubagentStatusToDispatched(subagent.status);
+    const title = subagent.title ?? remote.title ?? null;
+    const existingOpt = yield* store
+      .getDispatchedThread(childThreadId)
+      .pipe(Effect.orElseSucceed(() => Option.none()));
+    const nowIso = IsoDateTime.make(DateTime.formatIso(yield* DateTime.now));
+    const startedIso = subagent.startedAt
+      ? IsoDateTime.make(DateTime.formatIso(subagent.startedAt))
+      : nowIso;
+    const updatedIso = IsoDateTime.make(DateTime.formatIso(subagent.updatedAt));
+
+    if (Option.isNone(existingOpt)) {
+      const botId = yield* recordBotDispatchedThread({
+        childThreadId,
+        parentThreadId,
+        targetProjectId: ProjectId.make(`remote:${remote.environmentId}`),
+        targetEnvironmentId: remote.environmentId,
+        targetEnvironmentLabel: remote.label,
+        title,
+        worktreePath: null,
+        status: nextStatus,
+        createdAt: startedIso,
+        updatedAt: updatedIso,
+      });
+      if (botId !== null && nextStatus !== "running" && options?.notifyMemory !== false) {
+        yield* workspace
+          .recordDispatchedTaskMemory({
+            botId,
+            projectName: remote.label,
+            title: title ?? remote.label,
+            status: nextStatus,
+            summary: (subagent.result ?? "").slice(0, 2_000),
+            dateIso: updatedIso,
+          })
+          .pipe(Effect.ignore);
+      }
+      return botId !== null;
+    }
+
+    const existing = existingOpt.value;
+    const metadataChanged =
+      existing.status !== nextStatus ||
+      (title !== null && title !== existing.title) ||
+      existing.targetEnvironmentId !== remote.environmentId ||
+      existing.targetEnvironmentLabel !== remote.label;
+    if (!metadataChanged) return false;
+
+    const settledNow = existing.status === "running" && nextStatus !== "running";
+    yield* store
+      .upsertDispatchedThread({
+        ...existing,
+        targetEnvironmentId: remote.environmentId,
+        targetEnvironmentLabel: remote.label,
+        title: title ?? existing.title,
+        status: nextStatus,
+        updatedAt: updatedIso,
+      })
+      .pipe(Effect.ignore);
+    yield* onSnapshotChanged();
+
+    if (settledNow && existing.botId !== null && options?.notifyMemory !== false) {
+      yield* workspace
+        .recordDispatchedTaskMemory({
+          botId: existing.botId,
+          projectName: remote.label,
+          title: title ?? existing.title ?? remote.label,
+          status: nextStatus,
+          summary: (subagent.result ?? "").slice(0, 2_000),
+          dateIso: updatedIso,
+        })
+        .pipe(Effect.ignore);
+    }
+    return true;
   });
 
   const handleDomainEvent = Effect.fnUntraced(function* (event: OrchestrationV2DomainEvent) {
@@ -2122,8 +2237,17 @@ export function makeBotExecutionBridge(input: {
           childThreadId: event.threadId,
           parentThreadId,
           targetProjectId: event.payload.projectId,
+          title: event.payload.title || null,
           worktreePath: event.payload.worktreePath,
         });
+      }
+      return;
+    }
+
+    // Auto-track cross-machine delegated tasks (`remoteChild`) on linked environments.
+    if (event.type === "subagent.updated") {
+      if (event.payload.origin === "app_owned" && event.payload.remoteChild !== undefined) {
+        yield* syncRemoteSubagentDispatched(event.threadId, event.payload);
       }
       return;
     }
@@ -2370,7 +2494,7 @@ export function makeBotExecutionBridge(input: {
     },
   );
 
-  /** Startup reconciliation: heal any dispatched threads whose underlying run already settled. */
+  /** Startup reconciliation: heal any dispatched threads whose underlying run already settled, and backfill remote subagents. */
   const reconcileRunningDispatchedThreads = Effect.fn(
     "BotExecutionBridge.reconcileRunningDispatchedThreads",
   )(function* () {
@@ -2381,6 +2505,28 @@ export function makeBotExecutionBridge(input: {
     let changed = false;
     for (const entry of recent) {
       if (entry.status !== "running") continue;
+      if (entry.targetEnvironmentId !== null) {
+        const rootProj = yield* projections
+          .getThreadProjection(entry.rootThreadId)
+          .pipe(Effect.orElseSucceed(() => null));
+        if (rootProj === null || rootProj.thread.deletedAt !== null) {
+          yield* store
+            .upsertDispatchedThread({ ...entry, status: "cancelled", updatedAt: nowIso })
+            .pipe(Effect.ignore);
+          changed = true;
+          continue;
+        }
+        const matchingRemote = rootProj.subagents.find(
+          (subagent) => subagent.remoteChild?.threadId === entry.childThreadId,
+        );
+        if (matchingRemote) {
+          const updated = yield* syncRemoteSubagentDispatched(entry.rootThreadId, matchingRemote, {
+            notifyMemory: false,
+          });
+          if (updated) changed = true;
+        }
+        continue;
+      }
       const shell = yield* threads
         .getThreadShell(entry.childThreadId)
         .pipe(Effect.orElseSucceed(() => null));
@@ -2414,6 +2560,35 @@ export function makeBotExecutionBridge(input: {
         changed = true;
       }
     }
+
+    // Backfill cross-machine remote subagents from recent Bot workspace threads (covers tasks
+    // dispatched before remoteChild tracking was enabled).
+    const profiles = yield* store.listProfiles().pipe(Effect.orElseSucceed(() => [] as const));
+    for (const profile of profiles) {
+      const workspaceThreads = yield* projections
+        .listActiveThreads(profile.workspaceProjectId)
+        .pipe(Effect.orElseSucceed(() => [] as const));
+      const sortedThreads = [...workspaceThreads]
+        .toSorted(
+          (a, b) => DateTime.toEpochMillis(b.updatedAt) - DateTime.toEpochMillis(a.updatedAt),
+        )
+        .slice(0, 10);
+      for (const wsThread of sortedThreads) {
+        const proj = yield* projections
+          .getThreadProjection(wsThread.id)
+          .pipe(Effect.orElseSucceed(() => null));
+        if (!proj) continue;
+        for (const subagent of proj.subagents) {
+          if (subagent.origin === "app_owned" && subagent.remoteChild !== undefined) {
+            const added = yield* syncRemoteSubagentDispatched(wsThread.id, subagent, {
+              notifyMemory: false,
+            });
+            if (added) changed = true;
+          }
+        }
+      }
+    }
+
     if (changed) {
       yield* onSnapshotChanged().pipe(Effect.ignore);
     }

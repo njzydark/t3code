@@ -1,4 +1,6 @@
 import { useGT, useMessages } from "gt-react-native";
+import { BotHomeView } from "../bots/BotHomeView";
+import { mobileWorkspaceModeAtom } from "../../state/bots";
 import { useActiveNewTask } from "../../state/active-new-task";
 import { ThreadUndoNotice } from "../home/ThreadUndoNotice";
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
@@ -158,6 +160,7 @@ export function ThreadNavigationSidebar(props: ThreadNavigationSidebarProps) {
 
 function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const gt = useGT();
+  const workspaceMode = useAtomValue(mobileWorkspaceModeAtom);
   const searchHistory = useThreadSearchHistory(props.onSearchQueryChange);
   const rowLayout = useThreadRowLayout();
   const messages = useMessages();
@@ -723,7 +726,9 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   };
   const header = (
     <WorkspaceListHeader
-      accessibilityLabel={gt`${{ appName: "T3 Code" }}, Threads`}
+      accessibilityLabel={
+        workspaceMode === "bot" ? gt`T3 Bot` : gt`${{ appName: "T3 Code" }}, Threads`
+      }
       onOpenEnvironments={props.onOpenEnvironmentSettings}
       onOpenSettings={props.onOpenSettings}
       search={{
@@ -802,52 +807,58 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
       <>
         {header}
         <View ref={bindContainer} className="flex-1">
-          <SwipeableScrollGateProvider enabled={swipeEnabled}>
-            <GestureDetector gesture={sidebarScrollGesture}>
-              <AnimatedLegendList
-                ref={listRef}
-                onLayout={shelfAnchor.sync}
-                onLoad={shelfAnchor.sync}
-                renderScrollComponent={NativeScrollView}
-                itemLayoutAnimation={THREAD_LIST_ROW_LAYOUT}
-                data={listItems}
-                drawDistance={500}
-                estimatedItemSize={64}
-                maintainVisibleContentPosition={maintainVisibleContentPosition}
-                extraData={listExtraData}
-                getItemType={(item) =>
-                  item.type === "v2-thread" ? `v2-thread:${item.item.variant}` : item.type
-                }
-                itemsAreEqual={sidebarItemsAreEqual}
-                keyExtractor={(item) => item.key}
-                renderItem={renderListItem}
-                automaticallyAdjustsScrollIndicatorInsets
-                // The column lays the list under its bar, glass or solid; UIKit insets it past both.
-                contentInsetAdjustmentBehavior="automatic"
-                contentContainerStyle={[
-                  styles.threadListContent,
-                  {
-                    paddingBottom: iosListPaddingBottom,
-                    paddingTop: 6,
-                  },
-                ]}
-                keyboardDismissMode="on-drag"
-                keyboardShouldPersistTaps="handled"
-                {...scrollGateHandlers}
-                recycleItems
-                scrollEventThrottle={16}
-                showsVerticalScrollIndicator={false}
-                style={styles.threadList}
-                ListEmptyComponent={listEmpty}
+          {workspaceMode === "bot" ? (
+            <BotHomeView embedded searchQuery={props.searchQuery} />
+          ) : (
+            <>
+              <SwipeableScrollGateProvider enabled={swipeEnabled}>
+                <GestureDetector gesture={sidebarScrollGesture}>
+                  <AnimatedLegendList
+                    ref={listRef}
+                    onLayout={shelfAnchor.sync}
+                    onLoad={shelfAnchor.sync}
+                    renderScrollComponent={NativeScrollView}
+                    itemLayoutAnimation={THREAD_LIST_ROW_LAYOUT}
+                    data={listItems}
+                    drawDistance={500}
+                    estimatedItemSize={64}
+                    maintainVisibleContentPosition={maintainVisibleContentPosition}
+                    extraData={listExtraData}
+                    getItemType={(item) =>
+                      item.type === "v2-thread" ? `v2-thread:${item.item.variant}` : item.type
+                    }
+                    itemsAreEqual={sidebarItemsAreEqual}
+                    keyExtractor={(item) => item.key}
+                    renderItem={renderListItem}
+                    automaticallyAdjustsScrollIndicatorInsets
+                    // The column lays the list under its bar, glass or solid; UIKit insets it past both.
+                    contentInsetAdjustmentBehavior="automatic"
+                    contentContainerStyle={[
+                      styles.threadListContent,
+                      {
+                        paddingBottom: iosListPaddingBottom,
+                        paddingTop: 6,
+                      },
+                    ]}
+                    keyboardDismissMode="on-drag"
+                    keyboardShouldPersistTaps="handled"
+                    {...scrollGateHandlers}
+                    recycleItems
+                    scrollEventThrottle={16}
+                    showsVerticalScrollIndicator={false}
+                    style={styles.threadList}
+                    ListEmptyComponent={listEmpty}
+                  />
+                </GestureDetector>
+              </SwipeableScrollGateProvider>
+              <ThreadUndoNotice
+                visible={props.visible}
+                onOpenThread={props.onOpenThread}
+                onClearanceChange={setNoticeClearance}
+                selectionBar={selectionBar}
               />
-            </GestureDetector>
-          </SwipeableScrollGateProvider>
-          <ThreadUndoNotice
-            visible={props.visible}
-            onOpenThread={props.onOpenThread}
-            onClearanceChange={setNoticeClearance}
-            selectionBar={selectionBar}
-          />
+            </>
+          )}
         </View>
       </>
     );
@@ -868,7 +879,9 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
           overflow: "hidden",
         }}
       >
-        {listItems.length === 0 ? (
+        {workspaceMode === "bot" ? (
+          <BotHomeView embedded searchQuery={props.searchQuery} />
+        ) : listItems.length === 0 ? (
           <View className="flex-1 items-center justify-center">{listEmpty}</View>
         ) : (
           <SwipeableScrollGateProvider enabled={swipeEnabled}>

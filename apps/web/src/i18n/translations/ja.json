@@ -22088,19 +22088,6 @@
     " running"
   ],
   "7170c793cb046733": "No coding tasks dispatched yet.",
-  "313ef22fca4bbc83": [
-    "Bot collaboration · ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ·",
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    }
-  ],
   "4ad86aa036c00b7d": [
     "Subagent · ",
     {
@@ -22368,5 +22355,38 @@
   "fcd1ceb74fd13723": "Bot username",
   "53ee5205686a8828": "Optional · Custom Bot API proxy",
   "43f1e517b0d8f644": "API base URL",
-  "74fe03928baab5e6": "Only respond in group chats when the bot is explicitly mentioned or replied to."
+  "74fe03928baab5e6": "Only respond in group chats when the bot is explicitly mentioned or replied to.",
+  "f050591adda94690": [
+    "Bot collaboration · ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "be640f1fae759eb5": [
+    "on ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "f6baebbae1ab0b47": "Where this bot & its IM channels run",
+  "bc9f4633e0fdc36c": "Host machine",
+  "5634666c9cfc714d": [
+    "Hosted on ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ]
 }

@@ -13,6 +13,9 @@ import { View, useWindowDimensions } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { useAtomValue } from "@effect/atom-react";
+import { WorkspaceBrandModeSwitcher } from "../../bots/WorkspaceBrandModeSwitcher";
+import { mobileWorkspaceModeAtom } from "../../../state/bots";
 import { CompactBrandTitle } from "../../../components/CompactBrandTitle";
 import { HeaderItemsWidthContext } from "../../../native/header-items-width";
 import { NativeStackScreenOptions } from "../../../native/StackHeader";
@@ -61,6 +64,7 @@ function WorkspaceRootTitle(props: {
   const gt = useGT();
   const m = useMessages();
   const { state, settingsOpen } = useWorkspaceTabs()!;
+  const workspaceMode = useAtomValue(mobileWorkspaceModeAtom);
   const maxWidth = Math.max(0, props.columnWidth - (use(HeaderItemsWidthContext) ?? 160));
   const enabled = useEnabledNavigationTabs();
   const tabTitle = settingsOpen
@@ -68,12 +72,18 @@ function WorkspaceRootTitle(props: {
     : enabled.length
       ? m(TAB_TITLES[state.selectedTab])
       : gt({ context: "screen title when every navigation tab is hidden" })`Navigation`;
+  const showModeSwitcher = !settingsOpen && state.selectedTab === "threads";
   return (
     <View style={{ width: maxWidth, minHeight: 32, justifyContent: "center" }}>
       <WorkspaceConnectionTitle
         brand={
           !settingsOpen && isSharedSlotTab(state.selectedTab) ? (
             <SharedSlotTitle tab={state.selectedTab} />
+          ) : showModeSwitcher ? (
+            <WorkspaceBrandModeSwitcher
+              accessibilityLabel={gt`${{ product: workspaceMode === "bot" ? "T3 Bot" : "T3 Code" }}, ${{ title: tabTitle }}`}
+              fit
+            />
           ) : (
             <CompactBrandTitle
               accessibilityLabel={gt`${{ product: "T3 Code" }}, ${{ title: tabTitle }}`}

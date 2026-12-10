@@ -67,6 +67,8 @@ export interface StoredDispatchedThread {
   readonly rootThreadId: ThreadId;
   readonly targetProjectId: ProjectId;
   readonly targetEnvironmentId: EnvironmentId | null;
+  readonly targetEnvironmentLabel: string | null;
+  readonly title: string | null;
   readonly worktreePath: string | null;
   readonly kind: "coding" | "bot_collaboration";
   readonly targetBotId: BotId | null;
@@ -166,6 +168,8 @@ interface DispatchedRow {
   readonly root_thread_id: string;
   readonly target_project_id: string;
   readonly target_environment_id: string | null;
+  readonly target_environment_label: string | null;
+  readonly title: string | null;
   readonly worktree_path: string | null;
   readonly kind: string | null;
   readonly target_bot_id: string | null;
@@ -369,6 +373,8 @@ const toDispatched = (row: DispatchedRow): StoredDispatchedThread => ({
   targetProjectId: ProjectId.make(row.target_project_id),
   targetEnvironmentId:
     row.target_environment_id === null ? null : EnvironmentId.make(row.target_environment_id),
+  targetEnvironmentLabel: row.target_environment_label ?? null,
+  title: row.title ?? null,
   worktreePath: row.worktree_path,
   kind: row.kind === "bot_collaboration" ? "bot_collaboration" : "coding",
   targetBotId: row.target_bot_id === null ? null : BotId.make(row.target_bot_id),
@@ -698,6 +704,8 @@ const ensureBotSchema = Effect.fn("BotStore.ensureBotSchema")(function* (sql: Sq
       root_thread_id TEXT NOT NULL,
       target_project_id TEXT NOT NULL,
       target_environment_id TEXT,
+      target_environment_label TEXT,
+      title TEXT,
       worktree_path TEXT,
       kind TEXT NOT NULL DEFAULT 'coding',
       target_bot_id TEXT,
@@ -721,6 +729,12 @@ const ensureBotSchema = Effect.fn("BotStore.ensureBotSchema")(function* (sql: Sq
   if (!colNames.has("hop_depth")) {
     yield* sql`ALTER TABLE bot_dispatched_threads ADD COLUMN hop_depth INTEGER NOT NULL DEFAULT 0`;
   }
+  if (!colNames.has("target_environment_label")) {
+    yield* sql`ALTER TABLE bot_dispatched_threads ADD COLUMN target_environment_label TEXT`;
+  }
+  if (!colNames.has("title")) {
+    yield* sql`ALTER TABLE bot_dispatched_threads ADD COLUMN title TEXT`;
+  }
   const botIdCol = dispatchedCols.find((c) => c.name === "bot_id");
   if (botIdCol && botIdCol.notnull === 1) {
     yield* sql.withTransaction(
@@ -734,6 +748,8 @@ const ensureBotSchema = Effect.fn("BotStore.ensureBotSchema")(function* (sql: Sq
             root_thread_id TEXT NOT NULL,
             target_project_id TEXT NOT NULL,
             target_environment_id TEXT,
+            target_environment_label TEXT,
+            title TEXT,
             worktree_path TEXT,
             kind TEXT NOT NULL DEFAULT 'coding',
             target_bot_id TEXT,
@@ -746,13 +762,13 @@ const ensureBotSchema = Effect.fn("BotStore.ensureBotSchema")(function* (sql: Sq
         yield* sql`
           INSERT INTO bot_dispatched_threads_v2 (
             child_thread_id, bot_id, channel_id, binding_id, root_thread_id,
-            target_project_id, target_environment_id, worktree_path, kind, target_bot_id, hop_depth,
-            status, created_at, updated_at
+            target_project_id, target_environment_id, target_environment_label, title,
+            worktree_path, kind, target_bot_id, hop_depth, status, created_at, updated_at
           )
           SELECT
             child_thread_id, bot_id, channel_id, binding_id, root_thread_id,
-            target_project_id, target_environment_id, worktree_path, kind, target_bot_id, hop_depth,
-            status, created_at, updated_at
+            target_project_id, target_environment_id, target_environment_label, title,
+            worktree_path, kind, target_bot_id, hop_depth, status, created_at, updated_at
           FROM bot_dispatched_threads
         `;
         yield* sql`DROP TABLE bot_dispatched_threads`;
@@ -1254,8 +1270,8 @@ const make = Effect.gen(function* () {
     yield* sql`
       INSERT INTO bot_dispatched_threads (
         child_thread_id, bot_id, channel_id, binding_id, root_thread_id,
-        target_project_id, target_environment_id, worktree_path, kind, target_bot_id, hop_depth,
-        status, created_at, updated_at
+        target_project_id, target_environment_id, target_environment_label, title,
+        worktree_path, kind, target_bot_id, hop_depth, status, created_at, updated_at
       ) VALUES (
         ${entry.childThreadId},
         ${entry.botId},
@@ -1264,6 +1280,8 @@ const make = Effect.gen(function* () {
         ${entry.rootThreadId},
         ${entry.targetProjectId},
         ${entry.targetEnvironmentId},
+        ${entry.targetEnvironmentLabel},
+        ${entry.title},
         ${entry.worktreePath},
         ${entry.kind},
         ${entry.targetBotId},
@@ -1274,6 +1292,9 @@ const make = Effect.gen(function* () {
       )
       ON CONFLICT(child_thread_id) DO UPDATE SET
         status = excluded.status,
+        target_environment_id = COALESCE(excluded.target_environment_id, bot_dispatched_threads.target_environment_id),
+        target_environment_label = COALESCE(excluded.target_environment_label, bot_dispatched_threads.target_environment_label),
+        title = COALESCE(excluded.title, bot_dispatched_threads.title),
         worktree_path = excluded.worktree_path,
         kind = excluded.kind,
         target_bot_id = excluded.target_bot_id,
