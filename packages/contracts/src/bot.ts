@@ -226,6 +226,9 @@ export const BotMcpSummary = Schema.Struct({
   name: TrimmedNonEmptyString,
   enabled: Schema.Boolean,
   isSelf: Schema.Boolean,
+  environmentId: Schema.optional(EnvironmentId),
+  environmentLabel: Schema.optional(Schema.String),
+  isLocal: Schema.optional(Schema.Boolean),
   roleSummary: Schema.String,
   model: Schema.String,
   maxRuntimeMode: RuntimeMode,
@@ -234,16 +237,28 @@ export const BotMcpSummary = Schema.Struct({
 });
 export type BotMcpSummary = typeof BotMcpSummary.Type;
 
+export const BotMcpRemoteEnvironmentError = Schema.Struct({
+  environmentId: EnvironmentId,
+  environmentLabel: Schema.String,
+  error: Schema.String,
+});
+export type BotMcpRemoteEnvironmentError = typeof BotMcpRemoteEnvironmentError.Type;
+
 export const BotMcpListResult = Schema.Struct({
   currentBotId: Schema.NullOr(BotId),
+  environmentId: Schema.optional(EnvironmentId),
   bots: Schema.Array(BotMcpSummary),
+  unreachableEnvironments: Schema.optional(Schema.Array(BotMcpRemoteEnvironmentError)),
 });
 export type BotMcpListResult = typeof BotMcpListResult.Type;
 
 export const BotMcpAskResult = Schema.Struct({
   targetBotId: BotId,
   targetBotName: TrimmedNonEmptyString,
+  environmentId: Schema.optional(EnvironmentId),
+  environmentLabel: Schema.optional(Schema.String),
   threadId: ThreadId,
+  runId: Schema.optional(Schema.NullOr(RunId)),
   link: Schema.String,
   kind: BotCollaborationKind,
   hopDepth: NonNegativeInt,
@@ -251,6 +266,31 @@ export const BotMcpAskResult = Schema.Struct({
   next: Schema.String,
 });
 export type BotMcpAskResult = typeof BotMcpAskResult.Type;
+
+export const BotMcpPeerAskInput = Schema.Struct({
+  targetBot: TrimmedNonEmptyString,
+  kind: BotCollaborationKind,
+  message: TrimmedNonEmptyString,
+  title: Schema.optional(TrimmedNonEmptyString),
+  followUpThreadId: Schema.optional(ThreadId),
+  callerName: TrimmedNonEmptyString,
+  callerEnvironmentId: EnvironmentId,
+  callerEnvironmentLabel: Schema.optional(TrimmedNonEmptyString),
+  callerBotId: Schema.optional(Schema.NullOr(BotId)),
+  callerThreadId: ThreadId,
+  callerHopDepth: NonNegativeInt,
+  ancestorBotKeys: Schema.Array(Schema.String),
+  originTrust: Schema.Literals(["owner", "trusted", "guest"]),
+});
+export type BotMcpPeerAskInput = typeof BotMcpPeerAskInput.Type;
+
+export const BotMcpPeerAskResult = Schema.Struct({
+  ...BotMcpAskResult.fields,
+  targetProjectId: ProjectId,
+  modelSelection: ModelSelection,
+  queued: Schema.optional(Schema.Boolean),
+});
+export type BotMcpPeerAskResult = typeof BotMcpPeerAskResult.Type;
 
 export const BotProfile = Schema.Struct({
   id: BotId,

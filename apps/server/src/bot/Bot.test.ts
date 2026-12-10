@@ -14,6 +14,8 @@ import {
   DEFAULT_BOT_TOOL_BINDING,
   EnvironmentId,
   IsoDateTime,
+  NodeId,
+  OrchestratorMcpFailure,
   ProjectId,
   ProviderInstanceId,
   RunId,
@@ -27,6 +29,7 @@ import { McpSchema, McpServer } from "effect/ai";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
@@ -40,6 +43,10 @@ import { runMigrations } from "../persistence/Migrations.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpToolAccessTestkit from "../mcp/McpToolAccess.testkit.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as PeerForwarding from "../peer/PeerForwarding.ts";
+import * as PeerLinks from "../peer/PeerLinks.ts";
+import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import * as BotService from "./BotService.ts";
 import {
   effectiveRuntimeModeCeiling,
@@ -1458,6 +1465,612 @@ describe("TelegramAdapter, BotRoomCoordinator & self-contained BotStore", () => 
         assert.strictEqual(memoryRecords.length, 1);
         assert.strictEqual(memoryRecords[0]!.projectName, "M4 Mac Studio");
         assert.strictEqual(memoryRecords[0]!.title, "部署测试服务");
+
+        yield* Scope.close(scope, Effect.void as never);
+      }).pipe(Effect.provide(makeTestLayer())),
+  );
+
+  it.effect(
+    "aggregates bots across linked environments in t3_bot_list and routes cross-machine t3_bot_ask via t3_bot_peer_ask + RemoteDelegation",
+    () =>
+      Effect.gen(function* () {
+        const localEnvId = EnvironmentId.make("env:studio");
+        const remoteEnvOk = EnvironmentId.make("env:macbook");
+        const remoteEnvDown = EnvironmentId.make("env:offline");
+        const recordedCollaborations: Array<Record<string, unknown>> = [];
+        const trackedRemoteCalls: Array<Record<string, unknown>> = [];
+        const peerForwardCalls: Array<{
+          readonly tool: string;
+          readonly environmentId: EnvironmentId;
+          readonly params: unknown;
+        }> = [];
+        const peerAskReceived: Array<{
+          readonly input: unknown;
+          readonly linkOrigin: unknown;
+          readonly callerRuntimeMode: string;
+        }> = [];
+
+        const mockLayer = McpHttpServer.layerBotToolkit.pipe(
+          Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+          Layer.provide(NodeCrypto.layer),
+          Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+          Layer.provide(
+            Layer.mock(ServerEnvironment.ServerEnvironment)({
+              getEnvironmentId: Effect.succeed(localEnvId),
+              getDescriptor: Effect.succeed({ label: "M4 Mac Studio" } as never),
+            }),
+          ),
+          Layer.provide(
+            Layer.mock(PeerLinks.PeerLinks)({
+              enabled: Effect.succeed(true),
+              names: Effect.succeed([
+                { environmentId: remoteEnvOk, label: "Work MacBook" },
+                { environmentId: remoteEnvDown, label: "Offline Mini" },
+              ]),
+              get: (envId) =>
+                Effect.succeed(
+                  envId === remoteEnvOk
+                    ? Option.some({
+                        environmentId: remoteEnvOk,
+                        label: "Work MacBook",
+                      } as never)
+                    : Option.none(),
+                ),
+            }),
+          ),
+          Layer.provide(
+            Layer.mock(PeerForwarding.PeerForwarding)({
+              call: (_scope, tool, environmentId, params) => {
+                peerForwardCalls.push({ tool: tool.name, environmentId, params });
+                if (environmentId === remoteEnvDown) {
+                  return Effect.fail(
+                    new OrchestratorMcpFailure({
+                      code: "orchestration_error",
+                      message: "Peer is unreachable.",
+                    }),
+                  );
+                }
+                if (tool.name === "t3_bot_list") {
+                  return Effect.succeed({
+                    currentBotId: null,
+                    bots: [
+                      {
+                        botId: BotId.make("bot:t3dev"),
+                        name: "T3Code 开发助手",
+                        enabled: true,
+                        isSelf: false,
+                        roleSummary: "Maintains T3 Code",
+                        model: "codex/gpt-5.4",
+                        maxRuntimeMode: "full-access",
+                        connectedChannels: 0,
+                        workspaceProjectId: ProjectId.make("proj:bot-t3dev"),
+                      },
+                    ],
+                  } as never);
+                }
+                if (tool.name === "t3_bot_peer_ask") {
+                  const p = params as {
+                    readonly followUpThreadId?: ThreadId;
+                    readonly kind: "question" | "handoff";
+                    readonly callerHopDepth: number;
+                  };
+                  const threadId = p.followUpThreadId ?? ThreadId.make("bot-collab:remote-1");
+                  return Effect.succeed({
+                    targetBotId: BotId.make("bot:t3dev"),
+                    targetBotName: "T3Code 开发助手",
+                    targetProjectId: ProjectId.make("proj:bot-t3dev"),
+                    modelSelection: {
+                      instanceId: ProviderInstanceId.make("codex"),
+                      model: "gpt-5.4",
+                    },
+                    threadId,
+                    runId: RunId.make(p.followUpThreadId ? "run:remote-2" : "run:remote-1"),
+                    queued: false,
+                    link: `t3-thread://${remoteEnvOk}/${threadId}`,
+                    kind: p.kind,
+                    hopDepth: p.callerHopDepth + 1,
+                    status: "running" as const,
+                    next: "End your turn.",
+                  } as never);
+                }
+                return Effect.die(`unexpected forwarded tool ${tool.name}`);
+              },
+            }),
+          ),
+          Layer.provide(
+            Layer.mock(RemoteDelegation.RemoteDelegation)({
+              trackRemoteThread: (_scope, input) => {
+                trackedRemoteCalls.push(input as unknown as Record<string, unknown>);
+                return Effect.succeed({ taskId: NodeId.make("node:remote-collab-1") });
+              },
+            }),
+          ),
+          Layer.provide(
+            Layer.mock(BotService.BotService)({
+              listBotsForMcp: () =>
+                Effect.succeed({
+                  currentBotId: BotId.make("bot:oncall"),
+                  bots: [
+                    {
+                      botId: BotId.make("bot:oncall"),
+                      name: "DataAgent Oncall",
+                      enabled: true,
+                      isSelf: true,
+                      roleSummary: "Handles production incidents",
+                      model: "codex/gpt-5.4",
+                      maxRuntimeMode: "full-access",
+                      connectedChannels: 1,
+                      workspaceProjectId: ProjectId.make("proj:bot-oncall"),
+                    },
+                  ],
+                }),
+              inspectCallerCollaborationContext: () =>
+                Effect.succeed({
+                  callerBot: {
+                    id: BotId.make("bot:oncall"),
+                    name: "DataAgent Oncall",
+                  } as never,
+                  callerBinding: Option.none(),
+                  callerName: "DataAgent Oncall",
+                  callerHopDepth: 0,
+                  ancestorBotKeys: [`${localEnvId}:bot:oncall`],
+                  originTrust: "owner" as const,
+                }),
+              recordRemoteBotCollaboration: (input) => {
+                recordedCollaborations.push(input as unknown as Record<string, unknown>);
+                return Effect.void;
+              },
+              getDispatchedThread: (tid) =>
+                Effect.succeed(
+                  tid === ThreadId.make("bot-collab:remote-1")
+                    ? Option.some({
+                        childThreadId: tid,
+                        botId: BotId.make("bot:oncall"),
+                        channelId: null,
+                        bindingId: null,
+                        rootThreadId: ThreadId.make("th:caller"),
+                        targetProjectId: ProjectId.make("proj:bot-t3dev"),
+                        targetEnvironmentId: remoteEnvOk,
+                        targetEnvironmentLabel: "Work MacBook",
+                        title: "Check remote build",
+                        worktreePath: null,
+                        kind: "bot_collaboration" as const,
+                        targetBotId: BotId.make("bot:t3dev"),
+                        hopDepth: 1,
+                        status: "completed" as const,
+                        createdAt: IsoDateTime.make("2026-04-12T00:00:00.000Z"),
+                        updatedAt: IsoDateTime.make("2026-04-12T00:00:00.000Z"),
+                      })
+                    : Option.none(),
+                ),
+              askBotFromPeer: (input) => {
+                peerAskReceived.push({
+                  input: input.input,
+                  linkOrigin: input.linkOrigin,
+                  callerRuntimeMode: input.callerRuntimeMode,
+                });
+                return Effect.succeed({
+                  targetBotId: BotId.make("bot:oncall"),
+                  targetBotName: "DataAgent Oncall",
+                  targetProjectId: ProjectId.make("proj:bot-oncall"),
+                  modelSelection: {
+                    instanceId: ProviderInstanceId.make("codex"),
+                    model: "gpt-5.4",
+                  },
+                  threadId: ThreadId.make("bot-collab:inbound-1"),
+                  runId: RunId.make("run:inbound-1"),
+                  queued: false,
+                  link: input.linkForThread(ThreadId.make("bot-collab:inbound-1"), "Inbound"),
+                  kind: input.input.kind,
+                  hopDepth: input.input.callerHopDepth + 1,
+                  status: "running" as const,
+                  next: "End your turn.",
+                });
+              },
+            }),
+          ),
+        );
+
+        const scope: McpInvocationContext.McpInvocationScope = {
+          environmentId: localEnvId,
+          requestNamespace: "bot-cross-env-session",
+          thread: {
+            threadId: ThreadId.make("th:caller"),
+            providerSessionId: "bot-cross-env-session",
+            providerInstanceId: ProviderInstanceId.make("codex"),
+          },
+          client: undefined,
+          issuedAt: 0,
+          capabilities: new Set(["orchestration"]),
+          linkedEnvironments: true,
+        };
+        const mcpClient = McpSchema.McpServerClient.of({
+          clientId: 1,
+          protocolVersion: "2025-06-18",
+          clientCapabilities: {},
+          clientInfo: { name: "t3-code", version: "1" },
+          initializePayload: {
+            protocolVersion: "2025-06-18",
+            capabilities: {},
+            clientInfo: { name: "t3-code", version: "1" },
+          },
+          getClient: Effect.die("unused"),
+        });
+
+        yield* Effect.gen(function* () {
+          const server = yield* McpServer.McpServer;
+
+          // 1. Aggregated t3_bot_list returns local + reachable peer bots + unreachable degradation.
+          const listRes = yield* server
+            .callTool({ name: "t3_bot_list", arguments: {} })
+            .pipe(
+              Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+              Effect.provideService(McpSchema.McpServerClient, mcpClient),
+            );
+          assert.isFalse(listRes.isError === true);
+          const listData = listRes.structuredContent as {
+            readonly bots: ReadonlyArray<{
+              readonly name: string;
+              readonly environmentId?: string;
+              readonly environmentLabel?: string;
+              readonly isLocal?: boolean;
+            }>;
+            readonly unreachableEnvironments?: ReadonlyArray<{
+              readonly environmentId: string;
+              readonly environmentLabel: string;
+              readonly error: string;
+            }>;
+          };
+          assert.strictEqual(listData.bots.length, 2);
+          assert.strictEqual(listData.bots[0]?.name, "DataAgent Oncall");
+          assert.strictEqual(listData.bots[0]?.isLocal, true);
+          assert.strictEqual(listData.bots[0]?.environmentLabel, "M4 Mac Studio");
+          assert.strictEqual(listData.bots[1]?.name, "T3Code 开发助手");
+          assert.strictEqual(listData.bots[1]?.isLocal, false);
+          assert.strictEqual(listData.bots[1]?.environmentId, remoteEnvOk);
+          assert.strictEqual(listData.bots[1]?.environmentLabel, "Work MacBook");
+          assert.strictEqual(listData.unreachableEnvironments?.length, 1);
+          assert.strictEqual(listData.unreachableEnvironments?.[0]?.environmentId, remoteEnvDown);
+
+          // 2. Linked caller calling t3_bot_list never recurses to other peers.
+          const linkedScope: McpInvocationContext.McpInvocationScope = {
+            environmentId: localEnvId,
+            requestNamespace: "peer-link-session",
+            thread: undefined,
+            client: {
+              sessionId: "sess:peer-1",
+              label: "Work MacBook",
+              access: "full-access",
+              linked: true,
+            },
+            issuedAt: 0,
+            capabilities: new Set(["orchestration"]),
+            linkedEnvironments: true,
+          };
+          const callsBeforeLinkedList = peerForwardCalls.length;
+          const linkedListRes = yield* server
+            .callTool({ name: "t3_bot_list", arguments: {} })
+            .pipe(
+              Effect.provideService(McpInvocationContext.McpInvocationContext, linkedScope),
+              Effect.provideService(McpSchema.McpServerClient, mcpClient),
+            );
+          assert.isFalse(linkedListRes.isError === true);
+          assert.strictEqual(peerForwardCalls.length, callsBeforeLinkedList);
+          assert.strictEqual(
+            (linkedListRes.structuredContent as { readonly bots: ReadonlyArray<unknown> }).bots
+              .length,
+            1,
+          );
+
+          // 3. Auto-discovered remote t3_bot_ask routes via t3_bot_peer_ask + RemoteDelegation.trackRemoteThread.
+          const askRes = yield* server
+            .callTool({
+              name: "t3_bot_ask",
+              arguments: {
+                targetBot: "T3Code 开发助手",
+                kind: "handoff",
+                message: "Check latest commit status",
+              },
+            })
+            .pipe(
+              Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+              Effect.provideService(McpSchema.McpServerClient, mcpClient),
+            );
+          assert.isFalse(askRes.isError === true);
+          const askData = askRes.structuredContent as {
+            readonly environmentId?: string;
+            readonly environmentLabel?: string;
+            readonly threadId: string;
+            readonly runId?: string;
+            readonly link: string;
+          };
+          assert.strictEqual(askData.environmentId, remoteEnvOk);
+          assert.strictEqual(askData.environmentLabel, "Work MacBook");
+          assert.strictEqual(askData.threadId, "bot-collab:remote-1");
+          assert.strictEqual(askData.runId, "run:remote-1");
+          assert.isTrue(askData.link.includes(remoteEnvOk));
+          assert.strictEqual(recordedCollaborations.length, 1);
+          assert.strictEqual(trackedRemoteCalls.length, 1);
+          assert.strictEqual(trackedRemoteCalls[0]?.remoteThreadId, "bot-collab:remote-1");
+          assert.strictEqual(trackedRemoteCalls[0]?.remoteRunId, "run:remote-1");
+
+          // 4. Follow-up without explicit environmentId auto-routes using tracked remote environment.
+          const followUpRes = yield* server
+            .callTool({
+              name: "t3_bot_ask",
+              arguments: {
+                targetBot: "T3Code 开发助手",
+                message: "Also check tests",
+                followUpThreadId: "bot-collab:remote-1",
+              },
+            })
+            .pipe(
+              Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+              Effect.provideService(McpSchema.McpServerClient, mcpClient),
+            );
+          assert.isFalse(followUpRes.isError === true);
+          assert.strictEqual(trackedRemoteCalls.length, 2);
+          assert.strictEqual(trackedRemoteCalls[1]?.remoteRunId, "run:remote-2");
+
+          // 5. t3_bot_peer_ask refuses non-linked callers and accepts linked callers with stamped linkOrigin.
+          const peerAskDenied = yield* server
+            .callTool({
+              name: "t3_bot_peer_ask",
+              arguments: {
+                targetBot: "DataAgent Oncall",
+                kind: "question",
+                message: "Spoofed call",
+                callerEnvironmentId: remoteEnvOk,
+                callerThreadId: "th:spoof",
+                callerName: "Spoofer",
+                originTrust: "owner",
+                callerHopDepth: 0,
+                ancestorBotKeys: [],
+              },
+            })
+            .pipe(
+              Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+              Effect.provideService(McpSchema.McpServerClient, mcpClient),
+              Effect.exit,
+            );
+          assert.isTrue(Exit.isFailure(peerAskDenied) || peerAskDenied.value.isError === true);
+
+          const peerAskOk = yield* server
+            .callTool({
+              name: "t3_bot_peer_ask",
+              arguments: {
+                targetBot: "DataAgent Oncall",
+                kind: "question",
+                message: "Need incident summary",
+                callerEnvironmentId: remoteEnvOk,
+                callerEnvironmentLabel: "Work MacBook",
+                callerThreadId: "th:remote-caller",
+                callerBotId: "bot:t3dev",
+                callerName: "T3Code 开发助手",
+                originTrust: "owner",
+                callerHopDepth: 0,
+                ancestorBotKeys: [`${remoteEnvOk}:bot:t3dev`],
+              },
+            })
+            .pipe(
+              Effect.provideService(McpInvocationContext.McpInvocationContext, linkedScope),
+              Effect.provideService(McpSchema.McpServerClient, mcpClient),
+            );
+          assert.isFalse(peerAskOk.isError === true);
+          assert.strictEqual(peerAskReceived.length, 1);
+          assert.deepStrictEqual(peerAskReceived[0]?.linkOrigin, {
+            sessionId: "sess:peer-1",
+            label: "Work MacBook",
+            access: "full-access",
+          });
+        }).pipe(Effect.provide(mockLayer));
+      }),
+  );
+
+  it.effect(
+    "askBotFromPeer enforces cross-machine cycles, hop ceiling, linkOrigin fencing, and stamps delegatedFrom",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* BotStore.BotStore;
+        const scope = yield* Scope.make();
+        const now = yield* DateTime.now;
+        const nowIso = IsoDateTime.make(DateTime.formatIso(now));
+        const localEnvId = EnvironmentId.make("env:macbook");
+        const remoteEnvId = EnvironmentId.make("env:studio");
+
+        const targetProfile = {
+          id: BotId.make("bot:t3dev"),
+          name: "T3Code 开发助手",
+          avatar: DEFAULT_BOT_AVATAR,
+          enabled: true,
+          defaultModelSelection: {
+            instanceId: ProviderInstanceId.make("codex"),
+            model: "gpt-5.4",
+          },
+          maxRuntimeMode: "full-access" as const,
+          workspaceProjectId: ProjectId.make("proj:bot-t3dev"),
+          allowedProjectIds: [],
+          systemPromptPrefix: null,
+          sessionPolicy: DEFAULT_BOT_SESSION_POLICY,
+          dispatchPolicy: DEFAULT_BOT_DISPATCH_POLICY,
+          quotaPolicy: DEFAULT_BOT_QUOTA_POLICY,
+          tools: DEFAULT_BOT_TOOL_BINDING,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+        yield* store.upsertProfile(targetProfile);
+
+        const launchedRecords: Array<Record<string, unknown>> = [];
+        const threadShells = new Map<ThreadId, Record<string, unknown>>();
+
+        const bridge = makeBotExecutionBridge({
+          store,
+          workspace: {
+            ensureWorkspace: ({ existingProjectId }: { readonly existingProjectId: ProjectId }) =>
+              Effect.succeed({ projectId: existingProjectId, workspaceRoot: "/tmp/bot-ws" }),
+            syncDispatchGuide: () => Effect.void,
+            workspacePath: () => "/tmp/bot-ws",
+          } as never,
+          threads: {
+            getThreadShell: (tid: ThreadId) => Effect.succeed(threadShells.get(tid) ?? null),
+            sendToThread: () =>
+              Effect.succeed({
+                run: { id: RunId.make("run:follow") },
+                delivery: "started",
+              }),
+          } as never,
+          launches: {
+            launch: (req: {
+              readonly threadId: ThreadId;
+              readonly projectId: ProjectId;
+              readonly title: string;
+              readonly runtimeMode: string;
+              readonly linkOrigin?: unknown;
+              readonly delegatedFrom?: unknown;
+              readonly initialMessage?: { readonly messageId: string; readonly text: string };
+            }) => {
+              launchedRecords.push(req as unknown as Record<string, unknown>);
+              threadShells.set(req.threadId, {
+                id: req.threadId,
+                projectId: req.projectId,
+                title: req.title,
+                deletedAt: null,
+                runtimeMode: req.runtimeMode,
+                linkOrigin: req.linkOrigin,
+              });
+              const runId = RunId.make(`run:${launchedRecords.length}`);
+              return Effect.succeed({
+                threadId: req.threadId,
+                projection: {
+                  thread: { id: req.threadId, projectId: req.projectId },
+                  runs: [{ id: runId, userMessageId: req.initialMessage?.messageId }],
+                  messages: [],
+                },
+              });
+            },
+          } as never,
+          projections: {
+            getThreadProjection: () => Effect.succeed(null),
+          } as never,
+          milestones: {} as never,
+          projects: {} as never,
+          providers: { getProviders: Effect.succeed([]) } as never,
+          settings: { getSettings: Effect.succeed({}) } as never,
+          managedPolicy: { document: null } as never,
+          config: { attachmentsDir: "/tmp/att" } as never,
+          fs: {} as never,
+          path: {} as never,
+          scope,
+          getAdapter: () => undefined,
+          onSnapshotChanged: () => Effect.void,
+        });
+
+        const linkA = { sessionId: "sess:link-a", label: "M4 Mac Studio" };
+        const linkB = { sessionId: "sess:link-b", label: "Other Mac" };
+
+        const first = yield* bridge.askBotFromPeer({
+          input: {
+            targetBot: "T3Code 开发助手",
+            kind: "handoff",
+            message: "Investigate peer sync bug",
+            callerEnvironmentId: remoteEnvId,
+            callerEnvironmentLabel: "M4 Mac Studio",
+            callerThreadId: ThreadId.make("th:studio-1"),
+            callerBotId: BotId.make("bot:oncall"),
+            callerName: "DataAgent Oncall",
+            originTrust: "guest",
+            callerHopDepth: 0,
+            ancestorBotKeys: [`${remoteEnvId}:bot:oncall`],
+          },
+          callerRuntimeMode: "auto-accept-edits",
+          localEnvironmentId: localEnvId,
+          linkOrigin: linkA,
+          linkForThread: (tid) => `link:${tid}`,
+        });
+        assert.strictEqual(first.hopDepth, 1);
+        assert.strictEqual(launchedRecords.length, 1);
+        assert.strictEqual(launchedRecords[0]?.runtimeMode, "auto-accept-edits");
+        assert.deepStrictEqual(launchedRecords[0]?.linkOrigin, linkA);
+        assert.deepStrictEqual(launchedRecords[0]?.delegatedFrom, {
+          environmentId: remoteEnvId,
+          threadId: ThreadId.make("th:studio-1"),
+          title: "DataAgent Oncall (M4 Mac Studio)",
+        });
+        const initialText = (
+          launchedRecords[0]?.initialMessage as { readonly text: string } | undefined
+        )?.text;
+        assert.isTrue(initialText?.includes("trust: guest") === true);
+        assert.isTrue(initialText?.includes(`chain: ${remoteEnvId}:bot:oncall`) === true);
+
+        // Cross-machine cycle refused when target bot is already in ancestorBotKeys.
+        const cycleErr = yield* bridge
+          .askBotFromPeer({
+            input: {
+              targetBot: "T3Code 开发助手",
+              kind: "question",
+              message: "Loop back",
+              callerEnvironmentId: remoteEnvId,
+              callerThreadId: ThreadId.make("th:studio-2"),
+              callerName: "DataAgent Oncall",
+              originTrust: "owner",
+              callerHopDepth: 1,
+              ancestorBotKeys: [`${localEnvId}:bot:t3dev`, `${remoteEnvId}:bot:oncall`],
+            },
+            callerRuntimeMode: "full-access",
+            localEnvironmentId: localEnvId,
+            linkOrigin: linkA,
+            linkForThread: (tid) => `link:${tid}`,
+          })
+          .pipe(Effect.flip);
+        assert.strictEqual(cycleErr.code, "blocked_by_policy");
+        assert.isTrue(cycleErr.message.includes("cycle"));
+
+        // Hop ceiling refused when callerHopDepth is already at MAX_BOT_COLLABORATION_HOPS.
+        const hopErr = yield* bridge
+          .askBotFromPeer({
+            input: {
+              targetBot: "T3Code 开发助手",
+              kind: "question",
+              message: "Too deep",
+              callerEnvironmentId: remoteEnvId,
+              callerThreadId: ThreadId.make("th:studio-3"),
+              callerName: "DataAgent Oncall",
+              originTrust: "owner",
+              callerHopDepth: MAX_BOT_COLLABORATION_HOPS,
+              ancestorBotKeys: [],
+            },
+            callerRuntimeMode: "full-access",
+            localEnvironmentId: localEnvId,
+            linkOrigin: linkA,
+            linkForThread: (tid) => `link:${tid}`,
+          })
+          .pipe(Effect.flip);
+        assert.strictEqual(hopErr.code, "blocked_by_policy");
+        assert.isTrue(hopErr.message.includes("hop limit"));
+
+        // Follow-up from a different linkOrigin is refused by link fencing.
+        const fenceErr = yield* bridge
+          .askBotFromPeer({
+            input: {
+              targetBot: "T3Code 开发助手",
+              kind: "question",
+              message: "Cross-link hijack",
+              followUpThreadId: first.threadId,
+              callerEnvironmentId: remoteEnvId,
+              callerThreadId: ThreadId.make("th:studio-1"),
+              callerName: "Other Caller",
+              originTrust: "owner",
+              callerHopDepth: 0,
+              ancestorBotKeys: [],
+            },
+            callerRuntimeMode: "full-access",
+            localEnvironmentId: localEnvId,
+            linkOrigin: linkB,
+            linkForThread: (tid) => `link:${tid}`,
+          })
+          .pipe(Effect.flip);
+        assert.strictEqual(fenceErr.code, "blocked_by_policy");
+        assert.isTrue(fenceErr.message.includes("not created by this link"));
 
         yield* Scope.close(scope, Effect.void as never);
       }).pipe(Effect.provide(makeTestLayer())),

@@ -18,6 +18,8 @@ import {
   type BotListRoomMessagesResult,
   type BotMcpAskResult,
   type BotMcpListResult,
+  type BotMcpPeerAskInput,
+  type BotMcpPeerAskResult,
   type BotMcpSummary,
   type BotOpenMainThreadInput,
   type BotOpenMainThreadResult,
@@ -30,6 +32,7 @@ import {
   BotRoomId,
   type BotRotateExternalTokenInput,
   type BotRotateExternalTokenResult,
+  type BotSenderTrust,
   type BotSendRoomMessageInput,
   type BotSendRoomMessageResult,
   type BotSetChannelEnabledInput,
@@ -52,8 +55,11 @@ import {
   DEFAULT_BOT_QUOTA_POLICY,
   DEFAULT_BOT_SESSION_POLICY,
   DEFAULT_BOT_TOOL_BINDING,
+  type EnvironmentId,
   IsoDateTime,
   type FeishuChannelConfig,
+  type OrchestrationV2LinkOrigin,
+  type ProjectId,
   type RuntimeMode,
   type TelegramChannelConfig,
   type ThreadId,
@@ -190,9 +196,40 @@ export class BotService extends Context.Service<
       readonly callerThreadId?: ThreadId | undefined;
       readonly includeDisabled?: boolean | undefined;
     }) => Effect.Effect<BotMcpListResult, BotError>;
+    readonly getDispatchedThread: (
+      childThreadId: ThreadId,
+    ) => Effect.Effect<Option.Option<BotStore.StoredDispatchedThread>, BotError>;
+    readonly inspectCallerCollaborationContext: (input: {
+      readonly callerThreadId: ThreadId;
+      readonly localEnvironmentId?: EnvironmentId | undefined;
+    }) => Effect.Effect<
+      {
+        readonly callerBot: BotProfile | null;
+        readonly callerBinding: Option.Option<BotStore.StoredBotSessionBinding>;
+        readonly callerName: string;
+        readonly callerHopDepth: number;
+        readonly ancestorBotKeys: ReadonlyArray<string>;
+        readonly originTrust: BotSenderTrust;
+      },
+      BotError
+    >;
+    readonly recordRemoteBotCollaboration: (input: {
+      readonly childThreadId: ThreadId;
+      readonly callerThreadId: ThreadId;
+      readonly callerBotId: BotId | null;
+      readonly callerChannelId: BotChannelId | null;
+      readonly callerBindingId: BotBindingId | null;
+      readonly targetBotId: BotId;
+      readonly targetProjectId: ProjectId;
+      readonly targetEnvironmentId: EnvironmentId;
+      readonly targetEnvironmentLabel: string;
+      readonly title: string;
+      readonly hopDepth: number;
+    }) => Effect.Effect<void, BotError>;
     readonly askBot: (input: {
       readonly callerThreadId: ThreadId;
       readonly callerRuntimeMode: RuntimeMode;
+      readonly localEnvironmentId?: EnvironmentId | undefined;
       readonly targetBot: string;
       readonly kind: BotCollaborationKind;
       readonly message: string;
@@ -200,6 +237,13 @@ export class BotService extends Context.Service<
       readonly followUpThreadId?: ThreadId | undefined;
       readonly linkForThread: (threadId: ThreadId, title?: string) => string;
     }) => Effect.Effect<BotMcpAskResult, BotError>;
+    readonly askBotFromPeer: (input: {
+      readonly input: BotMcpPeerAskInput;
+      readonly callerRuntimeMode: RuntimeMode;
+      readonly localEnvironmentId: EnvironmentId;
+      readonly linkOrigin: OrchestrationV2LinkOrigin | undefined;
+      readonly linkForThread: (threadId: ThreadId, title?: string) => string;
+    }) => Effect.Effect<BotMcpPeerAskResult, BotError>;
   }
 >()("t3/bot/BotService") {}
 
@@ -1233,9 +1277,53 @@ const make = Effect.gen(function* () {
     return yield* roomCoordinator.sendUserMessage(input);
   });
 
+  const getDispatchedThread = Effect.fn("BotService.getDispatchedThread")(function* (
+    childThreadId: ThreadId,
+  ) {
+    return yield* store
+      .getDispatchedThread(childThreadId)
+      .pipe(Effect.mapError(toInternalBotError("Failed to read dispatched thread.")));
+  });
+
+  const inspectCallerCollaborationContext = Effect.fn(
+    "BotService.inspectCallerCollaborationContext",
+  )(function* (input: {
+    readonly callerThreadId: ThreadId;
+    readonly localEnvironmentId?: EnvironmentId | undefined;
+  }) {
+    const ctx = yield* bridge.inspectCallerCollaborationContext(input);
+    return {
+      callerBot: ctx.callerBot,
+      callerBinding: ctx.callerBinding,
+      callerName: ctx.callerName,
+      callerHopDepth: ctx.callerHopDepth,
+      ancestorBotKeys: ctx.ancestorBotKeys,
+      originTrust: ctx.originTrust,
+    };
+  });
+
+  const recordRemoteBotCollaboration = Effect.fn("BotService.recordRemoteBotCollaboration")(
+    function* (input: {
+      readonly childThreadId: ThreadId;
+      readonly callerThreadId: ThreadId;
+      readonly callerBotId: BotId | null;
+      readonly callerChannelId: BotChannelId | null;
+      readonly callerBindingId: BotBindingId | null;
+      readonly targetBotId: BotId;
+      readonly targetProjectId: ProjectId;
+      readonly targetEnvironmentId: EnvironmentId;
+      readonly targetEnvironmentLabel: string;
+      readonly title: string;
+      readonly hopDepth: number;
+    }) {
+      return yield* bridge.recordRemoteBotCollaboration(input);
+    },
+  );
+
   const askBot = Effect.fn("BotService.askBot")(function* (input: {
     readonly callerThreadId: ThreadId;
     readonly callerRuntimeMode: RuntimeMode;
+    readonly localEnvironmentId?: EnvironmentId | undefined;
     readonly targetBot: string;
     readonly kind: BotCollaborationKind;
     readonly message: string;
@@ -1244,6 +1332,16 @@ const make = Effect.gen(function* () {
     readonly linkForThread: (threadId: ThreadId, title?: string) => string;
   }) {
     return yield* bridge.askBot(input);
+  });
+
+  const askBotFromPeer = Effect.fn("BotService.askBotFromPeer")(function* (input: {
+    readonly input: BotMcpPeerAskInput;
+    readonly callerRuntimeMode: RuntimeMode;
+    readonly localEnvironmentId: EnvironmentId;
+    readonly linkOrigin: OrchestrationV2LinkOrigin | undefined;
+    readonly linkForThread: (threadId: ThreadId, title?: string) => string;
+  }) {
+    return yield* bridge.askBotFromPeer(input);
   });
 
   return BotService.of({
@@ -1267,7 +1365,11 @@ const make = Effect.gen(function* () {
     listRoomMessages,
     sendRoomMessage,
     listBotsForMcp,
+    getDispatchedThread,
+    inspectCallerCollaborationContext,
+    recordRemoteBotCollaboration,
     askBot,
+    askBotFromPeer,
   });
 });
 
@@ -1300,6 +1402,9 @@ const disabledSnapshot = Effect.fnUntraced(function* () {
 const disabledListBotsForMcp = Effect.fnUntraced(function* () {
   return yield* Effect.succeed({ currentBotId: null, bots: [] });
 });
+const disabledGetDispatchedThread = Effect.fnUntraced(function* () {
+  return yield* Effect.succeedNone;
+});
 
 export const layerDisabled = Layer.succeed(BotService)(
   BotService.of({
@@ -1323,7 +1428,11 @@ export const layerDisabled = Layer.succeed(BotService)(
     listRoomMessages: disabledFail,
     sendRoomMessage: disabledFail,
     listBotsForMcp: disabledListBotsForMcp,
+    getDispatchedThread: disabledGetDispatchedThread,
+    inspectCallerCollaborationContext: disabledFail,
+    recordRemoteBotCollaboration: disabledFail,
     askBot: disabledFail,
+    askBotFromPeer: disabledFail,
   }),
 );
 

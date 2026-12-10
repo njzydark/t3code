@@ -38,7 +38,7 @@ const MENTIONED_BOTS_PREFIX = /^\[mentioned_bots:[^\r\n]*\]\r?\n\r?\n/i;
 const CHANNEL_SENDER_PREFIX =
   /^\[channel_sender:\s*([^|\r\n]+?)\s*\|\s*id:\s*([^|\r\n]+?)\s*\|\s*channel:\s*([a-z0-9_-]+):([a-z0-9_-]+)\s*\|\s*trust:\s*([a-z0-9_-]+)\]\r?\n\r?\n/i;
 const BOT_COLLABORATION_PREFIX =
-  /^\[bot_collaboration\s*\|\s*from:\s*([^|\r\n]+?)\s*\|\s*kind:\s*(question|handoff)\s*\|\s*trust:\s*([a-z0-9_-]+)\s*\|\s*hop:\s*\d+\/\d+\]\r?\n\r?\n/i;
+  /^\[bot_collaboration\s*\|\s*from:\s*([^|\r\n]+?)\s*\|\s*kind:\s*(question|handoff)\s*\|\s*trust:\s*([a-z0-9_-]+)\s*\|\s*hop:\s*\d+\/\d+(?:\s*\|\s*chain:\s*[^\]\r\n]+)?\]\r?\n\r?\n/i;
 const BOT_ROOM_PREFIX =
   /^\[bot_room\s*\|\s*room:\s*([^|\r\n]+?)\s*\|\s*members:\s*([^|\r\n]*?)\s*\|\s*hop:\s*\d+\/\d+\]\r?\n\r?\n/i;
 const BOT_WAKE_PREFIX =

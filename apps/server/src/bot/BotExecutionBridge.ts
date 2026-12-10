@@ -8,6 +8,8 @@ import {
   BotEscalationId,
   BotId,
   type BotMcpAskResult,
+  type BotMcpPeerAskInput,
+  type BotMcpPeerAskResult,
   BotProfile,
   BotSenderTrust,
   type ChatAttachment,
@@ -15,10 +17,12 @@ import {
   CommandId,
   EnvironmentId,
   IsoDateTime,
+  linkOriginIsFenced,
   MessageId,
   type MilestoneEvent,
   type ModelSelection,
   type OrchestrationV2DomainEvent,
+  type OrchestrationV2LinkOrigin,
   type OrchestrationV2Subagent,
   type OrchestrationV2TurnItem,
   ProjectId,
@@ -71,6 +75,9 @@ const ESCALATION_TTL_MS = 30 * 60_000;
 export const MAX_BOT_COLLABORATION_HOPS = 3;
 const MAX_LINEAGE_WALK_HOPS = 8;
 
+const botChainKey = (environmentId: EnvironmentId | null | undefined, botId: BotId): string =>
+  environmentId ? `${environmentId}:${botId}` : String(botId);
+
 const RUNTIME_MODE_RANK: Record<RuntimeMode, number> = {
   "approval-required": 0,
   "auto-accept-edits": 1,
@@ -94,10 +101,43 @@ export function formatBotCollaborationEnvelope(input: {
   readonly trust: BotSenderTrust;
   readonly hopDepth: number;
   readonly maxHops: number;
+  readonly chain?: ReadonlyArray<string> | undefined;
   readonly body: string;
 }): string {
   const safeFrom = input.fromName.replace(/[|\r\n]/g, " ").trim() || "T3 Code";
-  return `[bot_collaboration | from: ${safeFrom} | kind: ${input.kind} | trust: ${input.trust} | hop: ${input.hopDepth}/${input.maxHops}]\n\n${input.body}`;
+  const safeChain =
+    input.chain && input.chain.length > 0
+      ? ` | chain: ${input.chain
+          .map((entry) => entry.replace(/[|,\r\n\]]/g, "").trim())
+          .filter((entry) => entry.length > 0)
+          .join(",")}`
+      : "";
+  return `[bot_collaboration | from: ${safeFrom} | kind: ${input.kind} | trust: ${input.trust} | hop: ${input.hopDepth}/${input.maxHops}${safeChain}]\n\n${input.body}`;
+}
+
+const BOT_COLLAB_HEADER_PATTERN =
+  /\[bot_collaboration\s*\|\s*from:\s*[^|\r\n]+?\s*\|\s*kind:\s*(?:question|handoff)\s*\|\s*trust:\s*([a-z0-9_-]+)\s*\|\s*hop:\s*(\d+)\/\d+(?:\s*\|\s*chain:\s*([^\]\r\n]+))?\]/i;
+
+export function parseBotCollaborationHeader(text: string): {
+  readonly trust: BotSenderTrust;
+  readonly hopDepth: number;
+  readonly chain: ReadonlyArray<string>;
+} | null {
+  const match = BOT_COLLAB_HEADER_PATTERN.exec(text);
+  if (!match) return null;
+  const rawTrust = (match[1] ?? "").toLowerCase();
+  const trust: BotSenderTrust =
+    rawTrust === "guest" ? "guest" : rawTrust === "trusted" ? "trusted" : "owner";
+  const hopDepth = Number.parseInt(match[2] ?? "0", 10);
+  const chain = (match[3] ?? "")
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+  return {
+    trust,
+    hopDepth: Number.isFinite(hopDepth) && hopDepth >= 0 ? hopDepth : 0,
+    chain,
+  };
 }
 
 export function extractMentionedBots(
@@ -908,43 +948,12 @@ export function makeBotExecutionBridge(input: {
     return { threadId: childThreadId };
   });
 
-  const askBot = Effect.fn("BotExecutionBridge.askBot")(function* (askInput: {
-    readonly callerThreadId: ThreadId;
-    readonly callerRuntimeMode: RuntimeMode;
-    readonly targetBot: string;
-    readonly kind: BotCollaborationKind;
-    readonly message: string;
-    readonly title?: string | undefined;
-    readonly followUpThreadId?: ThreadId | undefined;
-    readonly linkForThread: (threadId: ThreadId, title?: string) => string;
-  }): Effect.fn.Return<BotMcpAskResult, BotError> {
-    const allProfiles = yield* store.listProfiles().pipe(
-      Effect.mapError(
-        (cause) =>
-          new BotError({
-            code: "internal",
-            message: `Failed to list bots: ${cause.message}`,
-          }),
-      ),
-    );
-    const callerBinding = yield* store
-      .getActiveBindingByThread(askInput.callerThreadId)
-      .pipe(Effect.orElseSucceed(() => Option.none()));
-    const callerShell = yield* threads
-      .getThreadShell(askInput.callerThreadId)
-      .pipe(Effect.orElseSucceed(() => null));
-
-    const callerBot =
-      (Option.isSome(callerBinding)
-        ? allProfiles.find((p) => p.id === callerBinding.value.botId)
-        : undefined) ??
-      (callerShell !== null
-        ? allProfiles.find((p) => p.workspaceProjectId === callerShell.projectId)
-        : undefined) ??
-      null;
-    const callerName = callerBot?.name ?? callerShell?.title ?? "T3 Code";
-
-    const query = askInput.targetBot.trim();
+  const resolveTargetProfile = Effect.fn("BotExecutionBridge.resolveTargetProfile")(function* (
+    allProfiles: ReadonlyArray<BotProfile>,
+    queryRaw: string,
+    excludeBotId?: BotId | null,
+  ): Effect.fn.Return<BotProfile, BotError> {
+    const query = queryRaw.trim();
     const exactIdMatch = allProfiles.find((p) => p.id === query);
     let targetProfile: BotProfile | undefined = exactIdMatch;
     if (!targetProfile) {
@@ -961,7 +970,7 @@ export function makeBotExecutionBridge(input: {
     }
     if (!targetProfile) {
       const available = allProfiles
-        .filter((p) => p.enabled && p.id !== callerBot?.id)
+        .filter((p) => p.enabled && p.id !== excludeBotId)
         .map((p) => `${p.name} (${p.id})`);
       return yield* new BotError({
         code: "not_found",
@@ -977,19 +986,48 @@ export function makeBotExecutionBridge(input: {
         message: `Bot "${targetProfile.name}" is disabled.`,
       });
     }
-    if (callerBot !== null && targetProfile.id === callerBot.id) {
-      return yield* new BotError({
-        code: "validation",
-        message: `Bot "${callerBot.name}" cannot call t3_bot_ask on itself.`,
-      });
-    }
+    return targetProfile;
+  });
 
-    // Walk up any active collaboration lineage to enforce hop ceiling and cycle prevention.
-    const ancestorBotIds = new Set<BotId>();
-    if (callerBot !== null) ancestorBotIds.add(callerBot.id);
+  const inspectCallerCollaborationContext = Effect.fn(
+    "BotExecutionBridge.inspectCallerCollaborationContext",
+  )(function* (ctxInput: {
+    readonly callerThreadId: ThreadId;
+    readonly localEnvironmentId?: EnvironmentId | undefined;
+  }) {
+    const allProfiles = yield* store.listProfiles().pipe(
+      Effect.mapError(
+        (cause) =>
+          new BotError({
+            code: "internal",
+            message: `Failed to list bots: ${cause.message}`,
+          }),
+      ),
+    );
+    const callerBinding = yield* store
+      .getActiveBindingByThread(ctxInput.callerThreadId)
+      .pipe(Effect.orElseSucceed(() => Option.none()));
+    const callerShell = yield* threads
+      .getThreadShell(ctxInput.callerThreadId)
+      .pipe(Effect.orElseSucceed(() => null));
+
+    const callerBot =
+      (Option.isSome(callerBinding)
+        ? allProfiles.find((p) => p.id === callerBinding.value.botId)
+        : undefined) ??
+      (callerShell !== null
+        ? allProfiles.find((p) => p.workspaceProjectId === callerShell.projectId)
+        : undefined) ??
+      null;
+    const callerName = callerBot?.name ?? callerShell?.title ?? "T3 Code";
+
+    const ancestorBotKeys = new Set<string>();
+    if (callerBot !== null) {
+      ancestorBotKeys.add(botChainKey(ctxInput.localEnvironmentId, callerBot.id));
+    }
     let callerHopDepth = 0;
-    const visited = new Set<ThreadId>([askInput.callerThreadId]);
-    let walkCursor: ThreadId | null = askInput.callerThreadId;
+    const visited = new Set<ThreadId>([ctxInput.callerThreadId]);
+    let walkCursor: ThreadId | null = ctxInput.callerThreadId;
     for (let step = 0; step < MAX_LINEAGE_WALK_HOPS && walkCursor !== null; step += 1) {
       const dispatched: Option.Option<BotStore.StoredDispatchedThread> = yield* store
         .getDispatchedThread(walkCursor)
@@ -997,13 +1035,131 @@ export function makeBotExecutionBridge(input: {
       if (Option.isNone(dispatched)) break;
       const entry: BotStore.StoredDispatchedThread = dispatched.value;
       if (step === 0 && entry.kind === "bot_collaboration") {
-        callerHopDepth = entry.hopDepth;
+        callerHopDepth = Math.max(callerHopDepth, entry.hopDepth);
       }
-      if (entry.botId !== null) ancestorBotIds.add(entry.botId);
-      if (entry.targetBotId !== null) ancestorBotIds.add(entry.targetBotId);
+      if (entry.botId !== null) {
+        ancestorBotKeys.add(botChainKey(ctxInput.localEnvironmentId, entry.botId));
+      }
+      if (entry.targetBotId !== null) {
+        ancestorBotKeys.add(
+          botChainKey(entry.targetEnvironmentId ?? ctxInput.localEnvironmentId, entry.targetBotId),
+        );
+      }
       if (visited.has(entry.rootThreadId)) break;
       visited.add(entry.rootThreadId);
       walkCursor = entry.rootThreadId;
+    }
+
+    // Propagate guest trust and cross-machine collaboration lineage from incoming envelopes.
+    let originTrust: BotSenderTrust =
+      Option.isSome(callerBinding) && callerBinding.value.chatKind === "group" ? "guest" : "owner";
+    const callerProj = yield* projections
+      .getThreadProjection(ctxInput.callerThreadId)
+      .pipe(Effect.orElseSucceed(() => null));
+    if (callerProj !== null) {
+      for (const msg of callerProj.messages) {
+        if (msg.role !== "user" || msg.createdBy === "system") continue;
+        const parsed = parseBotCollaborationHeader(msg.text);
+        if (parsed !== null) {
+          callerHopDepth = Math.max(callerHopDepth, parsed.hopDepth);
+          for (const entry of parsed.chain) {
+            ancestorBotKeys.add(entry);
+          }
+          if (parsed.trust === "guest") {
+            originTrust = "guest";
+          }
+        } else if (originTrust === "owner" && /\btrust:\s*guest\b/i.test(msg.text)) {
+          originTrust = "guest";
+        }
+      }
+    }
+
+    return {
+      allProfiles,
+      callerBinding,
+      callerShell,
+      callerBot,
+      callerName,
+      callerHopDepth,
+      ancestorBotKeys: [...ancestorBotKeys],
+      originTrust,
+    };
+  });
+
+  const recordRemoteBotCollaboration = Effect.fn("BotExecutionBridge.recordRemoteBotCollaboration")(
+    function* (recordInput: {
+      readonly childThreadId: ThreadId;
+      readonly callerThreadId: ThreadId;
+      readonly callerBotId: BotId | null;
+      readonly callerChannelId: BotChannelId | null;
+      readonly callerBindingId: BotBindingId | null;
+      readonly targetBotId: BotId;
+      readonly targetProjectId: ProjectId;
+      readonly targetEnvironmentId: EnvironmentId;
+      readonly targetEnvironmentLabel: string;
+      readonly title: string;
+      readonly hopDepth: number;
+    }) {
+      const nowIso = IsoDateTime.make(DateTime.formatIso(yield* DateTime.now));
+      const existingOpt = yield* store
+        .getDispatchedThread(recordInput.childThreadId)
+        .pipe(Effect.orElseSucceed(() => Option.none()));
+      yield* store
+        .upsertDispatchedThread({
+          childThreadId: recordInput.childThreadId,
+          botId: Option.isSome(existingOpt) ? existingOpt.value.botId : recordInput.callerBotId,
+          channelId: Option.isSome(existingOpt)
+            ? existingOpt.value.channelId
+            : recordInput.callerChannelId,
+          bindingId: Option.isSome(existingOpt)
+            ? existingOpt.value.bindingId
+            : recordInput.callerBindingId,
+          rootThreadId: Option.isSome(existingOpt)
+            ? existingOpt.value.rootThreadId
+            : recordInput.callerThreadId,
+          targetProjectId: recordInput.targetProjectId,
+          targetEnvironmentId: recordInput.targetEnvironmentId,
+          targetEnvironmentLabel: recordInput.targetEnvironmentLabel,
+          title: recordInput.title,
+          worktreePath: null,
+          kind: "bot_collaboration",
+          targetBotId: recordInput.targetBotId,
+          hopDepth: recordInput.hopDepth,
+          status: "running",
+          createdAt: Option.isSome(existingOpt) ? existingOpt.value.createdAt : nowIso,
+          updatedAt: nowIso,
+        })
+        .pipe(Effect.ignore);
+      yield* onSnapshotChanged().pipe(Effect.ignore);
+    },
+  );
+
+  const askBot = Effect.fn("BotExecutionBridge.askBot")(function* (askInput: {
+    readonly callerThreadId: ThreadId;
+    readonly callerRuntimeMode: RuntimeMode;
+    readonly localEnvironmentId?: EnvironmentId | undefined;
+    readonly targetBot: string;
+    readonly kind: BotCollaborationKind;
+    readonly message: string;
+    readonly title?: string | undefined;
+    readonly followUpThreadId?: ThreadId | undefined;
+    readonly linkForThread: (threadId: ThreadId, title?: string) => string;
+  }): Effect.fn.Return<BotMcpAskResult, BotError> {
+    const ctx = yield* inspectCallerCollaborationContext({
+      callerThreadId: askInput.callerThreadId,
+      localEnvironmentId: askInput.localEnvironmentId,
+    });
+    const { allProfiles, callerBinding, callerBot, callerName, callerHopDepth, originTrust } = ctx;
+    const targetProfile = yield* resolveTargetProfile(
+      allProfiles,
+      askInput.targetBot,
+      callerBot?.id,
+    );
+    if (callerBot !== null && targetProfile.id === callerBot.id) {
+      return yield* new BotError({
+        code: "validation",
+        message: `Bot "${callerBot.name}" cannot call t3_bot_ask on itself.`,
+      });
     }
 
     const nextHopDepth = callerHopDepth + 1;
@@ -1013,7 +1169,9 @@ export function makeBotExecutionBridge(input: {
         message: `Bot collaboration hop limit (${MAX_BOT_COLLABORATION_HOPS}) reached. Report back to your caller instead of delegating further.`,
       });
     }
-    if (ancestorBotIds.has(targetProfile.id)) {
+    const ancestorSet = new Set(ctx.ancestorBotKeys);
+    const targetKey = botChainKey(askInput.localEnvironmentId, targetProfile.id);
+    if (ancestorSet.has(targetKey) || ancestorSet.has(String(targetProfile.id))) {
       return yield* new BotError({
         code: "blocked_by_policy",
         message: `Collaboration cycle detected: "${targetProfile.name}" is already in this call chain. Reply directly to your caller instead.`,
@@ -1028,23 +1186,6 @@ export function makeBotExecutionBridge(input: {
         code: "conflict",
         message: `Bot "${targetProfile.name}" is at its concurrent run limit (${targetProfile.quotaPolicy.maxConcurrentRuns}). Try again once an active run finishes.`,
       });
-    }
-
-    // Propagate guest trust so downstream bots never escalate privileges on untrusted input.
-    let originTrust: BotSenderTrust =
-      Option.isSome(callerBinding) && callerBinding.value.chatKind === "group" ? "guest" : "owner";
-    if (originTrust === "owner") {
-      const callerProj = yield* projections
-        .getThreadProjection(askInput.callerThreadId)
-        .pipe(Effect.orElseSucceed(() => null));
-      if (callerProj !== null) {
-        const latestUserMsg = [...callerProj.messages]
-          .reverse()
-          .find((m) => m.role === "user" && m.createdBy !== "system");
-        if (latestUserMsg && /\btrust:\s*guest\b/i.test(latestUserMsg.text)) {
-          originTrust = "guest";
-        }
-      }
     }
 
     const effectiveMode = narrowRuntimeMode(
@@ -1076,6 +1217,7 @@ export function makeBotExecutionBridge(input: {
       trust: originTrust,
       hopDepth: nextHopDepth,
       maxHops: MAX_BOT_COLLABORATION_HOPS,
+      chain: ctx.ancestorBotKeys,
       body: askInput.message,
     });
     const fullPrompt =
@@ -1176,12 +1318,15 @@ export function makeBotExecutionBridge(input: {
             }),
         ),
       );
-      void sent;
       yield* onSnapshotChanged().pipe(Effect.ignore);
       return {
         targetBotId: targetProfile.id,
         targetBotName: targetProfile.name,
+        ...(askInput.localEnvironmentId !== undefined
+          ? { environmentId: askInput.localEnvironmentId }
+          : {}),
         threadId: followUpShell.id,
+        runId: sent.run.id,
         link: askInput.linkForThread(followUpShell.id, followUpShell.title),
         kind: askInput.kind,
         hopDepth: nextHopDepth,
@@ -1266,13 +1411,338 @@ export function makeBotExecutionBridge(input: {
       });
     }
 
+    const launchedRunId =
+      launched.success.projection?.runs?.find((r) => r.userMessageId === messageId)?.id ??
+      launched.success.projection?.runs?.at(-1)?.id ??
+      null;
     yield* onSnapshotChanged().pipe(Effect.ignore);
     return {
       targetBotId: targetProfile.id,
       targetBotName: targetProfile.name,
+      ...(askInput.localEnvironmentId !== undefined
+        ? { environmentId: askInput.localEnvironmentId }
+        : {}),
       threadId: launched.success.threadId,
+      ...(launchedRunId !== null ? { runId: launchedRunId } : {}),
       link: askInput.linkForThread(launched.success.threadId, compactTitle),
       kind: askInput.kind,
+      hopDepth: nextHopDepth,
+      status: "running",
+      next: `End your turn; you will be woken automatically when ${targetProfile.name} replies. Do not poll.`,
+    };
+  });
+
+  const askBotFromPeer = Effect.fn("BotExecutionBridge.askBotFromPeer")(function* (peerInput: {
+    readonly input: BotMcpPeerAskInput;
+    readonly callerRuntimeMode: RuntimeMode;
+    readonly localEnvironmentId: EnvironmentId;
+    readonly linkOrigin: OrchestrationV2LinkOrigin | undefined;
+    readonly linkForThread: (threadId: ThreadId, title?: string) => string;
+  }): Effect.fn.Return<BotMcpPeerAskResult, BotError> {
+    const { input: req, callerRuntimeMode, localEnvironmentId, linkOrigin } = peerInput;
+    const allProfiles = yield* store.listProfiles().pipe(
+      Effect.mapError(
+        (cause) =>
+          new BotError({
+            code: "internal",
+            message: `Failed to list bots: ${cause.message}`,
+          }),
+      ),
+    );
+    const targetProfile = yield* resolveTargetProfile(allProfiles, req.targetBot);
+
+    const nextHopDepth = req.callerHopDepth + 1;
+    if (nextHopDepth > MAX_BOT_COLLABORATION_HOPS) {
+      return yield* new BotError({
+        code: "blocked_by_policy",
+        message: `Bot collaboration hop limit (${MAX_BOT_COLLABORATION_HOPS}) reached. Report back to your caller instead of delegating further.`,
+      });
+    }
+    const ancestorSet = new Set(req.ancestorBotKeys);
+    const targetKey = botChainKey(localEnvironmentId, targetProfile.id);
+    if (ancestorSet.has(targetKey)) {
+      return yield* new BotError({
+        code: "blocked_by_policy",
+        message: `Collaboration cycle detected: "${targetProfile.name}" is already in this call chain. Reply directly to your caller instead.`,
+      });
+    }
+
+    const runningForTarget = yield* store
+      .countRunningForTargetBot(targetProfile.id)
+      .pipe(Effect.orElseSucceed(() => 0));
+    if (runningForTarget >= targetProfile.quotaPolicy.maxConcurrentRuns) {
+      return yield* new BotError({
+        code: "conflict",
+        message: `Bot "${targetProfile.name}" is at its concurrent run limit (${targetProfile.quotaPolicy.maxConcurrentRuns}). Try again once an active run finishes.`,
+      });
+    }
+
+    const effectiveMode = narrowRuntimeMode(
+      callerRuntimeMode,
+      targetProfile.maxRuntimeMode,
+      managedPolicy.document?.limits?.maxRuntimeMode,
+    );
+
+    const targetWs = yield* workspace
+      .ensureWorkspace({
+        botId: targetProfile.id,
+        name: targetProfile.name,
+        existingProjectId: targetProfile.workspaceProjectId,
+      })
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new BotError({
+              code: "internal",
+              message: `Failed to ensure workspace for bot "${targetProfile.name}": ${cause.message}`,
+            }),
+        ),
+      );
+    yield* workspace.syncDispatchGuide(targetProfile).pipe(Effect.ignore);
+
+    const callerLabel = req.callerEnvironmentLabel
+      ? `${req.callerName} (${req.callerEnvironmentLabel})`
+      : req.callerName;
+    const nextChain = [...ancestorSet];
+    if (req.callerBotId !== undefined && req.callerBotId !== null) {
+      const callerKey = botChainKey(req.callerEnvironmentId, req.callerBotId);
+      if (!ancestorSet.has(callerKey)) nextChain.push(callerKey);
+    }
+
+    const envelope = formatBotCollaborationEnvelope({
+      fromName: callerLabel,
+      kind: req.kind,
+      trust: req.originTrust,
+      hopDepth: nextHopDepth,
+      maxHops: MAX_BOT_COLLABORATION_HOPS,
+      chain: nextChain,
+      body: req.message,
+    });
+    const fullPrompt =
+      targetProfile.systemPromptPrefix && targetProfile.systemPromptPrefix.trim().length > 0
+        ? `[bot_instructions]\n${targetProfile.systemPromptPrefix.trim()}\n[/bot_instructions]\n\n${envelope}`
+        : envelope;
+
+    const nowIso = IsoDateTime.make(DateTime.formatIso(yield* DateTime.now));
+    const compactTitle = (
+      req.title?.trim() ||
+      `${callerLabel} → ${targetProfile.name}: ${req.message.replace(/\s+/g, " ").trim()}`
+    ).slice(0, 80);
+
+    const withModeLimit = <A, E, R>(eff: Effect.Effect<A, E, R>) =>
+      Effect.provideService(eff, DispatchModeLimit, {
+        runtimeMode: effectiveMode,
+        interactionMode: "default",
+      });
+
+    if (req.followUpThreadId !== undefined) {
+      const followUpShell = yield* threads
+        .getThreadShell(req.followUpThreadId)
+        .pipe(Effect.orElseSucceed(() => null));
+      if (
+        followUpShell === null ||
+        followUpShell.deletedAt !== null ||
+        followUpShell.projectId !== targetWs.projectId
+      ) {
+        return yield* new BotError({
+          code: "not_found",
+          message: `Follow-up collaboration thread "${req.followUpThreadId}" was not found for bot "${targetProfile.name}".`,
+        });
+      }
+      if (
+        followUpShell.linkOrigin === undefined ||
+        !linkOriginIsFenced(followUpShell.linkOrigin) ||
+        (linkOrigin !== undefined && followUpShell.linkOrigin.sessionId !== linkOrigin.sessionId)
+      ) {
+        return yield* new BotError({
+          code: "blocked_by_policy",
+          message:
+            "Cannot send follow-up from a linked environment to a thread not created by this link.",
+        });
+      }
+      const existingEntry = yield* store
+        .getDispatchedThread(req.followUpThreadId)
+        .pipe(Effect.orElseSucceed(() => Option.none()));
+      if (
+        Option.isSome(existingEntry) &&
+        existingEntry.value.kind === "bot_collaboration" &&
+        existingEntry.value.rootThreadId !== req.callerThreadId
+      ) {
+        return yield* new BotError({
+          code: "blocked_by_policy",
+          message: "Cannot send follow-up to collaboration thread owned by another caller.",
+        });
+      }
+      if (Option.isSome(existingEntry)) {
+        yield* store
+          .upsertDispatchedThread({
+            ...existingEntry.value,
+            status: "running",
+            updatedAt: nowIso,
+          })
+          .pipe(Effect.ignore);
+      } else {
+        yield* store
+          .upsertDispatchedThread({
+            childThreadId: req.followUpThreadId,
+            botId: null,
+            channelId: null,
+            bindingId: null,
+            rootThreadId: req.callerThreadId,
+            targetProjectId: targetWs.projectId,
+            targetEnvironmentId: null,
+            targetEnvironmentLabel: null,
+            title: followUpShell.title ?? null,
+            worktreePath: null,
+            kind: "bot_collaboration",
+            targetBotId: targetProfile.id,
+            hopDepth: nextHopDepth,
+            status: "running",
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          })
+          .pipe(Effect.ignore);
+      }
+      const sent = yield* withModeLimit(
+        threads.sendToThread({
+          projectId: followUpShell.projectId,
+          commandId: CommandId.make(`bot-peer-collab-send:${yield* randomUuidV4}`),
+          threadId: followUpShell.id,
+          messageId: MessageId.make(`bot-collab-msg:${yield* randomUuidV4}`),
+          linkedSender: {
+            environmentId: req.callerEnvironmentId,
+            threadId: req.callerThreadId,
+            title: callerLabel,
+          },
+          text: fullPrompt,
+          attachments: [],
+          modelSelection: targetProfile.defaultModelSelection,
+          mode: "queue",
+          createdBy: "agent",
+          creationSource: "mcp",
+        }),
+      ).pipe(
+        Effect.mapError(
+          (cause) =>
+            new BotError({
+              code: "internal",
+              message: `Failed to continue collaboration with "${targetProfile.name}": ${String(cause)}`,
+            }),
+        ),
+      );
+      yield* onSnapshotChanged().pipe(Effect.ignore);
+      return {
+        targetBotId: targetProfile.id,
+        targetBotName: targetProfile.name,
+        targetProjectId: targetWs.projectId,
+        modelSelection: targetProfile.defaultModelSelection,
+        threadId: followUpShell.id,
+        runId: sent.run.id,
+        queued: sent.delivery === "queued",
+        link: peerInput.linkForThread(followUpShell.id, followUpShell.title),
+        kind: req.kind,
+        hopDepth: nextHopDepth,
+        status: "running",
+        next: `End your turn; you will be woken automatically when ${targetProfile.name} replies. Do not poll.`,
+      };
+    }
+
+    const childThreadId = ThreadId.make(`bot-collab:${yield* randomUuidV4}`);
+    const toolOverrides = yield* resolveBotToolOverrides(targetProfile, targetWs.projectId);
+    const commandId = CommandId.make(`bot-peer-collab:${yield* randomUuidV4}`);
+    const messageId = MessageId.make(`bot-collab-msg:${yield* randomUuidV4}`);
+
+    yield* store
+      .upsertDispatchedThread({
+        childThreadId,
+        botId: null,
+        channelId: null,
+        bindingId: null,
+        rootThreadId: req.callerThreadId,
+        targetProjectId: targetWs.projectId,
+        targetEnvironmentId: null,
+        targetEnvironmentLabel: null,
+        title: compactTitle,
+        worktreePath: null,
+        kind: "bot_collaboration",
+        targetBotId: targetProfile.id,
+        hopDepth: nextHopDepth,
+        status: "running",
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      })
+      .pipe(Effect.ignore);
+
+    const launched = yield* withModeLimit(
+      launches.launch({
+        commandId,
+        threadId: childThreadId,
+        projectId: targetWs.projectId,
+        title: compactTitle,
+        titleRenamed: true,
+        modelSelection: targetProfile.defaultModelSelection,
+        runtimeMode: effectiveMode,
+        interactionMode: "default",
+        ...(toolOverrides === undefined ? {} : { toolOverrides }),
+        ...(linkOrigin === undefined ? {} : { linkOrigin }),
+        delegatedFrom: {
+          environmentId: req.callerEnvironmentId,
+          threadId: req.callerThreadId,
+          title: callerLabel,
+        },
+        workspaceStrategy: { type: "root" },
+        initialMessage: {
+          messageId,
+          text: fullPrompt,
+          attachments: [],
+        },
+        createdBy: "agent",
+        creationSource: "mcp",
+      }),
+    ).pipe(Effect.result);
+
+    if (Result.isFailure(launched)) {
+      yield* store
+        .upsertDispatchedThread({
+          childThreadId,
+          botId: null,
+          channelId: null,
+          bindingId: null,
+          rootThreadId: req.callerThreadId,
+          targetProjectId: targetWs.projectId,
+          targetEnvironmentId: null,
+          targetEnvironmentLabel: null,
+          title: compactTitle,
+          worktreePath: null,
+          kind: "bot_collaboration",
+          targetBotId: targetProfile.id,
+          hopDepth: nextHopDepth,
+          status: "failed",
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        })
+        .pipe(Effect.ignore);
+      return yield* new BotError({
+        code: "internal",
+        message: `Failed to launch collaboration with "${targetProfile.name}": ${String(launched.failure)}`,
+      });
+    }
+
+    const launchedRunId =
+      launched.success.projection?.runs?.find((r) => r.userMessageId === messageId)?.id ??
+      launched.success.projection?.runs?.at(-1)?.id ??
+      null;
+    yield* onSnapshotChanged().pipe(Effect.ignore);
+    return {
+      targetBotId: targetProfile.id,
+      targetBotName: targetProfile.name,
+      targetProjectId: targetWs.projectId,
+      modelSelection: targetProfile.defaultModelSelection,
+      threadId: launched.success.threadId,
+      ...(launchedRunId !== null ? { runId: launchedRunId } : {}),
+      queued: false,
+      link: peerInput.linkForThread(launched.success.threadId, compactTitle),
+      kind: req.kind,
       hopDepth: nextHopDepth,
       status: "running",
       next: `End your turn; you will be woken automatically when ${targetProfile.name} replies. Do not poll.`,
@@ -2214,10 +2684,14 @@ export function makeBotExecutionBridge(input: {
     yield* onSnapshotChanged();
 
     if (settledNow && existing.botId !== null && options?.notifyMemory !== false) {
+      const memorySource =
+        existing.kind === "bot_collaboration"
+          ? `Bot collaboration (${existing.targetEnvironmentLabel ?? remote.label})`
+          : remote.label;
       yield* workspace
         .recordDispatchedTaskMemory({
           botId: existing.botId,
-          projectName: remote.label,
+          projectName: memorySource,
           title: title ?? existing.title ?? remote.label,
           status: nextStatus,
           summary: (subagent.result ?? "").slice(0, 2_000),
@@ -2619,7 +3093,10 @@ export function makeBotExecutionBridge(input: {
     handleSlashCommand,
     handleAction,
     dispatchWorkThread,
+    inspectCallerCollaborationContext,
+    recordRemoteBotCollaboration,
     askBot,
+    askBotFromPeer,
     requestEscalation,
     resolveEscalation,
     resolveBotToolOverrides,

@@ -130,6 +130,10 @@ function BotDispatchedTaskRow({
       : isWorkspaceSubagent
         ? gt`Subagent`
         : (projectTitle ?? task.targetProjectId);
+  const collabHoverSource =
+    targetBotEntry && isRemote
+      ? `${targetBotEntry.profile.name} (${remoteMachineLabel})`
+      : sourceLabel;
   const taskTitle = shell?.title ?? resolvedTitle ?? task.title ?? sourceLabel;
   const linkedOpener = useLinkedThreadOpener(
     activeThreadRef,
@@ -205,7 +209,7 @@ function BotDispatchedTaskRow({
           <span className="block text-muted-foreground">
             {isCollab ? (
               <T>
-                Bot collaboration · <Var>{sourceLabel}</Var> · <Var>{statusLabel}</Var>
+                Bot collaboration · <Var>{collabHoverSource}</Var> · <Var>{statusLabel}</Var>
               </T>
             ) : isRemote ? (
               <T>
