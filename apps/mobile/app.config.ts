@@ -22,6 +22,7 @@ const customIosBundleIdentifier = repoEnv.T3CODE_IOS_BUNDLE_ID?.trim();
 const customIosTeamId = repoEnv.T3CODE_IOS_TEAM_ID?.trim();
 const customIosBuildNumber = repoEnv.T3CODE_IOS_BUILD_NUMBER?.trim();
 const customIosAppName = repoEnv.T3CODE_IOS_APP_NAME?.trim();
+const upstreamBaseline = repoEnv.T3CODE_UPSTREAM_BASELINE?.trim();
 const IOS_BUNDLE_IDENTIFIER_PATTERN = /^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/;
 const APPLE_TEAM_ID_PATTERN = /^[A-Z0-9]{10}$/;
 
@@ -516,6 +517,7 @@ const config: ExpoConfig = {
   extra: {
     appVariant: APP_VARIANT,
     iosPersonalTeamBuild: isIosPersonalTeamBuild,
+    ...(upstreamBaseline ? { upstreamBaseline } : {}),
     relay: {
       url: repoEnv.T3CODE_RELAY_URL ?? null,
     },

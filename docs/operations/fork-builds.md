@@ -104,14 +104,15 @@ while macOS runners are queued. Version planning uses **Asia/Shanghai** dates
 and the next sequence among existing `fork-YYYYMMDD.N` tags. For the first
 release on November 4, 2026, based on upstream `0.1.6`:
 
-| Component           | Version                               |
-| ------------------- | ------------------------------------- |
-| Release tag         | `fork-20261104.1`                     |
-| Desktop / CLI / Web | `0.1.6-fork.20261104.1`               |
-| Mobile app version  | `2026.11.4`                           |
-| Android versionCode | `2026110401` (`YYYYMMDDNN`)           |
-| iOS bundle build    | `2611.4.1` (`YYMM.D.N`)               |
-| Relay images        | `0.1.6-fork.20261104.1-core` / `-web` |
+| Component           | Version                                        |
+| ------------------- | ---------------------------------------------- |
+| Release tag         | `fork-20261104.1`                              |
+| Desktop / CLI / Web | `0.1.6-fork.20261104.1.g161d82c`               |
+| Upstream baseline   | `0.1.6 · main@161d82c (2026-12-07)`            |
+| Mobile app version  | `2026.11.4`                                    |
+| Android versionCode | `2026110401` (`YYYYMMDDNN`)                    |
+| iOS bundle build    | `2611.4.1` (`YYMM.D.N`)                        |
+| Relay images        | `0.1.6-fork.20261104.1.g161d82c-core` / `-web` |
 
 The iOS build uses at most 4/2/2 digits instead of Android's ten-digit integer.
 App versions have three integers, without leading zeros. The sequence increases
@@ -147,10 +148,23 @@ an incomplete draft: rerun the failed job before publishing it.
 
 **Fork desktop, CLI and web builds** supports:
 
-- macOS arm64 desktop DMG, without Developer ID signing or notarization.
+- macOS arm64 desktop DMG + ZIP (`latest-mac.yml` + `.blockmap` when signed).
+  When a `Developer ID Application` certificate is present in the self-hosted
+  Mac Keychain (or `APPLE_DEVELOPER_ID_P12_BASE64` +
+  `APPLE_DEVELOPER_ID_PASSWORD` secrets are configured), the workflow signs and
+  notarizes the app (reusing local `~/.appstoreconnect/t3code-asc.json` or
+  `APPLE_ASC_*` secrets) and enables native in-app automatic updates against
+  this fork's GitHub Releases. Without a Developer ID certificate, it falls back
+  to an unsigned DMG with auto-updates disabled. Non-desktop releases are
+  created with `--latest=false` so `/releases/latest` keeps serving
+  `latest-mac.yml`.
 - Linux x64 desktop AppImage and a self-contained CLI archive.
 - Linux x64 CLI alone, built and smoke-tested on Linux, without host Node.js.
 - A static web archive without source maps.
+
+The upstream `main` merge-base commit (`main@<shortsha>`) is encoded in the fork
+version suffix (`.g<shortsha>`) and surfaced in Desktop/Web and Mobile
+**Settings → About** alongside the app version.
 
 Choose `all`, `desktop-all`, or one target. `desktop-all` builds both desktops
 without a separate CLI archive; the single Linux desktop target also includes

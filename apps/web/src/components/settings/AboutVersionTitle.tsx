@@ -1,6 +1,6 @@
 import { msg, T, useGT } from "gt-react";
 
-import { APP_VERSION } from "../../branding";
+import { APP_VERSION, UPSTREAM_BASELINE } from "../../branding";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { InlineButton } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
@@ -26,7 +26,7 @@ export function AboutVersionTitle() {
   });
 
   return (
-    <span className="inline-flex items-baseline gap-2">
+    <span className="inline-flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
       <span>
         <T>Version</T>
       </span>
@@ -48,6 +48,9 @@ export function AboutVersionTitle() {
           }
         />
       </code>
+      {UPSTREAM_BASELINE ? (
+        <span className="font-mono text-2xs text-muted-foreground/80">({UPSTREAM_BASELINE})</span>
+      ) : null}
     </span>
   );
 }

@@ -15,6 +15,9 @@ on:
       version:
         type: string
         default: ""
+      upstream_baseline:
+        type: string
+        default: ""
       ios_runner:
         type: string
         default: '"macos-26"'
@@ -76,6 +79,7 @@ jobs:
       FORK_IOS_BUILD_NUMBER: ${{ inputs.ios_build_number }}
       FORK_IOS_TESTFLIGHT: ${{ inputs.ios_testflight }}
       T3CODE_MOBILE_VERSION: ${{ inputs.version }}
+      T3CODE_UPSTREAM_BASELINE: ${{ inputs.upstream_baseline }}
       CCACHE_BASEDIR: ${{ github.workspace }}
       CCACHE_MAXSIZE: 1G
       CCACHE_COMPILERCHECK: content

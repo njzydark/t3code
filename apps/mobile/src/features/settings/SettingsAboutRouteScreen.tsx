@@ -61,6 +61,8 @@ function AppSettingsSection() {
   const build = Application.nativeBuildVersion;
   const versionWithBuild = build ? `${version} (${build})` : version;
   const versionLabel = variantLabel ? `${versionWithBuild} · ${variantLabel}` : versionWithBuild;
+  const upstreamBaseline =
+    (Constants.expoConfig?.extra?.upstreamBaseline as string | undefined)?.trim() || null;
   const updateCheckAvailable = isAppUpdateCheckAvailable();
   const busy =
     updateState === "checking" || updateState === "downloading" || updateState === "restarting";
@@ -120,6 +122,9 @@ function AppSettingsSection() {
       </Text>
       <View className="items-end">
         <Text className="text-lg text-foreground-muted">{versionLabel}</Text>
+        {upstreamBaseline ? (
+          <Text className="text-xs text-foreground-muted/70">{upstreamBaseline}</Text>
+        ) : null}
         {statusLabel ? (
           <Text className="text-xs text-foreground-muted/70">{statusLabel}</Text>
         ) : null}
