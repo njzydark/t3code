@@ -4,16 +4,29 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: Desktop / CLI / web assets to include
+        description: Desktop / CLI / web assets to include (default macOS desktop + Linux CLI + web)
         type: choice
         options:
-          [all, desktop-all, desktop-macos-arm64, desktop-linux-x64, cli-linux-x64, web, none]
-        default: all
+          [
+            macos-cli-web,
+            all,
+            desktop-all,
+            desktop-macos-arm64,
+            desktop-linux-x64,
+            cli-linux-x64,
+            web,
+            none,
+          ]
+        default: macos-cli-web
       mobile:
-        description: Mobile assets to include
+        description: Mobile assets to include (default iOS only; Android off)
         type: choice
-        options: [all, ios, android, none]
-        default: all
+        options: [ios, all, android, none]
+        default: ios
+      ios_testflight:
+        description: Sign iOS IPA with your Apple key and upload to TestFlight
+        type: boolean
+        default: true
       relay:
         description: Include both Relay Docker archives
         type: boolean
@@ -21,7 +34,12 @@ on:
       publish_relay:
         description: Also publish the Relay images to GHCR
         type: boolean
-        default: false
+        default: true
+      macos_runner:
+        description: macOS/iOS runner (auto prefers online self-hosted Mac, falls back to macos-26)
+        type: choice
+        options: [auto, self-hosted, github]
+        default: auto
       notes:
         description: User-facing fork changes (optional; review the generated draft before publishing)
         type: string
@@ -49,6 +67,8 @@ jobs:
       mobile_version: ${{ steps.plan.outputs.mobile_version }}
       android_build: ${{ steps.plan.outputs.android_build }}
       ios_build: ${{ steps.plan.outputs.ios_build }}
+      desktop_macos_runner: ${{ steps.runners.outputs.desktop_macos_runner }}
+      ios_macos_runner: ${{ steps.runners.outputs.ios_macos_runner }}
     steps:
       # Release notes need ancestry; native builds still use shallow checkouts.
       - name: Checkout pinned source and fork release history
@@ -69,10 +89,17 @@ jobs:
         env:
           RELEASE_TARGET: ${{ inputs.target }}
           RELEASE_MOBILE: ${{ inputs.mobile }}
+          RELEASE_IOS_TESTFLIGHT: ${{ inputs.ios_testflight }}
           RELEASE_RELAY: ${{ inputs.relay }}
           RELEASE_PUBLISH_RELAY: ${{ inputs.publish_relay }}
           RELEASE_NOTES: ${{ inputs.notes }}
         run: python3 -B scripts/fork/release.py plan
+      - name: Resolve macOS and iOS runners
+        id: runners
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RUNNER_DISCOVERY_TOKEN: ${{ secrets.RUNNER_DISCOVERY_TOKEN }}
+        run: python3 -B scripts/fork/resolve-macos-runner.py "${{ inputs.macos_runner }}" desktop_macos_runner:macos-build ios_macos_runner:ios
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: fork-release-plan
@@ -88,6 +115,8 @@ jobs:
       target: ${{ inputs.target }}
       version: ${{ needs.prepare.outputs.version }}
       web_origin: ${{ inputs.web_origin }}
+      macos_runner: ${{ inputs.macos_runner }}
+      resolved_macos_runner: ${{ needs.prepare.outputs.desktop_macos_runner }}
 
   mobile:
     needs: prepare
@@ -98,11 +127,20 @@ jobs:
       version: ${{ needs.prepare.outputs.mobile_version }}
       build_number: ${{ needs.prepare.outputs.android_build }}
       ios_build_number: ${{ needs.prepare.outputs.ios_build }}
+      ios_runner: ${{ needs.prepare.outputs.ios_macos_runner }}
+      ios_testflight: ${{ inputs.ios_testflight }}
     secrets:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
       ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
       ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      APPLE_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      APPLE_PROVISIONING_PROFILES_TAR_BASE64: ${{ secrets.APPLE_PROVISIONING_PROFILES_TAR_BASE64 }}
+      APPLE_ASC_KEY_ID: ${{ secrets.APPLE_ASC_KEY_ID }}
+      APPLE_ASC_ISSUER_ID: ${{ secrets.APPLE_ASC_ISSUER_ID }}
+      APPLE_ASC_KEY_P8_BASE64: ${{ secrets.APPLE_ASC_KEY_P8_BASE64 }}
+      APPLE_KEYCHAIN_PASSWORD: ${{ secrets.APPLE_KEYCHAIN_PASSWORD }}
 
   relay:
     needs: prepare

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+from datetime import datetime, timedelta, timezone
+import hashlib
 import importlib.util
 from pathlib import Path
 import plistlib
@@ -197,6 +199,129 @@ ndkVersion = "27.1.12297006"
             path.write_bytes(path.read_bytes().replace(b"bundlePK", b"brokenPK", 1))
             with self.assertRaisesRegex(ValueError, "CRC"):
                 native.verify_apk(path)
+
+    def test_ios_testflight_signing_configuration_and_signed_ipa_verification(self):
+        custom_id = "com.njzydark.t3code"
+        team_id = "QNA45M2ZL8"
+        config = {
+            "name": "T3 Code", "ios": {"bundleIdentifier": custom_id},
+            "android": {"package": native.APP_ID}, "extra": {"appVariant": "production"},
+            "updates": {"enabled": False}, "runtimeVersion": {"policy": "appVersion"},
+        }
+        native.check_config(config, ios_bundle_id=custom_id)
+
+        cert_bytes = b"dummy-distribution-cert"
+        cert_sha1 = hashlib.sha1(cert_bytes).hexdigest().upper()
+        future = datetime.now(timezone.utc) + timedelta(days=90)
+        profiles_data = {
+            "main.mobileprovision": {
+                "Name": "T3Code Fork AppStore (1334)",
+                "UUID": "029d1e8e-9231-4ce3-bd98-6bc745c4f32e",
+                "TeamIdentifier": [team_id],
+                "ExpirationDate": future,
+                "DeveloperCertificates": [cert_bytes],
+                "Entitlements": {"application-identifier": f"{team_id}.{custom_id}"},
+            },
+            "widgets.mobileprovision": {
+                "Name": "T3Code Fork Widgets AppStore (1749)",
+                "UUID": "ff127eb9-c5bc-42fb-9584-4b764e60f446",
+                "TeamIdentifier": [team_id],
+                "ExpirationDate": future,
+                "DeveloperCertificates": [cert_bytes],
+                "Entitlements": {"application-identifier": f"{team_id}.{custom_id}.widgets"},
+            },
+            "sharing.mobileprovision": {
+                "Name": "T3Code Fork Sharing AppStore (2197)",
+                "UUID": "050127bd-41e9-4d86-bd42-fadc2932bf49",
+                "TeamIdentifier": [team_id],
+                "ExpirationDate": future,
+                "DeveloperCertificates": [cert_bytes],
+                "Entitlements": {"application-identifier": f"{team_id}.{custom_id}.sharing"},
+            },
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            profiles_dir = root / "profiles"
+            profiles_dir.mkdir()
+            for filename in profiles_data:
+                (profiles_dir / filename).write_bytes(b"cms")
+            matched, missing = native.discover_ios_profiles(
+                [profiles_dir], team_id, custom_id, cert_sha1=cert_sha1,
+                decoder=lambda path: profiles_data[Path(path).name],
+            )
+            self.assertEqual(missing, [])
+            profiles_map = {bid: info["name"] for bid, info in matched.items()}
+
+            pbxproj = root / "project.pbxproj"
+            pbxproj.write_text(f'''
+TargetAttributes = {{
+    AAA = {{ ProvisioningStyle = Automatic; }};
+}};
+buildSettings = {{
+    CODE_SIGN_STYLE = Automatic;
+    DEVELOPMENT_TEAM = ARK85ZXQ4Z;
+    PRODUCT_BUNDLE_IDENTIFIER = "{custom_id}";
+}};
+buildSettings = {{
+    CODE_SIGN_STYLE = Automatic;
+    DEVELOPMENT_TEAM = ARK85ZXQ4Z;
+    PRODUCT_BUNDLE_IDENTIFIER = {custom_id}.widgets;
+}};
+buildSettings = {{
+    CODE_SIGN_STYLE = Automatic;
+    DEVELOPMENT_TEAM = ARK85ZXQ4Z;
+    PRODUCT_BUNDLE_IDENTIFIER = "{custom_id}.sharing";
+}};
+''')
+            native.configure_ios_manual_signing(pbxproj, profiles_map, team_id, "iPhone Distribution: Test (QNA45M2ZL8)")
+            updated = pbxproj.read_text()
+            self.assertIn("ProvisioningStyle = Manual;", updated)
+            self.assertEqual(updated.count("CODE_SIGN_STYLE = Manual;"), 3)
+            self.assertIn('PROVISIONING_PROFILE_SPECIFIER = "T3Code Fork AppStore (1334)";', updated)
+            self.assertIn('PROVISIONING_PROFILE_SPECIFIER = "T3Code Fork Widgets AppStore (1749)";', updated)
+            self.assertIn('PROVISIONING_PROFILE_SPECIFIER = "T3Code Fork Sharing AppStore (2197)";', updated)
+
+            export_plist = root / "ExportOptions.plist"
+            native.write_export_options(
+                export_plist, team_id, signing_style="manual",
+                signing_certificate=cert_sha1, profiles_by_bundle_id=profiles_map,
+            )
+            exported = plistlib.loads(export_plist.read_bytes())
+            self.assertEqual(exported["method"], "app-store-connect")
+            self.assertEqual(exported["manageAppVersionAndBuildNumber"], False)
+            self.assertEqual(exported["provisioningProfiles"], profiles_map)
+
+            ipa = root / "signed.ipa"
+            app_root = "Payload/T3Code.app/"
+            base_files = {
+                app_root + "Info.plist": plistlib.dumps({
+                    "CFBundleIdentifier": custom_id, "CFBundleDisplayName": "T3 Code",
+                    "CFBundleVersion": "2612.11.1", "CFBundleShortVersionString": "2026.12.11",
+                    "CFBundleSupportedPlatforms": ["iPhoneOS"], "CFBundleExecutable": "T3Code",
+                }),
+                app_root + "T3Code": struct.pack("<II", 0xFEEDFACF, 0x0100000C) + bytes(24),
+                app_root + "main.jsbundle": b"bundled JavaScript",
+                app_root + "Expo.plist": plistlib.dumps({"EXUpdatesEnabled": False}),
+                app_root + "_CodeSignature/CodeResources": b"signed",
+                app_root + "embedded.mobileprovision": b"profile",
+                app_root + "PlugIns/Widgets.appex/Info.plist": plistlib.dumps({
+                    "CFBundleIdentifier": custom_id + ".widgets",
+                    "CFBundleVersion": "2612.11.1", "CFBundleShortVersionString": "2026.12.11",
+                }),
+                app_root + "PlugIns/Widgets.appex/_CodeSignature/CodeResources": b"signed",
+                app_root + "PlugIns/Widgets.appex/embedded.mobileprovision": b"profile",
+            }
+            for drop in [None, app_root + "embedded.mobileprovision", app_root + "PlugIns/Widgets.appex/_CodeSignature/CodeResources"]:
+                with self.subTest(drop=drop):
+                    with zipfile.ZipFile(ipa, "w") as archive:
+                        for name, data in base_files.items():
+                            if name != drop:
+                                archive.writestr(name, data)
+                    if drop is None:
+                        native.verify_ipa(ipa, "2612.11.1", "2026.12.11", bundle_id=custom_id, signed=True)
+                    else:
+                        with self.assertRaises(ValueError):
+                            native.verify_ipa(ipa, "2612.11.1", "2026.12.11", bundle_id=custom_id, signed=True)
 
 
 if __name__ == "__main__":

@@ -11,11 +11,18 @@ import tempfile
 import subprocess
 import unittest
 from unittest.mock import patch
+import urllib.error
 
 
 spec = importlib.util.spec_from_file_location("fork_release", Path(__file__).with_name("release.py"))
 release = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(release)
+
+runner_spec = importlib.util.spec_from_file_location(
+    "resolve_macos_runner", Path(__file__).with_name("resolve-macos-runner.py")
+)
+runner_resolver = importlib.util.module_from_spec(runner_spec)
+runner_spec.loader.exec_module(runner_resolver)
 
 
 class ReleaseTests(unittest.TestCase):
@@ -105,6 +112,14 @@ class ReleaseTests(unittest.TestCase):
             ("none", "ios", False, ["t3-code-ios-self-use-2611.3.1"]),
             ("none", "android", False, ["t3-code-android-self-use-2026110301"]),
             ("none", "all", False, ["t3-code-ios-self-use-2611.3.1", "t3-code-android-self-use-2026110301"]),
+            ("macos-cli-web", "ios", True, [
+                "fork-desktop-macos-arm64-0.1.6-fork.20261103.1",
+                "fork-cli-linux-x64-0.1.6-fork.20261103.1",
+                "fork-web-0.1.6-fork.20261103.1",
+                "t3-code-ios-self-use-2611.3.1",
+                "relay-linux-amd64-core",
+                "relay-linux-amd64-web",
+            ]),
             ("desktop-all", "none", False, ["fork-desktop-macos-arm64-0.1.6-fork.20261103.1",
                                             "fork-desktop-linux-x64-0.1.6-fork.20261103.1"]),
             ("cli-linux-x64", "none", False, ["fork-cli-linux-x64-0.1.6-fork.20261103.1"]),
@@ -229,6 +244,43 @@ class ReleaseTests(unittest.TestCase):
                         with patch.object(release, "gh_api", side_effect=[{"draft": True}, {"object": reference}]):
                             with self.assertRaisesRegex(ValueError, "different commit"):
                                 release.draft()
+
+    def test_macos_runner_resolver_supports_auto_fallback_and_manual_overrides(self):
+        online_mac = [
+            {
+                "name": "njzyMacBook-Air-t3code",
+                "status": "online",
+                "labels": [{"name": "self-hosted"}, {"name": "macOS"}, {"name": "ARM64"}, {"name": "ios"}, {"name": "macos-build"}],
+            }
+        ]
+        offline_mac = [{**online_mac[0], "status": "offline"}]
+
+        runner, _, warning = runner_resolver.resolve_macos_runner(
+            "auto", "ios", repository="njzydark/t3code", token="tok", fetcher=lambda *_: online_mac
+        )
+        self.assertEqual(runner, ["self-hosted", "macOS", "ARM64", "ios"])
+        self.assertIsNone(warning)
+
+        runner, _, warning = runner_resolver.resolve_macos_runner(
+            "auto", "macos-build", repository="njzydark/t3code", token="tok", fetcher=lambda *_: offline_mac
+        )
+        self.assertEqual(runner, "macos-26")
+        self.assertIsNone(warning)
+
+        def forbidden(*_):
+            raise urllib.error.HTTPError("https://api.github.com", 403, "Forbidden", {}, None)
+
+        runner, _, warning = runner_resolver.resolve_macos_runner(
+            "auto", "ios", repository="njzydark/t3code", token="tok", fetcher=forbidden
+        )
+        self.assertEqual(runner, "macos-26")
+        self.assertIn("RUNNER_DISCOVERY_TOKEN", warning)
+
+        runner, _, _ = runner_resolver.resolve_macos_runner("self-hosted", "macos-build")
+        self.assertEqual(runner, ["self-hosted", "macOS", "ARM64", "macos-build"])
+
+        runner, _, _ = runner_resolver.resolve_macos_runner("github", "ios")
+        self.assertEqual(runner, "macos-26")
 
 
 if __name__ == "__main__":
