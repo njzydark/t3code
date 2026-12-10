@@ -1,3 +1,4 @@
+import type { BotAvatarVisualState } from "@t3tools/client-runtime/bot-avatar";
 import { useGT, useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
@@ -11,7 +12,9 @@ import {
 import { AuthOrchestrationOperateScope, EnvironmentId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
+import { Pressable, View } from "react-native";
 
+import { AppText as Text } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
 import { serverEnvironment } from "../../state/server";
 import { shellEnvironment } from "../../state/shell";
@@ -39,6 +42,13 @@ import {
   useThreadGitMenuDefinition,
   type ThreadGitControlsProps,
 } from "./ThreadGitControls";
+
+export interface ThreadHeaderBotInfo {
+  readonly profile: BotProfile;
+  readonly avatarState: BotAvatarVisualState;
+  readonly statusText: string;
+  readonly onOpenDetails: () => void;
+}
 
 export function ThreadHeader(props: {
   readonly thread?: EnvironmentThreadShell;

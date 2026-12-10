@@ -1,9 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { BotId, BotRoomId, BotRoomMessage, EnvironmentId } from "@t3tools/contracts";
+import type { BotId, EnvironmentId } from "@t3tools/contracts";
 import { useNavigation } from "@react-navigation/native";
 import { T, useGT, Var } from "gt-react-native";
-import { useEffect, useState } from "react";
-import { Platform, Pressable, View } from "react-native";
+import { useState } from "react";
+import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
@@ -18,6 +18,7 @@ import { Sheet } from "../../components/ui/Sheet";
 import { SheetScrollView } from "../../components/ui/SheetScrollView";
 import { useContentTopInset } from "../../components/ui/useBarInset";
 import { botClients } from "../../state/bots";
+import { environmentThreadShells } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useSavedEnvironmentLabels } from "../../state/use-remote-environment-registry";
 import { useWorkspaceTabControls } from "../layout/workspace/WorkspaceTabsContext";
@@ -41,6 +42,7 @@ export function BotHomeView(props: { readonly searchQuery?: string; readonly emb
   const navigation = useNavigation();
   const selectDetail = useSelectWorkspaceDetail();
   const state = useAtomValue(botClients.aggregated);
+  const allShells = useAtomValue(environmentThreadShells.liveNavigationThreadShellsAtom);
   const envLabelById = useSavedEnvironmentLabels();
   const showHostLabel = new Set(state.bots.map((entry) => entry.environmentId)).size > 1;
 
@@ -48,16 +50,6 @@ export function BotHomeView(props: { readonly searchQuery?: string; readonly emb
   const resolvePairing = useAtomCommand(botClients.resolvePairing, { reportFailure: false });
   const resolveEscalation = useAtomCommand(botClients.resolveEscalation, { reportFailure: false });
   const upsertRoom = useAtomCommand(botClients.upsertRoom, { reportFailure: false });
-  const listRoomMessages = useAtomCommand(botClients.listRoomMessages, { reportFailure: false });
-  const sendRoomMessage = useAtomCommand(botClients.sendRoomMessage, { reportFailure: false });
-
-  const [selectedRoom, setSelectedRoom] = useState<{
-    readonly environmentId: EnvironmentId;
-    readonly roomId: BotRoomId;
-  } | null>(null);
-  const [roomMessages, setRoomMessages] = useState<ReadonlyArray<BotRoomMessage>>([]);
-  const [roomDraft, setRoomDraft] = useState("");
-  const [sendingRoom, setSendingRoom] = useState(false);
 
   const [creatingRoom, setCreatingRoom] = useState(false);
   const [newRoomName, setNewRoomName] = useState("");
@@ -95,26 +87,6 @@ export function BotHomeView(props: { readonly searchQuery?: string; readonly emb
     ? state.bots.filter((entry) => entry.environmentId === roomTargetEnvId)
     : [];
 
-  const roomSnapshotRevision = state.rooms.length;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetches room messages from RPC when selected room or room list changes
-  useEffect(() => {
-    if (!selectedRoom) return;
-    let active = true;
-    const limit = roomSnapshotRevision >= 0 ? 50 : 50;
-    void listRoomMessages({
-      environmentId: selectedRoom.environmentId,
-      input: { roomId: selectedRoom.roomId, limit },
-    }).then((res) => {
-      if (!active) return;
-      if (res._tag === "Success") {
-        setRoomMessages(res.value.messages);
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, [selectedRoom, roomSnapshotRevision, listRoomMessages]);
-
   async function handleOpenBot(environmentId: EnvironmentId, botId: BotId) {
     const res = await openMainThread({ environmentId, input: { botId } });
     if (res._tag === "Success") {
@@ -122,23 +94,6 @@ export function BotHomeView(props: { readonly searchQuery?: string; readonly emb
         name: "Thread",
         params: { environmentId, threadId: res.value.threadId },
       });
-    }
-  }
-
-  async function handleSendRoomMessage() {
-    if (!selectedRoom || !roomDraft.trim() || sendingRoom) return;
-    setSendingRoom(true);
-    const text = roomDraft.trim();
-    setRoomDraft("");
-    const res = await sendRoomMessage({
-      environmentId: selectedRoom.environmentId,
-      input: { roomId: selectedRoom.roomId, text },
-    });
-    setSendingRoom(false);
-    if (res._tag === "Success") {
-      setRoomMessages((prev) => [...prev, res.value.message, ...res.value.triggeredMessages]);
-    } else {
-      setRoomDraft(text);
     }
   }
 
@@ -157,17 +112,15 @@ export function BotHomeView(props: { readonly searchQuery?: string; readonly emb
       setCreatingRoom(false);
       setNewRoomName("");
       setNewRoomMembers([]);
-      setSelectedRoom({ environmentId: roomTargetEnvId, roomId: res.value.room.id });
+      selectDetail({
+        name: "BotRoom",
+        params: {
+          environmentId: String(roomTargetEnvId),
+          roomId: String(res.value.room.id),
+        },
+      });
     }
   }
-
-  const activeScopedRoom = selectedRoom
-    ? (state.rooms.find(
-        (entry) =>
-          entry.environmentId === selectedRoom.environmentId &&
-          entry.room.id === selectedRoom.roomId,
-      ) ?? null)
-    : null;
 
   const paddingTop = props.embedded ? (Platform.OS === "android" ? contentTopInset + 12 : 12) : 16;
   const paddingBottom = Math.max(
@@ -293,21 +246,69 @@ export function BotHomeView(props: { readonly searchQuery?: string; readonly emb
             {filteredRooms.length > 0 ? (
               <ListSection title={gt`Groups`}>
                 {filteredRooms.map(({ environmentId, room, members }, index) => {
+                  const roomShells = allShells.filter(
+                    (shell) =>
+                      shell.environmentId === environmentId &&
+                      String(shell.id).startsWith(`bot-room:${room.id}:`),
+                  );
+                  const roomShellByBotId = new Map(
+                    roomShells.map(
+                      (shell) =>
+                        [String(shell.id).slice(`bot-room:${room.id}:`.length), shell] as const,
+                    ),
+                  );
+                  const roomAlertCount = roomShells.filter(
+                    (shell) => shell.hasPendingApprovals || shell.hasPendingUserInput,
+                  ).length;
+                  const roomWorking = roomShells.some((shell) => {
+                    const status = shell.latestRun?.status;
+                    return (
+                      status === "queued" ||
+                      status === "preparing" ||
+                      status === "starting" ||
+                      status === "running" ||
+                      status === "waiting"
+                    );
+                  });
                   const row = (
                     <ListRow
                       leading={
                         <View className="flex-row items-center">
-                          {members.slice(0, 2).map((member, mIndex) => (
-                            <View className={mIndex > 0 ? "-ml-2" : ""} key={member.id}>
-                              <BotAvatar avatar={member.avatar} size={20} />
-                            </View>
-                          ))}
+                          {members.slice(0, 2).map((member, mIndex) => {
+                            const shell = roomShellByBotId.get(member.id);
+                            const memberState =
+                              shell?.hasPendingApprovals || shell?.hasPendingUserInput
+                                ? "alert"
+                                : shell?.latestRun?.status === "queued" ||
+                                    shell?.latestRun?.status === "preparing" ||
+                                    shell?.latestRun?.status === "starting" ||
+                                    shell?.latestRun?.status === "running" ||
+                                    shell?.latestRun?.status === "waiting"
+                                  ? "thinking"
+                                  : "idle";
+                            return (
+                              <View className={mIndex > 0 ? "-ml-2" : ""} key={member.id}>
+                                <BotAvatar avatar={member.avatar} size={22} state={memberState} />
+                              </View>
+                            );
+                          })}
                         </View>
                       }
                       label={room.name}
-                      description={members.map((m) => `@${m.name}`).join(" · ")}
-                      detail={String(members.length)}
-                      onPress={() => setSelectedRoom({ environmentId, roomId: room.id })}
+                      description={
+                        roomAlertCount > 0
+                          ? gt`Needs approval`
+                          : roomWorking
+                            ? gt`Working…`
+                            : members.map((m) => `@${m.name}`).join(" · ")
+                      }
+                      detail={roomAlertCount > 0 ? String(roomAlertCount) : String(members.length)}
+                      onPress={() =>
+                        selectDetail({
+                          name: "BotRoom",
+                          params: { environmentId: String(environmentId), roomId: String(room.id) },
+                        })
+                      }
                     />
                   );
                   return index > 0 ? (
@@ -324,18 +325,46 @@ export function BotHomeView(props: { readonly searchQuery?: string; readonly emb
                 <ListRowLayout label={gt`No matching bots`} disabled />
               ) : (
                 filteredBots.map((item, index) => {
+                  const bindingThreadIds = new Set(
+                    item.bindings.map((binding) => binding.threadId),
+                  );
+                  const botThreads = allShells.filter(
+                    (shell) =>
+                      shell.environmentId === item.environmentId &&
+                      !String(shell.id).startsWith("bot-room:") &&
+                      (shell.projectId === item.profile.workspaceProjectId ||
+                        bindingThreadIds.has(shell.id)),
+                  );
+                  const isBotThreadWorking = botThreads.some((shell) => {
+                    const runStatus = shell.latestRun?.status;
+                    return (
+                      runStatus === "queued" ||
+                      runStatus === "preparing" ||
+                      runStatus === "starting" ||
+                      runStatus === "running" ||
+                      runStatus === "waiting"
+                    );
+                  });
+                  const threadAlertCount = botThreads.filter(
+                    (shell) => shell.hasPendingApprovals || shell.hasPendingUserInput,
+                  ).length;
                   const runningTasks =
                     item.codingTasks.filter((task) => task.status === "running").length +
                     item.collaborations.filter((collab) => collab.status === "running").length;
                   const onlineChannels = item.channels.filter(
                     (ch) => ch.status?.state === "connected",
                   ).length;
+                  const awaitingTaskCount = item.codingTasks.filter(
+                    (task) => task.awaitingInput,
+                  ).length;
                   const awaitingCollabCount = item.collaborations.filter(
                     (collab) => collab.awaitingInput,
                   ).length;
                   const alertCount =
+                    threadAlertCount +
                     item.pendingPairings.length +
                     item.pendingEscalations.length +
+                    awaitingTaskCount +
                     awaitingCollabCount;
                   const hostLabel = showHostLabel
                     ? envLabelById.get(item.environmentId)
@@ -343,11 +372,13 @@ export function BotHomeView(props: { readonly searchQuery?: string; readonly emb
                   const statusText =
                     alertCount > 0
                       ? gt`Needs approval`
-                      : runningTasks > 0
-                        ? gt`${{ count: runningTasks }} running`
-                        : item.channels.length > 0
-                          ? gt`${{ online: onlineChannels }}/${{ total: item.channels.length }} online`
-                          : item.profile.defaultModelSelection.model;
+                      : isBotThreadWorking
+                        ? gt`Working…`
+                        : runningTasks > 0
+                          ? gt`${{ count: runningTasks }} running`
+                          : item.channels.length > 0
+                            ? gt`${{ online: onlineChannels }}/${{ total: item.channels.length }} online`
+                            : item.profile.defaultModelSelection.model;
                   const description = hostLabel ? `${hostLabel} · ${statusText}` : statusText;
                   const row = (
                     <ListRow
@@ -355,12 +386,24 @@ export function BotHomeView(props: { readonly searchQuery?: string; readonly emb
                         <BotAvatar
                           avatar={item.profile.avatar}
                           size={28}
-                          state={alertCount > 0 ? "alert" : runningTasks > 0 ? "thinking" : "idle"}
+                          state={
+                            alertCount > 0
+                              ? "alert"
+                              : isBotThreadWorking || runningTasks > 0
+                                ? "thinking"
+                                : "idle"
+                          }
                         />
                       }
                       label={item.profile.name}
                       description={description}
-                      detail={alertCount > 0 ? String(alertCount) : undefined}
+                      detail={
+                        alertCount > 0
+                          ? String(alertCount)
+                          : runningTasks > 0
+                            ? String(runningTasks)
+                            : undefined
+                      }
                       onPress={() => void handleOpenBot(item.environmentId, item.profile.id)}
                     />
                   );
@@ -403,95 +446,6 @@ export function BotHomeView(props: { readonly searchQuery?: string; readonly emb
           </>
         )}
       </ScrollView>
-
-      {activeScopedRoom ? (
-        <Sheet onClose={() => setSelectedRoom(null)} title={activeScopedRoom.room.name}>
-          <SheetScrollView className="flex-1" contentContainerClassName="gap-4 px-4 pt-3">
-            {roomMessages.length === 0 ? (
-              <View className="rounded-2xl bg-grouped-card p-4">
-                <Text textRole="footnote" className="text-foreground-muted">
-                  <T>No messages yet. Mention @BotName to route to specific bots.</T>
-                </Text>
-              </View>
-            ) : (
-              <View className="gap-2.5">
-                {roomMessages.map((msg) => (
-                  <View
-                    className={`rounded-2xl p-3.5 ${
-                      msg.senderKind === "user" ? "bg-primary/12" : "bg-grouped-card"
-                    }`}
-                    key={msg.id}
-                  >
-                    <Text textRole="footnote" className="font-t3-medium text-foreground">
-                      {msg.senderLabel}
-                      {msg.status === "running" ? ` · ${gt`Thinking…`}` : ""}
-                    </Text>
-                    {msg.text.trim().length > 0 ? (
-                      <Text textRole="body" className="mt-1 text-foreground">
-                        {msg.text}
-                      </Text>
-                    ) : null}
-                    {msg.dispatchedThreadId ? (
-                      <Pressable
-                        className="mt-1.5"
-                        onPress={() => {
-                          const targetEnv = activeScopedRoom.environmentId;
-                          const targetThread = msg.dispatchedThreadId!;
-                          setSelectedRoom(null);
-                          selectDetail({
-                            name: "Thread",
-                            params: { environmentId: targetEnv, threadId: targetThread },
-                          });
-                        }}
-                      >
-                        <Text textRole="footnote" className="font-t3-medium text-primary-text">
-                          <T>Inspect thread</T>
-                        </Text>
-                      </Pressable>
-                    ) : null}
-                  </View>
-                ))}
-              </View>
-            )}
-
-            <View className="flex-row flex-wrap gap-1.5">
-              {activeScopedRoom.members.map((member) => (
-                <Pressable
-                  className="rounded-full bg-subtle px-3 py-1.5 active:opacity-70"
-                  key={member.id}
-                  onPress={() =>
-                    setRoomDraft((prev) =>
-                      prev.length === 0 || prev.endsWith(" ")
-                        ? `${prev}@${member.name} `
-                        : `${prev} @${member.name} `,
-                    )
-                  }
-                >
-                  <Text textRole="footnote" className="font-t3-medium text-foreground">
-                    @{member.name}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-
-            <View className="flex-row items-center gap-2">
-              <AppTextInput
-                className="min-w-0 flex-1"
-                onChangeText={setRoomDraft}
-                placeholder={gt`Message room…`}
-                value={roomDraft}
-              />
-              <Button
-                disabled={sendingRoom || !roomDraft.trim()}
-                label={gt`Send`}
-                onPress={() => void handleSendRoomMessage()}
-                size="compact"
-                tone="primary"
-              />
-            </View>
-          </SheetScrollView>
-        </Sheet>
-      ) : null}
 
       {creatingRoom ? (
         <Sheet onClose={() => setCreatingRoom(false)} title={gt`New group`}>

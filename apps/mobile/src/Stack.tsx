@@ -121,6 +121,7 @@ import {
 import { SettingsEnvironmentsRouteScreen } from "./features/settings/SettingsEnvironmentsRouteScreen";
 import { SettingsFollowUpRouteScreen } from "./features/settings/SettingsFollowUpRouteScreen";
 import { BotHubRouteScreen } from "./features/bots/BotHubRouteScreen";
+import { BotRoomRouteScreen } from "./features/bots/BotRoomRouteScreen";
 import { SettingsBotsRouteScreen } from "./features/bots/SettingsBotsRouteScreen";
 import { SettingsLanguageRouteScreen } from "./features/settings/SettingsLanguageRouteScreen";
 import {
@@ -213,6 +214,7 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   SettingsVoiceAdvanced: msg("Advanced"),
   SettingsFollowUp: msg({ context: "noun, settings page title" })`Chat`,
   BotHub: msg("T3 Bot"),
+  BotRoom: msg("Group room"),
   SettingsBots: msg("Bots & channels"),
   SettingsScheduledTasks: msg("Scheduled tasks"),
   SettingsTools: msg("Tools"),

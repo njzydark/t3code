@@ -6,12 +6,13 @@ Bots can answer questions directly, dispatch coding tasks into any of your T3 Co
 
 ## Getting started
 
-1. Switch the sidebar workspace mode from **T3 Code** to **T3 Bot** using the top-left workspace menu (or open **Settings → Bots & channels**).
+1. Switch the sidebar workspace mode from **T3 Code** to **T3 Bot** using the top-left workspace menu, pressing `⌘⌥M` / `Ctrl+Alt+M` (customizable in **Settings → Keybindings**), or opening **Settings → Bots & channels**.
 2. Click **Create bot** (or **+** in the Bot sidebar), pick a name, Winkfold avatar style, default model/provider, and maximum permission mode.
-3. Start chatting immediately in the app. Every bot gets its own isolated workspace folder containing editable Markdown files:
+3. Start chatting immediately in the app. Every bot gets its own isolated workspace folder containing editable Markdown files (loaded automatically across providers):
    - `SOUL.md` & `IDENTITY.md` — personality and role instructions.
-   - `MEMORY.md` — persistent notes (`## Notes`), recent dispatched task summaries, and previous session highlights.
+   - `MEMORY.md` — persistent notes (`## Notes`), recent dispatched task summaries, and previous session highlights (older entries automatically roll into `topics/memory-archive.md` when `MEMORY.md` grows past 12 KB).
    - `PREFERENCES.md` — user preferences learned or edited over time.
+   - `topics/<slug>.md` — optional topic-specific memory files managed by you or the bot (`t3_bot_memory_read` / `t3_bot_memory_write`).
 
 ## Home Chat vs. Side Chats
 
@@ -61,11 +62,12 @@ Inside Feishu or Telegram, bots handle these commands immediately without spendi
 ## Multi-bot collaboration & Group Rooms
 
 - **`@BotName` anywhere**: In any bot chat or ordinary T3 Code thread, type `@` to mention another enabled bot. The active agent can discover peers (`t3_bot_list`) and ask or hand off work (`t3_bot_ask`) with automatic cycle prevention and permission-mode narrowing.
-- **Group Rooms**: Once you have at least 2 bots, click **+ → New group** in the Bot sidebar to create a shared room with optional group rules (`Group soul`) and a default responder.
+- **Group Rooms**: Once you have at least 2 bots, click **+ → New group** in the Bot sidebar (or **New group** on mobile) to create a shared room with optional group rules (`Group soul`) and a default responder.
   - Mention one or more bots (`@BotA @BotB`) to run them in parallel, or send a message without mentions to address the default responder.
   - Each bot keeps one persistent thread per group room across turns so it retains full tool history and prompt cache while receiving only new group messages since its last turn.
   - Bots can hand off to another `@Mentioned` room member automatically up to the room's configured max relay hops.
+  - On mobile, both 1v1 Bot chats and Group Rooms show centered live avatars/status in the header, with associated tasks, conversations, workspace files, schedules, and settings tucked into the top-right **⋯** details sheet.
 
 ## Scheduled tasks with bots
 
-If you create a [scheduled task](./project-settings.md) targeting a bot's workspace project, each completed run automatically appends a summary to the bot's `MEMORY.md` and mirrors the report to the bot's connected direct IM Home Chat.
+If you create a [scheduled task](./project-settings.md) targeting a bot's workspace project, each completed run automatically appends a summary to the bot's `MEMORY.md` and mirrors the report to the bot's connected direct IM Home Chat. You can toggle or run a bot's schedules in place from its details panel; disabling a bot pauses its scheduled tasks automatically, and deleting a bot removes them cleanly.

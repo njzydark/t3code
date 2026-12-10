@@ -14,13 +14,19 @@ import {
   BotDeleteProfileResult,
   BotDeleteRoomInput,
   BotDeleteRoomResult,
+  BotDeleteWorkspaceFileInput,
+  BotDeleteWorkspaceFileResult,
   BotError,
   BotListDeliveriesInput,
   BotListDeliveriesResult,
   BotListRoomMessagesInput,
   BotListRoomMessagesResult,
+  BotListWorkspaceFilesInput,
+  BotListWorkspaceFilesResult,
   BotOpenMainThreadInput,
   BotOpenMainThreadResult,
+  BotReadWorkspaceFileInput,
+  BotReadWorkspaceFileResult,
   BotResolveEscalationInput,
   BotResolveEscalationResult,
   BotResolvePairingInput,
@@ -44,6 +50,8 @@ import {
   BotUpsertProfileResult,
   BotUpsertRoomInput,
   BotUpsertRoomResult,
+  BotWriteWorkspaceFileInput,
+  BotWriteWorkspaceFileResult,
 } from "./bot.ts";
 
 export const BOT_WS_METHODS = {
@@ -65,6 +73,10 @@ export const BOT_WS_METHODS = {
   botsDeleteRoom: "bots.deleteRoom",
   botsListRoomMessages: "bots.listRoomMessages",
   botsSendRoomMessage: "bots.sendRoomMessage",
+  botsListWorkspaceFiles: "bots.listWorkspaceFiles",
+  botsReadWorkspaceFile: "bots.readWorkspaceFile",
+  botsWriteWorkspaceFile: "bots.writeWorkspaceFile",
+  botsDeleteWorkspaceFile: "bots.deleteWorkspaceFile",
 } as const;
 
 const BotRpcError = Schema.Union([BotError, EnvironmentAuthorizationError]);
@@ -178,6 +190,30 @@ const WsBotsSendRoomMessageRpc = Rpc.make(BOT_WS_METHODS.botsSendRoomMessage, {
   error: BotRpcError,
 });
 
+const WsBotsListWorkspaceFilesRpc = Rpc.make(BOT_WS_METHODS.botsListWorkspaceFiles, {
+  payload: BotListWorkspaceFilesInput,
+  success: BotListWorkspaceFilesResult,
+  error: BotRpcError,
+});
+
+const WsBotsReadWorkspaceFileRpc = Rpc.make(BOT_WS_METHODS.botsReadWorkspaceFile, {
+  payload: BotReadWorkspaceFileInput,
+  success: BotReadWorkspaceFileResult,
+  error: BotRpcError,
+});
+
+const WsBotsWriteWorkspaceFileRpc = Rpc.make(BOT_WS_METHODS.botsWriteWorkspaceFile, {
+  payload: BotWriteWorkspaceFileInput,
+  success: BotWriteWorkspaceFileResult,
+  error: BotRpcError,
+});
+
+const WsBotsDeleteWorkspaceFileRpc = Rpc.make(BOT_WS_METHODS.botsDeleteWorkspaceFile, {
+  payload: BotDeleteWorkspaceFileInput,
+  success: BotDeleteWorkspaceFileResult,
+  error: BotRpcError,
+});
+
 export const BotWsRpcs = [
   WsBotsSubscribeRpc,
   WsBotsUpsertProfileRpc,
@@ -197,6 +233,10 @@ export const BotWsRpcs = [
   WsBotsDeleteRoomRpc,
   WsBotsListRoomMessagesRpc,
   WsBotsSendRoomMessageRpc,
+  WsBotsListWorkspaceFilesRpc,
+  WsBotsReadWorkspaceFileRpc,
+  WsBotsWriteWorkspaceFileRpc,
+  WsBotsDeleteWorkspaceFileRpc,
 ] as const;
 
 export const BOT_CLIENT_GUARDED_RPC_SCOPES = {
@@ -215,12 +255,16 @@ export const BOT_CLIENT_GUARDED_RPC_SCOPES = {
   [BOT_WS_METHODS.botsUpsertRoom]: AuthSettingsWriteScope,
   [BOT_WS_METHODS.botsDeleteRoom]: AuthSettingsWriteScope,
   [BOT_WS_METHODS.botsSendRoomMessage]: AuthOrchestrationOperateScope,
+  [BOT_WS_METHODS.botsWriteWorkspaceFile]: AuthOrchestrationOperateScope,
+  [BOT_WS_METHODS.botsDeleteWorkspaceFile]: AuthOrchestrationOperateScope,
 } as const;
 
 export const BOT_SERVER_RPC_SCOPES = {
   [BOT_WS_METHODS.botsSubscribe]: AuthOrchestrationReadScope,
   [BOT_WS_METHODS.botsListDeliveries]: AuthOrchestrationOperateScope,
   [BOT_WS_METHODS.botsListRoomMessages]: AuthOrchestrationReadScope,
+  [BOT_WS_METHODS.botsListWorkspaceFiles]: AuthOrchestrationReadScope,
+  [BOT_WS_METHODS.botsReadWorkspaceFile]: AuthOrchestrationReadScope,
 } as const;
 
 export const BOT_RPC_AGGREGATES = {
@@ -242,6 +286,10 @@ export const BOT_RPC_AGGREGATES = {
   [BOT_WS_METHODS.botsDeleteRoom]: "bots",
   [BOT_WS_METHODS.botsListRoomMessages]: "bots",
   [BOT_WS_METHODS.botsSendRoomMessage]: "bots",
+  [BOT_WS_METHODS.botsListWorkspaceFiles]: "bots",
+  [BOT_WS_METHODS.botsReadWorkspaceFile]: "bots",
+  [BOT_WS_METHODS.botsWriteWorkspaceFile]: "bots",
+  [BOT_WS_METHODS.botsDeleteWorkspaceFile]: "bots",
 } as const;
 
 const DUAL_SCOPE_BOT_METHODS: ReadonlySet<string> = new Set([
