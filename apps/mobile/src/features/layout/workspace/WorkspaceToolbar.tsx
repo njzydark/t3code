@@ -1,7 +1,15 @@
+import { useAtomValue } from "@effect/atom-react";
 import { msg, useGT, useMessages } from "gt-react-native";
+import { mobileWorkspaceModeAtom } from "../../../state/bots";
+import { openSettings } from "../../settings/settings-navigation";
 import { useActiveNewTask } from "../../../state/active-new-task";
 import { Toolbar } from "../../../components/ui/Toolbar";
-import { useFocusEffect, useIsFocused, useNavigationState } from "@react-navigation/native";
+import {
+  useFocusEffect,
+  useIsFocused,
+  useNavigation,
+  useNavigationState,
+} from "@react-navigation/native";
 import { use, useCallback, useEffect, useRef } from "react";
 import { isDuoDevice } from "../../../lib/device-type";
 import { useDeviceType } from "../../../native/native-layout-metrics";
@@ -37,6 +45,8 @@ export function WorkspaceToolbar(props: {
 }) {
   const gt = useGT();
   const m = useMessages();
+  const navigation = useNavigation();
+  const workspaceMode = useAtomValue(mobileWorkspaceModeAtom);
   const workspace = useWorkspaceTabs()!;
   const activeNewTask = useActiveNewTask();
   const deviceType = useDeviceType();
@@ -231,6 +241,23 @@ export function WorkspaceToolbar(props: {
           {createNativeHeaderMenu(settingsMenu)}
           {composeButton}
           {headerComposeButton}
+        </Toolbar>
+      ) : selectedTab === "threads" && workspaceMode === "bot" ? (
+        <Toolbar placement="right">
+          {searchButton}
+          <Toolbar.Button
+            identifier="workspace-bots-settings"
+            accessibilityLabel={gt`Bots & channels settings`}
+            icon="gearshape"
+            onPress={() => openSettings(navigation as never, "SettingsBots")}
+          />
+          {NATIVE_LIQUID_GLASS_SUPPORTED ? null : (
+            <Toolbar.Button
+              accessibilityLabel={searchLabel}
+              icon="magnifyingglass"
+              onPress={focusSearch}
+            />
+          )}
         </Toolbar>
       ) : (
         <Toolbar placement="right">

@@ -2,7 +2,9 @@ import * as WorktreeBranchSync from "./WorktreeBranchSync.ts";
 import * as GuestShareService from "../guest/GuestShareService.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
+import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import { subagentHoldsCompletion } from "@t3tools/provider-core/server/subagentProjection";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as OrchestrationCommandReceipts from "../persistence/OrchestrationCommandReceipts.ts";
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
@@ -57,9 +59,12 @@ import * as ResourceCleanupService from "./ResourceCleanupService.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
 import * as RuntimeRequestService from "./RuntimeRequestService.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
+import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as WorkflowRuntime from "../workflows/WorkflowRuntime.ts";
+import * as BotService from "../bot/BotService.ts";
+import * as BotStore from "../bot/BotStore.ts";
 import * as ThreadIssueService from "./ThreadIssueService.ts";
 import * as ThreadImportService from "./ThreadImportService.ts";
 import * as ThreadLaunchService from "./ThreadLaunchService.ts";
@@ -290,6 +295,44 @@ const layerAgentSessionImporterProvided = AgentSessionImporter.layer.pipe(
   ),
 );
 
+const layerExternalDelegatedWorkMonitorProvided = Layer.effect(
+  ThreadManagementService.ExternalDelegatedWorkMonitor,
+  Effect.gen(function* () {
+    const store = yield* BotStore.BotStore;
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    return ThreadManagementService.ExternalDelegatedWorkMonitor.of({
+      hasActiveChildren: Effect.fn(
+        "ThreadManagementService.ExternalDelegatedWorkMonitor.hasActiveChildren",
+      )(function* (threadId, subagents) {
+        const children = yield* store
+          .listDispatchedByRoot(threadId)
+          .pipe(Effect.orElseSucceed(() => [] as const));
+        for (const child of children) {
+          if (child.status !== "running" || child.childThreadId === threadId) continue;
+          if (child.targetEnvironmentId !== null) {
+            const matchingRemote = subagents?.find(
+              (subagent) => subagent.remoteChild?.threadId === child.childThreadId,
+            );
+            if (matchingRemote !== undefined && !subagentHoldsCompletion(matchingRemote)) {
+              continue;
+            }
+            return true;
+          }
+          const shell = yield* orchestrator
+            .getThreadShell(child.childThreadId)
+            .pipe(Effect.orElseSucceed(() => null));
+          if (shell === null || shell.deletedAt !== null) {
+            continue;
+          }
+          return true;
+        }
+        return false;
+      }),
+      changes: (threadId) => store.streamDispatchedChanges(threadId),
+    });
+  }),
+).pipe(Layer.provide(Layer.merge(BotStore.layer, layerOrchestratorProvided)));
+
 const layerThreadManagementProvided = ThreadManagementService.layerWithLegacyImporter.pipe(
   Layer.provide(
     Layer.mergeAll(
@@ -298,6 +341,7 @@ const layerThreadManagementProvided = ThreadManagementService.layerWithLegacyImp
       layerCommandReceiptStoreProvided,
       layerProviderSessionManagerProvided,
       layerThreadWorktreeRestore,
+      layerExternalDelegatedWorkMonitorProvided,
     ),
   ),
 );
@@ -351,6 +395,26 @@ const layerScheduledTaskProvided = ScheduledTaskService.layer.pipe(
       layerManagedProjectFoldersProvided,
       layerSecretRequestsProvided,
     ),
+  ),
+);
+const layerPeerForwardingForBots = PeerForwarding.layer.pipe(
+  Layer.provide(
+    Layer.mergeAll(
+      PeerMcpClient.layer.pipe(Layer.provideMerge(PeerLinks.layer)),
+      layerThreadManagementProvided,
+    ),
+  ),
+);
+const layerBotProvided = BotService.layer.pipe(
+  Layer.provide(
+    Layer.mergeAll(
+      layerThreadLaunchProvided,
+      layerThreadManagementProvided,
+      layerOrchestratorProvided,
+      ProjectionStore.layer,
+      layerPeerForwardingForBots,
+      PeerLinks.layer,
+    ).pipe(Layer.provideMerge(layerProjectService)),
   ),
 );
 const layerThreadWorkspaceServiceProvided = ThreadWorkspaceService.layer.pipe(
@@ -458,6 +522,7 @@ export const layerProduction = Layer.mergeAll(
   layerThreadLaunchProvided,
   layerThreadImportProvided,
   layerScheduledTaskProvided,
+  layerBotProvided,
   layerWorkflowsProvided,
   layerThreadWorkspaceServiceProvided,
   layerSecretRequestsProvided,

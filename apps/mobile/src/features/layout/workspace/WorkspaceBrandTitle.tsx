@@ -1,7 +1,7 @@
-import { CompactBrandTitle } from "../../../components/CompactBrandTitle";
+import { WorkspaceBrandModeSwitcher } from "../../bots/WorkspaceBrandModeSwitcher";
 import { WorkspaceConnectionTitle } from "../../home/WorkspaceConnectionTitle";
 
-/** The title of a workspace list tab: the brand and the connection status. */
+/** The title of a workspace list tab: the brand mode switcher and the connection status. */
 export function WorkspaceBrandTitle(props: {
   readonly accessibilityLabel: string;
   readonly onOpenEnvironments: () => void;
@@ -11,7 +11,7 @@ export function WorkspaceBrandTitle(props: {
       grow
       onPress={props.onOpenEnvironments}
       brand={
-        <CompactBrandTitle
+        <WorkspaceBrandModeSwitcher
           allowFontScaling={false}
           accessibilityLabel={props.accessibilityLabel}
           fit

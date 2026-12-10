@@ -303,11 +303,14 @@ export function QueuedRunsControl({
       </span>
       <ol className="flex flex-col items-end gap-3" id={queueListId}>
         {visibleItems.map((item, position) => {
-          const previewText = isAttachmentOnlyBootstrapPrompt(item.text)
+          const presentedText = item.message
+            ? resolveUserMessagePresentation(item.message).text
+            : item.text;
+          const previewText = isAttachmentOnlyBootstrapPrompt(presentedText)
             ? ""
             : trimMessageText(
                 composerFileLinksToPlainText(
-                  replaceComposerContextReferences(item.text, (reference) => reference.label),
+                  replaceComposerContextReferences(presentedText, (reference) => reference.label),
                 ),
               );
           const isEditing = item.runId !== null && item.runId === props.editingRunId;

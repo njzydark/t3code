@@ -1,4 +1,5 @@
 import { useNativeFileDrag } from "../useNativeFileDrag";
+import { BotComposerMentionChip, useBotForMentionPath } from "./bots/BotComposerMentionChip";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { useAtomValue } from "@effect/atom-react";
 import { documentChipKindForFileName } from "~/pierre-icons";
@@ -312,9 +313,17 @@ function ComposerMentionNodeView({ node }: NodeViewProps) {
   const gt = useGT();
   const actions = use(ComposerContextActionsContext);
   const path = (node.attrs.path as string) ?? "";
+  const matchedBot = useBotForMentionPath(actions.environmentId, path);
   const nativeDrag = useNativeFileDrag(actions.environmentId, () =>
     resolvePathLinkTarget(path, actions.cwd ?? ""),
   );
+  if (matchedBot) {
+    return (
+      <NodeViewWrapper as="span" className={CHIP_NODE_SELECTION_CLASS_NAME}>
+        <BotComposerMentionChip environmentId={actions.environmentId} path={path} />
+      </NodeViewWrapper>
+    );
+  }
   const chip = (
     <ContextChip
       {...nativeDrag}

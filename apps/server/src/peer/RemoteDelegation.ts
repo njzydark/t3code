@@ -1,6 +1,7 @@
 import {
   CommandId,
   type EnvironmentId,
+  type ModelSelection,
   NodeId,
   OrchestratorMcpCapabilitiesInput,
   OrchestratorMcpCapabilitiesResult,
@@ -98,6 +99,24 @@ export class RemoteDelegation extends Context.Service<
         readonly target: NonNullable<OrchestratorMcpDelegateTaskInput["target"]> & {
           readonly environmentId: EnvironmentId;
         };
+      },
+    ) => Effect.Effect<{ readonly taskId: NodeId }, OrchestratorMcpFailure>;
+    /**
+     * Records an already-launched remote thread (e.g. cross-machine `t3_bot_ask`) as a tracked
+     * remote task on the calling thread and forks a follower so completion wakes the caller.
+     */
+    readonly trackRemoteThread: (
+      scope: ThreadScope,
+      input: {
+        readonly environmentId: EnvironmentId;
+        readonly environmentLabel: string;
+        readonly remoteThreadId: ThreadId;
+        readonly remoteRunId: RunId | null;
+        readonly title: string;
+        readonly task: string;
+        readonly modelSelection: ModelSelection;
+        readonly clientKey: string;
+        readonly queued?: boolean | undefined;
       },
     ) => Effect.Effect<{ readonly taskId: NodeId }, OrchestratorMcpFailure>;
     /**
@@ -1155,7 +1174,105 @@ const make = Effect.gen(function* () {
       }).pipe(Effect.ignoreCause({ log: true })),
     );
 
-  return RemoteDelegation.of({ delegate, followUp, cancel, runStatus, start });
+  const trackRemoteThread: RemoteDelegation["Service"]["trackRemoteThread"] = Effect.fn(
+    "RemoteDelegation.trackRemoteThread",
+  )(function* (scope, input) {
+    const parentThreadId = scope.thread.threadId;
+    const parent = yield* threads.getThreadRecords(parentThreadId, ["runs"]).pipe(
+      Effect.mapError(
+        () =>
+          new OrchestratorMcpFailure({
+            code: "thread_not_found",
+            message: "The calling thread was not found.",
+          }),
+      ),
+    );
+    const activeRun = parent.runs
+      .filter(ThreadManagement.isActiveRun)
+      .toSorted((left, right) => right.ordinal - left.ordinal)[0];
+    const parentRun = activeRun ?? followUpOwnerRun(parent.runs);
+    if (parentRun === null || parentRun === undefined || parentRun.rootNodeId === null) {
+      return yield* new OrchestratorMcpFailure({
+        code: "parent_not_active",
+        message: "Tracking a remote thread requires an active or recent run on the calling thread.",
+      });
+    }
+    const remoteChild: OrchestrationV2RemoteTaskChild = {
+      environmentId: input.environmentId,
+      threadId: input.remoteThreadId,
+      label: input.environmentLabel,
+      title: input.title,
+      ...(input.remoteRunId === null ? {} : { runId: input.remoteRunId }),
+    };
+    const commandId = CommandId.make(
+      `command:mcp:${encodeURIComponent(scope.requestNamespace)}:remote-bot:${encodeURIComponent(input.clientKey)}`,
+    );
+    const recorded = yield* threads
+      .dispatch({
+        type: "delegated_task.remote.request",
+        commandId,
+        parentThreadId,
+        parentRunId: parentRun.id,
+        parentNodeId: parentRun.rootNodeId,
+        task: input.task,
+        title: input.title,
+        driver: ProviderDriverKind.make("remote"),
+        modelSelection: input.modelSelection,
+        remoteChild,
+        completionWake: "always",
+        ...(input.queued === true ? { queued: true } : {}),
+      })
+      .pipe(
+        Effect.tapError((cause) =>
+          Effect.logWarning("remote-delegation.track-remote-thread-failed", {
+            parentThreadId,
+            remoteThreadId: input.remoteThreadId,
+            cause,
+          }),
+        ),
+        Effect.mapError(
+          () =>
+            new OrchestratorMcpFailure({
+              code: "orchestration_error",
+              message: "Unable to record the remote collaboration task.",
+            }),
+        ),
+      );
+    const taskEvent = recorded.storedEvents.find(
+      (stored) => stored.event.type === "subagent.updated",
+    );
+    const taskId =
+      taskEvent?.event.type === "subagent.updated"
+        ? taskEvent.event.payload.id
+        : yield* threads.getThreadRecords(parentThreadId, ["subagents"]).pipe(
+            Effect.map(
+              ({ subagents }) =>
+                subagents.find(
+                  (task) =>
+                    task.remoteChild?.threadId === input.remoteThreadId &&
+                    (input.remoteRunId === null || task.remoteChild.runId === input.remoteRunId),
+                )?.id,
+            ),
+            Effect.orElseSucceed(() => undefined),
+          );
+    if (taskId === undefined) {
+      return yield* new OrchestratorMcpFailure({
+        code: "orchestration_error",
+        message: "The remote collaboration task was not recorded.",
+      });
+    }
+    yield* followOne(parentThreadId, taskId).pipe(Effect.forkIn(followers));
+    return { taskId };
+  });
+
+  return RemoteDelegation.of({
+    delegate,
+    trackRemoteThread,
+    followUp,
+    cancel,
+    runStatus,
+    start,
+  });
 });
 
 /** A defect, logged, as a failure, so a retry covers it. */

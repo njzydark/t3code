@@ -274,6 +274,8 @@ import {
 } from "./ui/combobox";
 import { SidebarContent, SidebarGroup, useSidebarMobile } from "./ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
+import { BotSidebarHeader, BotSidebarList, useBotSidebarSearchState } from "./bots/BotSidebarList";
+import { botClients, isBotWorkspaceProject, useSidebarWorkspaceModeStore } from "../state/bots";
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
@@ -1155,7 +1157,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ),
         );
   const isSearchingThreads = threadSearchQuery.trim().length > 0;
-  const threads = useQuietThreadShells(isSearchingThreads);
+  const botWorkspaceKeys = useAtomValue(botClients.aggregated).workspaceProjectKeys;
+  const threads = useQuietThreadShells(isSearchingThreads).filter(
+    (thread) => !isBotWorkspaceProject(thread.environmentId, thread.projectId, botWorkspaceKeys),
+  );
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const listedThreads =
     promotingDraftThreadKeys.length === 0
@@ -3276,12 +3281,34 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     openCommandPalette({ open: "new-thread-in" });
   };
 
+  const workspaceMode = useSidebarWorkspaceModeStore((s) => s.mode);
+  const botSidebarSearch = useBotSidebarSearchState();
   const newThreadShortcutLabel =
     shortcutLabelForCommand(keybindings, "chat.new") ??
     (shouldCreateNewThreadInCurrentProject(false, scopeGroups.length, projectGroups.length)
       ? shortcutLabelForCommand(keybindings, "chat.newLocal")
       : undefined);
   const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
+  if (workspaceMode === "bot") {
+    return (
+      <SidebarFolderDrop>
+        <SidebarChromeHeader isElectron={isElectron} />
+        <SidebarContent
+          ref={sidebarContentRef}
+          className="min-h-full"
+          fixedHeader={
+            <BotSidebarHeader
+              onSearchQueryChange={botSidebarSearch.setSearchQuery}
+              searchQuery={botSidebarSearch.searchQuery}
+            />
+          }
+        >
+          <BotSidebarList searchQuery={botSidebarSearch.searchQuery} />
+        </SidebarContent>
+        <SidebarChromeFooter />
+      </SidebarFolderDrop>
+    );
+  }
   return (
     <SidebarFolderDrop>
       <SidebarChromeHeader isElectron={isElectron} />

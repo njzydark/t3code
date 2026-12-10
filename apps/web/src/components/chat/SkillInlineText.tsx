@@ -11,12 +11,20 @@ import { ContextChipPopover } from "../contextChipParts";
 import { Button } from "../ui/button";
 import { PopoverClose } from "../ui/popover";
 import { ModelMentionChip } from "./ModelMentionChip";
+import {
+  BotInlineMentionChip,
+  collectInlineBotMentions,
+  type InlineBotMentionTarget,
+} from "../bots/BotComposerMentionChip";
+
+const EMPTY_BOT_MENTIONS: ReadonlyArray<InlineBotMentionTarget> = [];
 
 function SkillInlineText(props: {
   text: string;
   skills: ReadonlyArray<ServerProviderSkill>;
   threadRef: ScopedThreadRef | undefined;
   environmentId: EnvironmentId | null;
+  botMentions: ReadonlyArray<InlineBotMentionTarget>;
 }) {
   const chips: Array<{ start: number; end: number; node: ReactNode }> = [];
   for (const { start, end, skill, rawText } of matchInlineSkills(props.text, props.skills)) {
@@ -49,6 +57,20 @@ function SkillInlineText(props: {
       ),
     });
   }
+  for (const mention of collectInlineBotMentions(props.text, props.botMentions)) {
+    chips.push({
+      start: mention.start,
+      end: mention.end,
+      node: (
+        <BotInlineMentionChip
+          key={`${mention.start}:bot:${mention.bot.id}`}
+          bot={mention.bot}
+          environmentId={props.environmentId}
+          source={mention.source}
+        />
+      ),
+    });
+  }
   if (chips.length === 0) {
     return <>{props.text}</>;
   }
@@ -74,6 +96,7 @@ export function renderSkillInlineMarkdownChildren(
   skills: ReadonlyArray<ServerProviderSkill>,
   threadRef: ScopedThreadRef | undefined,
   environmentId: EnvironmentId | null,
+  botMentions: ReadonlyArray<InlineBotMentionTarget> = EMPTY_BOT_MENTIONS,
 ): ReactNode {
   return Children.map(children, (child) => {
     if (typeof child === "string") {
@@ -83,6 +106,7 @@ export function renderSkillInlineMarkdownChildren(
           skills={skills}
           threadRef={threadRef}
           environmentId={environmentId}
+          botMentions={botMentions}
         />
       );
     }
@@ -100,7 +124,13 @@ export function renderSkillInlineMarkdownChildren(
     return cloneElement(
       child,
       undefined,
-      renderSkillInlineMarkdownChildren(child.props.children, skills, threadRef, environmentId),
+      renderSkillInlineMarkdownChildren(
+        child.props.children,
+        skills,
+        threadRef,
+        environmentId,
+        botMentions,
+      ),
     );
   });
 }

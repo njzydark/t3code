@@ -372,6 +372,20 @@ export function CommandPalette(props: {
         run: () => openSettings(navigation, "SettingsEnvironments"),
       },
       {
+        key: "botHub",
+        kind: "action",
+        title: gt`T3 Bot`,
+        searchTerms: ["t3 bot", "bot", "room", "group", "feishu", "telegram"],
+        run: () => navigation.navigate("BotHub" as never),
+      },
+      {
+        key: "bots",
+        kind: "action",
+        title: gt`Bots & channels`,
+        searchTerms: ["bot", "feishu", "lark", "telegram", "channel", "pairing"],
+        run: () => openSettings(navigation, "SettingsBots"),
+      },
+      {
         key: "scheduledTasks",
         kind: "action",
         title: gt`Scheduled tasks`,

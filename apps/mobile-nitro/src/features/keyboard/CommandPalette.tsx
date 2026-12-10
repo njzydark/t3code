@@ -423,6 +423,13 @@ function CommandPaletteContent() {
         run: () => openAppLink({ kind: "settings", screen: { name: "Environments" } }),
       },
       {
+        key: "bots",
+        kind: "action",
+        title: m(msg("Bots & channels")),
+        searchTerms: ["bot", "feishu", "lark", "channel", "pairing"],
+        run: () => openAppLink({ kind: "settings", screen: { name: "Bots" } }),
+      },
+      {
         key: "scheduledTasks",
         kind: "action",
         title: m(msg("Scheduled tasks")),
