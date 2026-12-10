@@ -2,6 +2,9 @@ import {
   BotCollaborationKind,
   BotMcpAskResult,
   BotMcpListResult,
+  BotMcpPeerAskInput,
+  BotMcpPeerAskResult,
+  EnvironmentId,
   OrchestratorMcpFailure,
   ThreadId,
   TrimmedNonEmptyString,
@@ -19,10 +22,12 @@ const dependencies = [
   BotService.BotService,
 ];
 
-const BotListTool = Tool.make("t3_bot_list", {
-  description: "List persistent bots and their roles. Use before `t3_bot_ask`.",
+export const BotListTool = Tool.make("t3_bot_list", {
+  description:
+    "List persistent bots (local and linked environments, with environmentId). Use before `t3_bot_ask`.",
   parameters: Schema.Struct({
     includeDisabled: Schema.optional(Schema.Boolean),
+    environmentId: Schema.optional(EnvironmentId),
   }),
   success: BotMcpListResult,
   failure: OrchestratorMcpFailure,
@@ -35,11 +40,12 @@ const BotListTool = Tool.make("t3_bot_list", {
   .annotate(Tool.Idempotent, true)
   .annotate(Tool.OpenWorld, false);
 
-const BotAskTool = Tool.make("t3_bot_ask", {
+export const BotAskTool = Tool.make("t3_bot_ask", {
   description:
-    "Ask or hand off work to another persistent bot (by `botId` or name). Async: end your turn without polling; its reply wakes you automatically. Pass `followUpThreadId` to continue an existing collaboration thread.",
+    "Ask or hand off to another persistent bot (local or linked environment, by `botId` or name; pass `environmentId` when remote or ambiguous). Async: end your turn without polling; reply wakes you. Pass `followUpThreadId` to continue.",
   parameters: Schema.Struct({
     targetBot: TrimmedNonEmptyString,
+    environmentId: Schema.optional(EnvironmentId),
     kind: Schema.optional(BotCollaborationKind),
     message: TrimmedNonEmptyString,
     title: Schema.optional(TrimmedNonEmptyString),
@@ -57,4 +63,20 @@ const BotAskTool = Tool.make("t3_bot_ask", {
   .annotate(Tool.OpenWorld, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
-export const BotToolkit = Toolkit.make(BotListTool, BotAskTool);
+export const BotPeerAskTool = Tool.make("t3_bot_peer_ask", {
+  description:
+    "Internal peer-link collaboration bridge invoked by another linked T3 Code environment.",
+  parameters: BotMcpPeerAskInput,
+  success: BotMcpPeerAskResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Receive cross-machine bot collaboration")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, false)
+  .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.linkedCallersOnly);
+
+export const BotToolkit = Toolkit.make(BotListTool, BotAskTool, BotPeerAskTool);

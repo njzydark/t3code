@@ -131,6 +131,25 @@ describe("resolveUserMessagePresentation", () => {
         trust: "owner",
       },
     });
+
+    expect(
+      resolveUserMessagePresentation({
+        role: "user",
+        createdBy: "agent",
+        creationSource: "mcp",
+        text: "[bot_collaboration | from: DataAgent Oncall (M4 Mac Studio) | kind: question | trust: guest | hop: 1/3 | chain: env:studio:bot:oncall]\n\nCheck PR status on work MacBook",
+      }),
+    ).toEqual({
+      text: "Check PR status on work MacBook",
+      attribution: null,
+      scheduledTaskId: undefined,
+      channelOrigin: {
+        channelKind: "bot",
+        chatKind: "question",
+        senderName: "DataAgent Oncall (M4 Mac Studio)",
+        trust: "guest",
+      },
+    });
   });
 
   it("strips mentioned_bots and bot_room envelopes cleanly", () => {
