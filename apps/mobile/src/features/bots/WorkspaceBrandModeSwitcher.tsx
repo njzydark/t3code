@@ -40,6 +40,7 @@ export function WorkspaceBrandModeSwitcher(props: {
           setMode(next);
         }
       }}
+      style={{ alignSelf: "flex-start", flexShrink: 1 }}
     >
       <Pressable
         accessibilityHint={gt`Switch between T3 Code and T3 Bot`}
@@ -48,13 +49,11 @@ export function WorkspaceBrandModeSwitcher(props: {
           (mode === "bot" ? gt`T3 Bot, switch workspace` : gt`T3 Code, switch workspace`)
         }
         accessibilityRole="button"
-        className="flex-row items-center"
-        hitSlop={8}
+        className="flex-row items-center self-start"
       >
         <CompactBrandTitle
           accessibilityLabel={props.accessibilityLabel}
           allowFontScaling={props.allowFontScaling}
-          fit={props.fit}
           mode={mode}
           trailing={
             <SymbolView

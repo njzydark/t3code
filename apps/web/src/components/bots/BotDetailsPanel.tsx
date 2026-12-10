@@ -5,13 +5,14 @@ import {
   type ScopedBotCollaboration,
   type ScopedBotProfile,
 } from "@t3tools/client-runtime/state/bots";
-import type {
-  BotDispatchedThreadSummary,
-  EnvironmentId,
-  RuntimeMode,
-  ScopedThreadRef,
-  ServerProvider,
-  ThreadId,
+import {
+  resolveEnvironmentMachineKind,
+  type BotDispatchedThreadSummary,
+  type EnvironmentId,
+  type RuntimeMode,
+  type ScopedThreadRef,
+  type ServerProvider,
+  type ThreadId,
 } from "@t3tools/contracts";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { useNavigate } from "@tanstack/react-router";
@@ -25,6 +26,8 @@ import {
   FileTextIcon,
   Link2OffIcon,
   MessageSquareIcon,
+  PencilIcon,
+  PlayIcon,
   PlusIcon,
   RadioIcon,
   SettingsIcon,
@@ -46,10 +49,11 @@ import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { formatRelativeTime } from "../../timestampFormat";
+import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { ThreadHoverCardPopup } from "../ThreadHoverCard";
-import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { ThreadDetailsCard } from "../chat/ThreadDetailsCard";
 import { ThreadDetailsControl } from "../chat/ThreadDetailsControl";
+import { ThreadDetailsMachineLoad } from "../chat/ThreadDetailsMachineLoad";
 import { ThreadDetailsSection } from "../chat/ThreadDetailsSection";
 import {
   ThreadRelationshipIcon,
@@ -60,15 +64,20 @@ import {
   THREAD_DETAILS_PANEL_CHEVRON_CLASS,
   THREAD_DETAILS_PANEL_ICON_CLASS,
   THREAD_DETAILS_PANEL_LABEL_CLASS,
+  THREAD_DETAILS_PANEL_LOCKED_ROW_CLASS,
   THREAD_DETAILS_PANEL_ROW_CONTENT_CLASS,
 } from "../chat/threadDetailsPanelStyles";
+import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { SectionHeaderStatus } from "../ui/collapsible-section-header";
+import { Dialog, DialogPopup } from "../ui/dialog";
 import { Spinner } from "../ui/spinner";
 import { Switch } from "../ui/switch";
+import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipTrigger } from "../ui/tooltip";
 import { BotAvatar } from "./BotAvatar";
 import { BotParentThreadSection } from "./BotParentThreadSection";
+import { BotEditorDialog } from "./BotProfileDialog";
 
 const INITIAL_VISIBLE_TASKS = 6;
 const PAGE_INCREMENT = 12;
@@ -86,6 +95,68 @@ function compactRuntimeModeLabel(gt: ReturnType<typeof useGT>, mode: RuntimeMode
     default:
       return mode;
   }
+}
+
+function isConversationRunActive(status: string | undefined): boolean {
+  return (
+    status === "queued" ||
+    status === "preparing" ||
+    status === "starting" ||
+    status === "running" ||
+    status === "waiting"
+  );
+}
+
+function BotSectionStatusBadge({
+  waitingCount,
+  runningCount,
+  failedCount,
+  totalCount,
+}: {
+  readonly waitingCount: number;
+  readonly runningCount: number;
+  readonly failedCount: number;
+  readonly totalCount: number;
+}) {
+  if (waitingCount > 0) {
+    return (
+      <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium tabular-nums text-warning-foreground">
+        <span
+          aria-hidden="true"
+          className="size-1.5 rounded-full bg-warning motion-safe:animate-status-pulse"
+        />
+        {waitingCount}
+      </span>
+    );
+  }
+  if (runningCount > 0) {
+    return (
+      <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium tabular-nums text-info">
+        <span
+          aria-hidden="true"
+          className="size-1.5 rounded-full bg-info motion-safe:animate-status-pulse"
+        />
+        {runningCount}
+      </span>
+    );
+  }
+  if (failedCount > 0) {
+    return (
+      <SectionHeaderStatus>
+        <T>
+          <Var>{failedCount}</Var> failed
+        </T>
+      </SectionHeaderStatus>
+    );
+  }
+  if (totalCount > 0) {
+    return (
+      <span className="shrink-0 text-xs font-normal tabular-nums text-muted-foreground">
+        {totalCount}
+      </span>
+    );
+  }
+  return null;
 }
 
 function BotCollaborationRow({
@@ -372,6 +443,15 @@ export function BotDetailsPanel({
   const openMainThread = useAtomCommand(botClients.openMainThread, { reportFailure: false });
   const setMirroring = useAtomCommand(botClients.setMirroring, { reportFailure: false });
   const unbindSession = useAtomCommand(botClients.unbindSession, { reportFailure: false });
+  const listWorkspaceFiles = useAtomCommand(botClients.listWorkspaceFiles, {
+    reportFailure: false,
+  });
+  const setScheduledTaskEnabled = useAtomCommand(serverEnvironment.setScheduledTaskEnabled, {
+    reportFailure: false,
+  });
+  const runScheduledTaskNow = useAtomCommand(serverEnvironment.runScheduledTaskNow, {
+    reportFailure: false,
+  });
   const activeChannelBadge = aggregatedBots.threadBadges.get(botScopedKey(environmentId, threadId));
   const activeDirectBinding =
     bot.bindings.find((binding) => binding.chatKind === "direct") ?? bot.bindings[0] ?? null;
@@ -384,6 +464,10 @@ export function BotDetailsPanel({
   const [tasksExpanded, setTasksExpanded] = useState(true);
   const [conversationsExpanded, setConversationsExpanded] = useState(false);
   const [workspaceExpanded, setWorkspaceExpanded] = useState(false);
+  const [schedulesExpanded, setSchedulesExpanded] = useState(false);
+  const [editProfileOpen, setEditProfileOpen] = useState(false);
+  const [topicFiles, setTopicFiles] = useState<ReadonlyArray<string>>([]);
+  const [runningScheduleId, setRunningScheduleId] = useState<string | null>(null);
   const scheduledTasksQuery = useEnvironmentQuery(
     serverEnvironment.scheduledTasksLive({ environmentId, input: {} }),
   );
@@ -394,6 +478,23 @@ export function BotDetailsPanel({
   const [creatingConversation, setCreatingConversation] = useState(false);
   const [visibleCollabCount, setVisibleCollabCount] = useState(INITIAL_VISIBLE_TASKS);
   const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE_TASKS);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads dynamic topic files (such as memory-archive.md) when Workspace files is expanded
+  useEffect(() => {
+    if (!workspaceExpanded) return;
+    let active = true;
+    void listWorkspaceFiles({ environmentId, input: { botId: bot.profile.id } }).then((res) => {
+      if (!active) return;
+      if (res._tag === "Success") {
+        setTopicFiles(
+          res.value.files.filter((file) => file.kind === "topic").map((file) => file.relativePath),
+        );
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [bot.profile.id, environmentId, listWorkspaceFiles, workspaceExpanded]);
 
   // Synchronize the active route when /new (e.g. from Feishu) rotates this bot's main thread.
   const prevBoundRef = useRef<{
@@ -429,6 +530,14 @@ export function BotDetailsPanel({
   const envLabelById = new Map<EnvironmentId, string>(
     environments.map((env) => [env.environmentId, env.label] as const),
   );
+  const hostEnvironment = environments.find((env) => env.environmentId === environmentId) ?? null;
+  const hostMachineKind = resolveEnvironmentMachineKind(hostEnvironment?.serverConfig ?? null);
+  const hostMachineLabel = hostEnvironment?.label ?? gt`This machine`;
+  const defaultDispatchEnvId = bot.profile.dispatchPolicy.defaultEnvironmentId;
+  const defaultDispatchEnvLabel =
+    defaultDispatchEnvId && defaultDispatchEnvId !== environmentId
+      ? (envLabelById.get(defaultDispatchEnvId) ?? String(defaultDispatchEnvId))
+      : null;
 
   const projectTitleByKey = new Map(
     projects.map((project) => [`${project.environmentId}:${project.id}`, project.title] as const),
@@ -577,6 +686,18 @@ export function BotDetailsPanel({
     if (b.id === homeThreadId && a.id !== homeThreadId) return 1;
     return Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
   });
+  const conversationsWaitingCount = botConversations.filter(
+    (conv) => conv.hasPendingApprovals || conv.hasPendingUserInput,
+  ).length;
+  const conversationsRunningCount = botConversations.filter(
+    (conv) =>
+      !conv.hasPendingApprovals &&
+      !conv.hasPendingUserInput &&
+      isConversationRunActive(conv.latestRun?.status),
+  ).length;
+  const conversationsFailedCount = botConversations.filter(
+    (conv) => conv.latestRun?.status === "failed",
+  ).length;
 
   const handleStartNewConversation = async () => {
     if (creatingConversation) return;
@@ -634,587 +755,829 @@ export function BotDetailsPanel({
     });
   };
 
+  const totalAttentionCount = waitingApprovalCount + collabWaitingCount + conversationsWaitingCount;
+  const totalRunningCount = runningCount + collabRunningCount + conversationsRunningCount;
+  const firstAttentionTask = tasks.find((task) => {
+    const targetEnv = task.targetEnvironmentId ?? environmentId;
+    const shell = shellByKey.get(`${targetEnv}:${task.childThreadId}`);
+    return (
+      task.awaitingInput ||
+      shell?.hasPendingApprovals === true ||
+      shell?.hasPendingUserInput === true
+    );
+  });
+  const firstAttentionCollab = collaborations.find((collab) => {
+    const shell = shellByKey.get(`${collab.targetEnvironmentId}:${collab.childThreadId}`);
+    return (
+      collab.awaitingInput ||
+      shell?.hasPendingApprovals === true ||
+      shell?.hasPendingUserInput === true
+    );
+  });
+  const firstAttentionConv = botConversations.find(
+    (conv) => conv.id !== threadId && (conv.hasPendingApprovals || conv.hasPendingUserInput),
+  );
+  const botAvatarState =
+    totalAttentionCount > 0 ? "alert" : totalRunningCount > 0 ? "thinking" : "idle";
+  const allWorkspaceFiles = [...BOT_WORKSPACE_FILES, ...topicFiles];
+
+  const handleRunScheduleNow = async (
+    taskId: (typeof botScheduledTasks)[number]["id"],
+    title: string,
+  ) => {
+    if (runningScheduleId !== null) return;
+    setRunningScheduleId(taskId);
+    const result = await runScheduledTaskNow({ environmentId, input: { id: taskId } });
+    setRunningScheduleId(null);
+    if (result._tag === "Success") {
+      toastManager.add(
+        stackedThreadToast({
+          title: gt`Started "${{ title }}"`,
+          type: "success",
+        }),
+      );
+    }
+  };
+
   return (
-    <ThreadDetailsCard
-      anchor={anchor}
-      contentKey={`bot:${bot.profile.id}:${activeChannelBadge?.binding.id ?? ""}:${collaborations.length}:${collabsExpanded ? 1 : 0}:${tasks.length}:${tasksExpanded ? 1 : 0}:${botConversations.length}:${conversationsExpanded ? 1 : 0}:${workspaceExpanded ? 1 : 0}`}
-      handle={handle}
-      threadRef={activeThreadRef}
-    >
-      {() => (
-        <>
-          {hasParentCollaboration ? (
-            <BotParentThreadSection
-              environmentId={environmentId}
-              separated={false}
-              threadId={threadId}
-            />
-          ) : null}
+    <>
+      <ThreadDetailsCard
+        anchor={anchor}
+        contentKey={`bot:${bot.profile.id}:${hostMachineLabel}:${activeChannelBadge?.binding.id ?? ""}:${collaborations.length}:${collabsExpanded ? 1 : 0}:${tasks.length}:${tasksExpanded ? 1 : 0}:${botConversations.length}:${conversationsRunningCount}:${conversationsWaitingCount}:${conversationsExpanded ? 1 : 0}:${workspaceExpanded ? 1 : 0}:${topicFiles.length}:${schedulesExpanded ? 1 : 0}:${botScheduledTasks.length}`}
+        handle={handle}
+        threadRef={activeThreadRef}
+      >
+        {() => (
+          <>
+            {hasParentCollaboration ? (
+              <BotParentThreadSection
+                environmentId={environmentId}
+                separated={false}
+                threadId={threadId}
+              />
+            ) : null}
 
-          <ThreadDetailsSection
-            headingId="bot-details-config-heading"
-            separated={hasParentCollaboration}
-            showHeading={false}
-            title={gt`Bot configuration`}
-          >
-            <Tooltip>
-              <TooltipTrigger
-                delay={250}
-                render={
-                  <ThreadDetailsControl
-                    aria-label={gt`Configure bot`}
-                    onClick={() => void navigate({ to: "/settings/bots" })}
-                  />
-                }
-              >
-                {botProvider ? (
-                  <ProviderInstanceIcon
-                    className={THREAD_DETAILS_PANEL_ICON_CLASS}
-                    displayName={botProvider.displayName ?? botProvider.instanceId}
-                    driverKind={botProvider.driver}
-                  />
-                ) : (
-                  <BotIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
-                )}
-                <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "min-w-0 flex-1 truncate")}>
-                  {modelLabel}
-                </span>
-                <SettingsIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground/75" />
-              </TooltipTrigger>
-              <ThreadHoverCardPopup>
-                <span className="block font-medium">{modelLabel}</span>
-                <span className="block text-muted-foreground">
-                  <T>Configure bot model, thinking effort &amp; dispatch policy</T>
-                </span>
-              </ThreadHoverCardPopup>
-            </Tooltip>
-
-            <Tooltip>
-              <TooltipTrigger
-                delay={250}
-                render={
-                  <ThreadDetailsControl
-                    aria-label={gt`Manage bot channels`}
-                    onClick={() =>
-                      void navigate({
-                        to: "/settings/bots",
-                        hash: "bots-channels",
-                      })
-                    }
-                  />
-                }
-              >
-                <RadioIcon
-                  aria-hidden
-                  className={cn(
-                    "size-4 shrink-0",
-                    connectedChannels > 0 ? "text-success" : "text-muted-foreground",
-                  )}
-                />
-                <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "min-w-0 flex-1 truncate")}>
-                  {totalChannels === 0 ? (
-                    <T>App only</T>
-                  ) : (
-                    <T>
-                      <Var>{connectedChannels}</Var>/<Var>{totalChannels}</Var> online
-                    </T>
-                  )}
-                </span>
-                <span className="shrink-0 text-2xs font-normal text-muted-foreground">
-                  {compactRuntimeModeLabel(gt, bot.profile.maxRuntimeMode)}
-                </span>
-              </TooltipTrigger>
-              <ThreadHoverCardPopup>
-                <span className="block font-medium">
-                  {totalChannels === 0 ? (
-                    <T>App only</T>
-                  ) : (
-                    <T>
-                      <Var>{connectedChannels}</Var>/<Var>{totalChannels}</Var> channels connected
-                    </T>
-                  )}
-                </span>
-                <span className="block text-muted-foreground">
-                  <T>Manage channel plugins or permissions in Bot settings</T>
-                </span>
-              </ThreadHoverCardPopup>
-            </Tooltip>
-
-            {activeChannelBadge ? (
+            <ThreadDetailsSection
+              headingId="bot-details-config-heading"
+              separated={hasParentCollaboration}
+              showHeading={false}
+              title={gt`Bot configuration`}
+            >
               <div
                 className={cn(
-                  "flex h-8 items-center gap-2 text-sm text-foreground",
+                  "flex items-center gap-2.5 py-1.5",
                   THREAD_DETAILS_PANEL_ROW_CONTENT_CLASS,
                 )}
               >
-                <ArrowLeftRightIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
-                <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "min-w-0 flex-1 truncate")}>
-                  <T>
-                    Mirror to <Var>{activeChannelBadge.channelName}</Var>
-                  </T>
-                </span>
-                <Switch
-                  aria-label={gt`Mirror replies to ${{ channel: activeChannelBadge.channelName }}`}
-                  checked={activeChannelBadge.binding.mirrorClientTurns}
-                  onCheckedChange={(checked) =>
-                    void setMirroring({
-                      environmentId,
-                      input: {
-                        bindingId: activeChannelBadge.binding.id,
-                        mirrorClientTurns: checked,
-                      },
-                    })
-                  }
+                <BotAvatar
+                  avatar={bot.profile.avatar}
+                  className="shrink-0"
+                  size={26}
+                  state={botAvatarState}
                 />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className="truncate text-sm font-medium text-foreground">
+                      {bot.profile.name}
+                    </span>
+                    {totalAttentionCount > 0 ? (
+                      <Badge size="sm" variant="warning">
+                        {totalAttentionCount}
+                      </Badge>
+                    ) : totalRunningCount > 0 ? (
+                      <Badge size="sm" variant="info">
+                        {totalRunningCount}
+                      </Badge>
+                    ) : null}
+                  </div>
+                  <div className="flex items-center gap-1.5 text-2xs text-muted-foreground">
+                    <span className="truncate">{modelLabel}</span>
+                    <span>·</span>
+                    <span className="shrink-0">
+                      {compactRuntimeModeLabel(gt, bot.profile.maxRuntimeMode)}
+                    </span>
+                  </div>
+                </div>
                 <Tooltip>
                   <TooltipTrigger
                     delay={250}
                     render={
                       <Button
-                        aria-label={gt`Unbind ${{ channel: activeChannelBadge.channelName }}`}
-                        onClick={() =>
-                          void unbindSession({
-                            environmentId,
-                            input: { bindingId: activeChannelBadge.binding.id },
-                          })
-                        }
+                        aria-label={gt`Edit bot`}
+                        onClick={() => setEditProfileOpen(true)}
                         size="icon-xs"
                         variant="ghost"
                       />
                     }
                   >
-                    <Link2OffIcon className="size-3.5 text-muted-foreground" />
+                    <PencilIcon className="size-3.5 text-muted-foreground" />
                   </TooltipTrigger>
                   <ThreadHoverCardPopup>
                     <span className="block font-medium">
-                      <T>Unbind channel from this chat</T>
+                      <T>Edit bot</T>
                     </span>
                     <span className="block text-muted-foreground">
-                      <T>The next message from IM will rebind cleanly</T>
+                      <T>Update model, role instructions, or dispatch policy</T>
                     </span>
                   </ThreadHoverCardPopup>
                 </Tooltip>
               </div>
-            ) : null}
-          </ThreadDetailsSection>
 
-          {collaborations.length > 0 ? (
-            <ThreadDetailsSection
-              data-bot-collaborations-panel=""
-              headingId="bot-details-collaborations-heading"
-              showHeading={false}
-              title={gt`Collaborations`}
-            >
-              <ThreadDetailsControl
-                aria-expanded={collabsExpanded}
-                onClick={() => setCollabsExpandedOverride(!collabsExpanded)}
-              >
-                <ArrowLeftRightIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
-                <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "min-w-0 flex-1 truncate")}>
-                  <T>Collaborations</T>
-                </span>
-                {collabWaitingCount > 0 ? (
-                  <SectionHeaderStatus>
-                    <span className="text-warning-foreground">
-                      <T>
-                        <Var>{collabWaitingCount}</Var> waiting
-                      </T>
-                    </span>
-                  </SectionHeaderStatus>
-                ) : collabRunningCount > 0 ? (
-                  <SectionHeaderStatus>
-                    <T>
-                      <Var>{collabRunningCount}</Var> running
-                    </T>
-                  </SectionHeaderStatus>
-                ) : collabFailedCount > 0 ? (
-                  <SectionHeaderStatus>
-                    <T>
-                      <Var>{collabFailedCount}</Var> failed
-                    </T>
-                  </SectionHeaderStatus>
-                ) : (
-                  <span className="shrink-0 text-xs font-normal tabular-nums text-muted-foreground">
-                    {collaborations.length}
-                  </span>
-                )}
-                <ChevronDownIcon
-                  aria-hidden
-                  className={cn(
-                    THREAD_DETAILS_PANEL_CHEVRON_CLASS,
-                    "transition-transform",
-                    !collabsExpanded && "-rotate-90",
-                  )}
-                />
-              </ThreadDetailsControl>
-
-              {collabsExpanded ? (
-                <>
-                  <ul
-                    aria-label={gt`Collaborations`}
-                    className="m-0 max-h-[15rem] list-none overflow-y-auto p-0"
-                  >
-                    {visibleCollaborations.map((collab) => {
-                      const shell = shellByKey.get(
-                        `${collab.targetEnvironmentId}:${collab.childThreadId}`,
-                      );
-                      const effectiveStatus = resolveEffectiveStatus(
-                        collab.status,
-                        collab.targetEnvironmentId,
-                        collab.childThreadId,
-                      );
-                      return (
-                        <BotCollaborationRow
-                          activeThreadRef={activeThreadRef}
-                          collab={collab}
-                          effectiveStatus={effectiveStatus}
-                          envLabelById={envLabelById}
-                          environmentId={environmentId}
-                          key={`${collab.direction}:${collab.targetEnvironmentId}:${collab.childThreadId}`}
-                          onOpenLocalCollab={openCollaboration}
-                          resolvedTitle={resolvedTitles[collab.childThreadId]}
-                          shell={shell}
-                        />
-                      );
-                    })}
-                  </ul>
-                  {hiddenCollabCount > 0 ? (
-                    <button
-                      className={`flex h-8 w-full cursor-pointer items-center rounded-lg ${THREAD_DETAILS_PANEL_ROW_CONTENT_CLASS} text-sm font-medium text-muted-foreground/70 hover:bg-black/[0.055] hover:text-foreground/80 dark:hover:bg-white/[0.075]`}
-                      onClick={() => setVisibleCollabCount((count) => count + PAGE_INCREMENT)}
-                      type="button"
-                    >
-                      <PlusIcon aria-hidden className="size-4 shrink-0" />
-                      <T>
-                        Show <Var>{Math.min(hiddenCollabCount, PAGE_INCREMENT)}</Var> more
-                      </T>
-                    </button>
-                  ) : null}
-                </>
-              ) : null}
-            </ThreadDetailsSection>
-          ) : null}
-
-          {tasks.length > 0 ? (
-            <ThreadDetailsSection
-              data-thread-relationships-panel=""
-              headingId="bot-details-dispatched-heading"
-              showHeading={false}
-              title={gt`Dispatched tasks`}
-            >
-              <ThreadDetailsControl
-                aria-expanded={tasksExpanded}
-                onClick={() => setTasksExpanded((prev) => !prev)}
-              >
-                <BotIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
-                <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "min-w-0 flex-1 truncate")}>
-                  <T>Dispatched tasks</T>
-                </span>
-                {waitingApprovalCount > 0 ? (
-                  <SectionHeaderStatus>
-                    <span className="text-warning-foreground">
-                      <T>
-                        <Var>{waitingApprovalCount}</Var> waiting
-                      </T>
-                    </span>
-                  </SectionHeaderStatus>
-                ) : runningCount > 0 ? (
-                  <SectionHeaderStatus>
-                    <T>
-                      <Var>{runningCount}</Var> running
-                    </T>
-                  </SectionHeaderStatus>
-                ) : failedCount > 0 ? (
-                  <SectionHeaderStatus>
-                    <T>
-                      <Var>{failedCount}</Var> failed
-                    </T>
-                  </SectionHeaderStatus>
-                ) : (
-                  <span className="shrink-0 text-xs font-normal tabular-nums text-muted-foreground">
-                    {tasks.length}
-                  </span>
-                )}
-                <ChevronDownIcon
-                  aria-hidden
-                  className={cn(
-                    THREAD_DETAILS_PANEL_CHEVRON_CLASS,
-                    "transition-transform",
-                    !tasksExpanded && "-rotate-90",
-                  )}
-                />
-              </ThreadDetailsControl>
-
-              {tasksExpanded ? (
-                <>
-                  <ul
-                    aria-label={gt`Dispatched tasks`}
-                    className="m-0 max-h-[15rem] list-none overflow-y-auto p-0"
-                  >
-                    {visibleTasks.map((task) => {
-                      const targetEnv = task.targetEnvironmentId ?? environmentId;
-                      const shell = shellByKey.get(`${targetEnv}:${task.childThreadId}`);
-                      const effectiveStatus = resolveEffectiveStatus(
-                        task.status,
-                        targetEnv,
-                        task.childThreadId,
-                      );
-                      const envProviders = providersByEnv.get(targetEnv) ?? [];
-                      const provider = shell
-                        ? envProviders.find(
-                            (entry) => entry.instanceId === shell.modelSelection.instanceId,
-                          )
-                        : undefined;
-
-                      return (
-                        <BotDispatchedTaskRow
-                          activeThreadRef={activeThreadRef}
-                          effectiveStatus={effectiveStatus}
-                          envLabelById={envLabelById}
-                          environmentId={environmentId}
-                          key={task.childThreadId}
-                          onOpenLocalTask={openTask}
-                          projectTitle={projectTitleByKey.get(
-                            `${targetEnv}:${task.targetProjectId}`,
-                          )}
-                          provider={provider}
-                          resolvedTitle={resolvedTitles[task.childThreadId]}
-                          shell={shell}
-                          task={task}
-                        />
-                      );
-                    })}
-                  </ul>
-                  {hiddenCount > 0 ? (
-                    <button
-                      className={`flex h-8 w-full cursor-pointer items-center rounded-lg ${THREAD_DETAILS_PANEL_ROW_CONTENT_CLASS} text-sm font-medium text-muted-foreground/70 hover:bg-black/[0.055] hover:text-foreground/80 dark:hover:bg-white/[0.075]`}
-                      onClick={() => setVisibleCount((count) => count + PAGE_INCREMENT)}
-                      type="button"
-                    >
-                      <PlusIcon aria-hidden className="size-4 shrink-0" />
-                      <T>
-                        Show <Var>{Math.min(hiddenCount, PAGE_INCREMENT)}</Var> more
-                      </T>
-                    </button>
-                  ) : null}
-                </>
-              ) : null}
-            </ThreadDetailsSection>
-          ) : null}
-
-          <ThreadDetailsSection
-            headingId="bot-details-conversations-heading"
-            showHeading={false}
-            title={gt`Conversations`}
-          >
-            <ThreadDetailsControl
-              aria-expanded={conversationsExpanded}
-              onClick={() => setConversationsExpanded((prev) => !prev)}
-            >
-              <MessageSquareIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
-              <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "min-w-0 flex-1 truncate")}>
-                <T>Conversations</T>
-              </span>
-              {botConversations.length > 0 ? (
-                <span className="shrink-0 text-xs font-normal tabular-nums text-muted-foreground">
-                  {botConversations.length}
-                </span>
-              ) : null}
-              <ChevronDownIcon
-                aria-hidden
-                className={cn(
-                  THREAD_DETAILS_PANEL_CHEVRON_CLASS,
-                  "transition-transform",
-                  !conversationsExpanded && "-rotate-90",
-                )}
-              />
-            </ThreadDetailsControl>
-
-            {conversationsExpanded ? (
-              <>
-                <ul
-                  aria-label={gt`Bot conversations`}
-                  className="m-0 max-h-[13rem] list-none overflow-y-auto p-0"
+              {totalAttentionCount > 0 &&
+              (firstAttentionTask || firstAttentionCollab || firstAttentionConv) ? (
+                <ThreadDetailsControl
+                  onClick={() => {
+                    if (firstAttentionTask) {
+                      openTask(firstAttentionTask, "panel");
+                    } else if (firstAttentionCollab) {
+                      openCollaboration(firstAttentionCollab, "panel");
+                    } else if (firstAttentionConv) {
+                      useSidebarWorkspaceModeStore.getState().setMode("bot");
+                      void navigate({
+                        to: "/$environmentId/$threadId",
+                        params: buildThreadRouteParams(
+                          scopeThreadRef(environmentId, firstAttentionConv.id),
+                        ),
+                      });
+                    }
+                  }}
                 >
-                  {botConversations.map((conv) => {
-                    const isCurrent = conv.id === threadId;
-                    const convBinding = bindingByThreadId.get(conv.id);
-                    const isHome = conv.id === homeThreadId;
-                    const relTime = formatRelativeTime(conv.updatedAt, undefined, messages)?.value;
-                    const label =
-                      conv.title.trim().length > 0 && conv.title !== bot.profile.name
-                        ? conv.title
-                        : conv.latestRun !== null
-                          ? bot.profile.name
-                          : gt`New topic`;
-                    return (
-                      <li key={conv.id}>
+                  <ShieldAlertIcon aria-hidden className="size-4 shrink-0 text-warning" />
+                  <span
+                    className={cn(
+                      THREAD_DETAILS_PANEL_LABEL_CLASS,
+                      "min-w-0 flex-1 truncate font-medium text-warning-foreground",
+                    )}
+                  >
+                    <T>
+                      <Var>{totalAttentionCount}</Var> task waiting for input
+                    </T>
+                  </span>
+                  <span className="shrink-0 text-2xs text-warning-foreground/80">
+                    <T>Review</T>
+                  </span>
+                </ThreadDetailsControl>
+              ) : null}
+
+              <Tooltip>
+                <TooltipTrigger
+                  delay={250}
+                  render={
+                    <span
+                      className={cn(
+                        "inline-flex min-w-0 max-w-full items-center gap-2 text-sm text-foreground/85",
+                        THREAD_DETAILS_PANEL_LOCKED_ROW_CLASS,
+                      )}
+                    />
+                  }
+                >
+                  <EnvironmentMachineIcon
+                    aria-hidden
+                    className={cn(THREAD_DETAILS_PANEL_ICON_CLASS, "-mx-px size-4.5")}
+                    kind={hostMachineKind}
+                  />
+                  <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "min-w-0 flex-1 truncate")}>
+                    {hostMachineLabel}
+                  </span>
+                  {defaultDispatchEnvLabel ? (
+                    <span className="max-w-24 shrink-0 truncate text-2xs text-muted-foreground">
+                      → {defaultDispatchEnvLabel}
+                    </span>
+                  ) : null}
+                </TooltipTrigger>
+                <ThreadHoverCardPopup>
+                  <span className="block font-medium">{hostMachineLabel}</span>
+                  <span className="block text-muted-foreground">
+                    {defaultDispatchEnvLabel ? (
+                      <T>
+                        Host machine · Dispatches coding tasks to{" "}
+                        <Var>{defaultDispatchEnvLabel}</Var>
+                      </T>
+                    ) : (
+                      <T>Host machine running this bot&apos;s workspace</T>
+                    )}
+                  </span>
+                </ThreadHoverCardPopup>
+              </Tooltip>
+
+              <Tooltip>
+                <TooltipTrigger
+                  delay={250}
+                  render={
+                    <ThreadDetailsControl
+                      aria-label={gt`Manage bot channels`}
+                      onClick={() =>
+                        void navigate({
+                          to: "/settings/bots",
+                          hash: "bots-channels",
+                        })
+                      }
+                    />
+                  }
+                >
+                  <RadioIcon
+                    aria-hidden
+                    className={cn(
+                      "size-4 shrink-0",
+                      connectedChannels > 0 ? "text-success" : "text-muted-foreground",
+                    )}
+                  />
+                  <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "min-w-0 flex-1 truncate")}>
+                    {totalChannels === 0 ? (
+                      <T>App only</T>
+                    ) : (
+                      <T>
+                        <Var>{connectedChannels}</Var>/<Var>{totalChannels}</Var> online
+                      </T>
+                    )}
+                  </span>
+                  <SettingsIcon
+                    aria-hidden
+                    className="size-3.5 shrink-0 text-muted-foreground/75"
+                  />
+                </TooltipTrigger>
+                <ThreadHoverCardPopup>
+                  <span className="block font-medium">
+                    {totalChannels === 0 ? (
+                      <T>App only</T>
+                    ) : (
+                      <T>
+                        <Var>{connectedChannels}</Var>/<Var>{totalChannels}</Var> channels connected
+                      </T>
+                    )}
+                  </span>
+                  <span className="block text-muted-foreground">
+                    <T>Manage channel plugins or permissions in Bot settings</T>
+                  </span>
+                </ThreadHoverCardPopup>
+              </Tooltip>
+
+              {activeChannelBadge ? (
+                <div
+                  className={cn(
+                    "flex h-8 items-center gap-2 text-sm text-foreground",
+                    THREAD_DETAILS_PANEL_ROW_CONTENT_CLASS,
+                  )}
+                >
+                  <ArrowLeftRightIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
+                  <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "min-w-0 flex-1 truncate")}>
+                    <T>
+                      Mirror to <Var>{activeChannelBadge.channelName}</Var>
+                    </T>
+                  </span>
+                  <Switch
+                    aria-label={gt`Mirror replies to ${{ channel: activeChannelBadge.channelName }}`}
+                    checked={activeChannelBadge.binding.mirrorClientTurns}
+                    onCheckedChange={(checked) =>
+                      void setMirroring({
+                        environmentId,
+                        input: {
+                          bindingId: activeChannelBadge.binding.id,
+                          mirrorClientTurns: checked,
+                        },
+                      })
+                    }
+                  />
+                  <Tooltip>
+                    <TooltipTrigger
+                      delay={250}
+                      render={
+                        <Button
+                          aria-label={gt`Unbind ${{ channel: activeChannelBadge.channelName }}`}
+                          onClick={() =>
+                            void unbindSession({
+                              environmentId,
+                              input: { bindingId: activeChannelBadge.binding.id },
+                            })
+                          }
+                          size="icon-xs"
+                          variant="ghost"
+                        />
+                      }
+                    >
+                      <Link2OffIcon className="size-3.5 text-muted-foreground" />
+                    </TooltipTrigger>
+                    <ThreadHoverCardPopup>
+                      <span className="block font-medium">
+                        <T>Unbind channel from this chat</T>
+                      </span>
+                      <span className="block text-muted-foreground">
+                        <T>The next message from IM will rebind cleanly</T>
+                      </span>
+                    </ThreadHoverCardPopup>
+                  </Tooltip>
+                </div>
+              ) : null}
+            </ThreadDetailsSection>
+
+            {collaborations.length > 0 ? (
+              <ThreadDetailsSection
+                data-bot-collaborations-panel=""
+                headingId="bot-details-collaborations-heading"
+                showHeading={false}
+                title={gt`Collaborations`}
+              >
+                <ThreadDetailsControl
+                  aria-expanded={collabsExpanded}
+                  onClick={() => setCollabsExpandedOverride(!collabsExpanded)}
+                >
+                  <ArrowLeftRightIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
+                  <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "min-w-0 flex-1 truncate")}>
+                    <T>Collaborations</T>
+                  </span>
+                  <BotSectionStatusBadge
+                    failedCount={collabFailedCount}
+                    runningCount={collabRunningCount}
+                    totalCount={collaborations.length}
+                    waitingCount={collabWaitingCount}
+                  />
+                  <ChevronDownIcon
+                    aria-hidden
+                    className={cn(
+                      THREAD_DETAILS_PANEL_CHEVRON_CLASS,
+                      "transition-transform",
+                      !collabsExpanded && "-rotate-90",
+                    )}
+                  />
+                </ThreadDetailsControl>
+
+                {collabsExpanded ? (
+                  <>
+                    <ul
+                      aria-label={gt`Collaborations`}
+                      className="m-0 max-h-[15rem] list-none overflow-y-auto p-0"
+                    >
+                      {visibleCollaborations.map((collab) => {
+                        const shell = shellByKey.get(
+                          `${collab.targetEnvironmentId}:${collab.childThreadId}`,
+                        );
+                        const effectiveStatus = resolveEffectiveStatus(
+                          collab.status,
+                          collab.targetEnvironmentId,
+                          collab.childThreadId,
+                        );
+                        return (
+                          <BotCollaborationRow
+                            activeThreadRef={activeThreadRef}
+                            collab={collab}
+                            effectiveStatus={effectiveStatus}
+                            envLabelById={envLabelById}
+                            environmentId={environmentId}
+                            key={`${collab.direction}:${collab.targetEnvironmentId}:${collab.childThreadId}`}
+                            onOpenLocalCollab={openCollaboration}
+                            resolvedTitle={resolvedTitles[collab.childThreadId]}
+                            shell={shell}
+                          />
+                        );
+                      })}
+                    </ul>
+                    {hiddenCollabCount > 0 ? (
+                      <button
+                        className={`flex h-8 w-full cursor-pointer items-center rounded-lg ${THREAD_DETAILS_PANEL_ROW_CONTENT_CLASS} text-sm font-medium text-muted-foreground/70 hover:bg-black/[0.055] hover:text-foreground/80 dark:hover:bg-white/[0.075]`}
+                        onClick={() => setVisibleCollabCount((count) => count + PAGE_INCREMENT)}
+                        type="button"
+                      >
+                        <PlusIcon aria-hidden className="size-4 shrink-0" />
+                        <T>
+                          Show <Var>{Math.min(hiddenCollabCount, PAGE_INCREMENT)}</Var> more
+                        </T>
+                      </button>
+                    ) : null}
+                  </>
+                ) : null}
+              </ThreadDetailsSection>
+            ) : null}
+
+            {tasks.length > 0 ? (
+              <ThreadDetailsSection
+                data-thread-relationships-panel=""
+                headingId="bot-details-dispatched-heading"
+                showHeading={false}
+                title={gt`Dispatched tasks`}
+              >
+                <ThreadDetailsControl
+                  aria-expanded={tasksExpanded}
+                  onClick={() => setTasksExpanded((prev) => !prev)}
+                >
+                  <BotIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
+                  <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "min-w-0 flex-1 truncate")}>
+                    <T>Dispatched tasks</T>
+                  </span>
+                  <BotSectionStatusBadge
+                    failedCount={failedCount}
+                    runningCount={runningCount}
+                    totalCount={tasks.length}
+                    waitingCount={waitingApprovalCount}
+                  />
+                  <ChevronDownIcon
+                    aria-hidden
+                    className={cn(
+                      THREAD_DETAILS_PANEL_CHEVRON_CLASS,
+                      "transition-transform",
+                      !tasksExpanded && "-rotate-90",
+                    )}
+                  />
+                </ThreadDetailsControl>
+
+                {tasksExpanded ? (
+                  <>
+                    <ul
+                      aria-label={gt`Dispatched tasks`}
+                      className="m-0 max-h-[15rem] list-none overflow-y-auto p-0"
+                    >
+                      {visibleTasks.map((task) => {
+                        const targetEnv = task.targetEnvironmentId ?? environmentId;
+                        const shell = shellByKey.get(`${targetEnv}:${task.childThreadId}`);
+                        const effectiveStatus = resolveEffectiveStatus(
+                          task.status,
+                          targetEnv,
+                          task.childThreadId,
+                        );
+                        const envProviders = providersByEnv.get(targetEnv) ?? [];
+                        const provider = shell
+                          ? envProviders.find(
+                              (entry) => entry.instanceId === shell.modelSelection.instanceId,
+                            )
+                          : undefined;
+
+                        return (
+                          <BotDispatchedTaskRow
+                            activeThreadRef={activeThreadRef}
+                            effectiveStatus={effectiveStatus}
+                            envLabelById={envLabelById}
+                            environmentId={environmentId}
+                            key={task.childThreadId}
+                            onOpenLocalTask={openTask}
+                            projectTitle={projectTitleByKey.get(
+                              `${targetEnv}:${task.targetProjectId}`,
+                            )}
+                            provider={provider}
+                            resolvedTitle={resolvedTitles[task.childThreadId]}
+                            shell={shell}
+                            task={task}
+                          />
+                        );
+                      })}
+                    </ul>
+                    {hiddenCount > 0 ? (
+                      <button
+                        className={`flex h-8 w-full cursor-pointer items-center rounded-lg ${THREAD_DETAILS_PANEL_ROW_CONTENT_CLASS} text-sm font-medium text-muted-foreground/70 hover:bg-black/[0.055] hover:text-foreground/80 dark:hover:bg-white/[0.075]`}
+                        onClick={() => setVisibleCount((count) => count + PAGE_INCREMENT)}
+                        type="button"
+                      >
+                        <PlusIcon aria-hidden className="size-4 shrink-0" />
+                        <T>
+                          Show <Var>{Math.min(hiddenCount, PAGE_INCREMENT)}</Var> more
+                        </T>
+                      </button>
+                    ) : null}
+                  </>
+                ) : null}
+              </ThreadDetailsSection>
+            ) : null}
+
+            <ThreadDetailsSection
+              headingId="bot-details-conversations-heading"
+              showHeading={false}
+              title={gt`Conversations`}
+            >
+              <ThreadDetailsControl
+                aria-expanded={conversationsExpanded}
+                onClick={() => setConversationsExpanded((prev) => !prev)}
+              >
+                <MessageSquareIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
+                <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "min-w-0 flex-1 truncate")}>
+                  <T>Conversations</T>
+                </span>
+                <BotSectionStatusBadge
+                  failedCount={conversationsFailedCount}
+                  runningCount={conversationsRunningCount}
+                  totalCount={botConversations.length}
+                  waitingCount={conversationsWaitingCount}
+                />
+                <ChevronDownIcon
+                  aria-hidden
+                  className={cn(
+                    THREAD_DETAILS_PANEL_CHEVRON_CLASS,
+                    "transition-transform",
+                    !conversationsExpanded && "-rotate-90",
+                  )}
+                />
+              </ThreadDetailsControl>
+
+              {conversationsExpanded ? (
+                <>
+                  <ul
+                    aria-label={gt`Bot conversations`}
+                    className="m-0 max-h-[13rem] list-none overflow-y-auto p-0"
+                  >
+                    {botConversations.map((conv) => {
+                      const isCurrent = conv.id === threadId;
+                      const convBinding = bindingByThreadId.get(conv.id);
+                      const isHome = conv.id === homeThreadId;
+                      const relTime = formatRelativeTime(
+                        conv.updatedAt,
+                        undefined,
+                        messages,
+                      )?.value;
+                      const convWaiting = conv.hasPendingApprovals || conv.hasPendingUserInput;
+                      const convRunning =
+                        !convWaiting && isConversationRunActive(conv.latestRun?.status);
+                      const convFailed =
+                        !convWaiting && !convRunning && conv.latestRun?.status === "failed";
+                      const label =
+                        conv.title.trim().length > 0 && conv.title !== bot.profile.name
+                          ? conv.title
+                          : conv.latestRun !== null
+                            ? bot.profile.name
+                            : gt`New topic`;
+                      return (
+                        <li key={conv.id}>
+                          <ThreadDetailsControl
+                            aria-current={isCurrent ? "page" : undefined}
+                            onClick={() => {
+                              if (isCurrent) return;
+                              useSidebarWorkspaceModeStore.getState().setMode("bot");
+                              void navigate({
+                                to: "/$environmentId/$threadId",
+                                params: buildThreadRouteParams(
+                                  scopeThreadRef(environmentId, conv.id),
+                                ),
+                              });
+                            }}
+                          >
+                            <span className="relative inline-flex size-4 shrink-0 items-center justify-center">
+                              {isCurrent ? (
+                                <CheckIcon aria-hidden className="size-3.5 shrink-0 text-primary" />
+                              ) : (
+                                <MessageSquareIcon
+                                  aria-hidden
+                                  className="size-3.5 shrink-0 text-muted-foreground/75"
+                                />
+                              )}
+                              {convWaiting || convRunning || convFailed ? (
+                                <span
+                                  aria-hidden="true"
+                                  className={cn(
+                                    "absolute -right-0.5 -bottom-0.5 size-2 rounded-full border-2 border-card",
+                                    convWaiting
+                                      ? "bg-warning motion-safe:animate-status-pulse"
+                                      : convRunning
+                                        ? "bg-info motion-safe:animate-status-pulse"
+                                        : "bg-destructive",
+                                  )}
+                                />
+                              ) : null}
+                            </span>
+                            <span
+                              className={cn(
+                                THREAD_DETAILS_PANEL_LABEL_CLASS,
+                                "min-w-0 flex-1 truncate",
+                                isCurrent && "font-medium",
+                              )}
+                            >
+                              {label}
+                            </span>
+                            <span className="flex shrink-0 items-center gap-1.5 text-2xs font-normal text-muted-foreground tabular-nums">
+                              {convBinding ? (
+                                <>
+                                  <span
+                                    aria-label={gt`Synced with IM channel`}
+                                    className="size-1.5 rounded-full bg-success"
+                                  />
+                                  <span>
+                                    {convBinding.chatKind === "group" ? gt`Group` : gt`Home`}
+                                  </span>
+                                </>
+                              ) : isHome ? (
+                                <span className="font-medium text-foreground/70">{gt`Home`}</span>
+                              ) : null}
+                              {relTime ?? ""}
+                            </span>
+                          </ThreadDetailsControl>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  <Tooltip>
+                    <TooltipTrigger
+                      delay={250}
+                      render={
                         <ThreadDetailsControl
-                          aria-current={isCurrent ? "page" : undefined}
-                          onClick={() => {
-                            if (isCurrent) return;
-                            useSidebarWorkspaceModeStore.getState().setMode("bot");
-                            void navigate({
-                              to: "/$environmentId/$threadId",
-                              params: buildThreadRouteParams(
-                                scopeThreadRef(environmentId, conv.id),
-                              ),
-                            });
-                          }}
-                        >
-                          {isCurrent ? (
-                            <CheckIcon aria-hidden className="size-3.5 shrink-0 text-primary" />
-                          ) : (
-                            <MessageSquareIcon
-                              aria-hidden
-                              className="size-3.5 shrink-0 text-muted-foreground/75"
-                            />
+                          disabled={creatingConversation}
+                          onClick={() => void handleStartNewConversation()}
+                        />
+                      }
+                    >
+                      <PlusIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+                      <span
+                        className={cn(
+                          THREAD_DETAILS_PANEL_LABEL_CLASS,
+                          "min-w-0 flex-1 truncate text-muted-foreground",
+                        )}
+                      >
+                        <T>New topic</T>
+                      </span>
+                    </TooltipTrigger>
+                    <ThreadHoverCardPopup>
+                      <span className="block font-medium">
+                        <T>Start a side chat</T>
+                      </span>
+                      <span className="block text-muted-foreground">
+                        <T>Shares this bot&apos;s memory without changing IM Home Chat</T>
+                      </span>
+                    </ThreadHoverCardPopup>
+                  </Tooltip>
+                </>
+              ) : null}
+            </ThreadDetailsSection>
+
+            <ThreadDetailsSection
+              headingId="bot-details-workspace-heading"
+              showHeading={false}
+              title={gt`Workspace files`}
+            >
+              <ThreadDetailsControl
+                aria-expanded={workspaceExpanded}
+                onClick={() => setWorkspaceExpanded((prev) => !prev)}
+              >
+                <FileTextIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
+                <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "min-w-0 flex-1 truncate")}>
+                  <T>Workspace files</T>
+                </span>
+                <span className="shrink-0 text-xs font-normal tabular-nums text-muted-foreground">
+                  {allWorkspaceFiles.length}
+                </span>
+                <ChevronDownIcon
+                  aria-hidden
+                  className={cn(
+                    THREAD_DETAILS_PANEL_CHEVRON_CLASS,
+                    "transition-transform",
+                    !workspaceExpanded && "-rotate-90",
+                  )}
+                />
+              </ThreadDetailsControl>
+
+              {workspaceExpanded ? (
+                <ul
+                  aria-label={gt`Workspace files`}
+                  className="m-0 max-h-[12rem] list-none overflow-y-auto p-0"
+                >
+                  {allWorkspaceFiles.map((fileName) => (
+                    <li key={fileName}>
+                      <ThreadDetailsControl
+                        onClick={() => {
+                          useRightPanelStore.getState().openFile(activeThreadRef, fileName);
+                        }}
+                      >
+                        <FileTextIcon
+                          aria-hidden
+                          className="size-3.5 shrink-0 text-muted-foreground/80"
+                        />
+                        <span
+                          className={cn(
+                            THREAD_DETAILS_PANEL_LABEL_CLASS,
+                            "min-w-0 flex-1 truncate font-mono text-xs",
                           )}
+                        >
+                          {fileName}
+                        </span>
+                      </ThreadDetailsControl>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </ThreadDetailsSection>
+
+            <ThreadDetailsSection
+              headingId="bot-details-schedules-heading"
+              showHeading={false}
+              title={gt`Schedules`}
+            >
+              <ThreadDetailsControl
+                aria-expanded={schedulesExpanded}
+                onClick={() => {
+                  if (botScheduledTasks.length === 0) {
+                    void navigate({ to: "/settings/scheduled-tasks" });
+                    return;
+                  }
+                  setSchedulesExpanded((prev) => !prev);
+                }}
+              >
+                <CalendarClockIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
+                <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "min-w-0 flex-1 truncate")}>
+                  <T>Schedules</T>
+                </span>
+                <span className="shrink-0 text-xs font-normal tabular-nums text-muted-foreground">
+                  {botScheduledTasks.length === 0 ? (
+                    <T>Manage</T>
+                  ) : (
+                    <T>
+                      <Var>{enabledScheduledTasksCount}</Var>/<Var>{botScheduledTasks.length}</Var>{" "}
+                      active
+                    </T>
+                  )}
+                </span>
+                {botScheduledTasks.length > 0 ? (
+                  <ChevronDownIcon
+                    aria-hidden
+                    className={cn(
+                      THREAD_DETAILS_PANEL_CHEVRON_CLASS,
+                      "transition-transform",
+                      !schedulesExpanded && "-rotate-90",
+                    )}
+                  />
+                ) : null}
+              </ThreadDetailsControl>
+
+              {schedulesExpanded && botScheduledTasks.length > 0 ? (
+                <>
+                  <ul
+                    aria-label={gt`Bot schedules`}
+                    className="m-0 max-h-[12rem] list-none overflow-y-auto p-0"
+                  >
+                    {botScheduledTasks.map((task) => {
+                      const isRunning = runningScheduleId === task.id;
+                      return (
+                        <li
+                          className={cn(
+                            "flex h-8 items-center gap-2 text-sm text-foreground",
+                            THREAD_DETAILS_PANEL_ROW_CONTENT_CLASS,
+                          )}
+                          key={task.id}
+                        >
                           <span
                             className={cn(
                               THREAD_DETAILS_PANEL_LABEL_CLASS,
                               "min-w-0 flex-1 truncate",
-                              isCurrent && "font-medium",
+                              !task.enabled && "text-muted-foreground",
                             )}
                           >
-                            {label}
+                            {task.title}
                           </span>
-                          <span className="flex shrink-0 items-center gap-1.5 text-2xs font-normal text-muted-foreground tabular-nums">
-                            {convBinding ? (
-                              <>
-                                <span
-                                  aria-label={gt`Synced with IM channel`}
-                                  className="size-1.5 rounded-full bg-success"
-                                />
-                                <span>
-                                  {convBinding.chatKind === "group" ? gt`Group` : gt`Home`}
-                                </span>
-                              </>
-                            ) : isHome ? (
-                              <span className="font-medium text-foreground/70">{gt`Home`}</span>
-                            ) : null}
-                            {relTime ?? ""}
-                          </span>
-                        </ThreadDetailsControl>
-                      </li>
-                    );
-                  })}
-                </ul>
-                <Tooltip>
-                  <TooltipTrigger
-                    delay={250}
-                    render={
-                      <ThreadDetailsControl
-                        disabled={creatingConversation}
-                        onClick={() => void handleStartNewConversation()}
-                      />
-                    }
+                          <Button
+                            aria-label={gt`Run ${{ title: task.title }} now`}
+                            disabled={runningScheduleId !== null}
+                            onClick={() => void handleRunScheduleNow(task.id, task.title)}
+                            size="icon-xs"
+                            variant="ghost"
+                          >
+                            {isRunning ? (
+                              <Spinner className="size-3" />
+                            ) : (
+                              <PlayIcon className="size-3 text-muted-foreground" />
+                            )}
+                          </Button>
+                          <Switch
+                            aria-label={gt`Toggle ${{ title: task.title }}`}
+                            checked={task.enabled}
+                            onCheckedChange={(checked) =>
+                              void setScheduledTaskEnabled({
+                                environmentId,
+                                input: { id: task.id, enabled: checked },
+                              })
+                            }
+                          />
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  <ThreadDetailsControl
+                    onClick={() => {
+                      void navigate({ to: "/settings/scheduled-tasks" });
+                    }}
                   >
-                    <PlusIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+                    <SettingsIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
                     <span
                       className={cn(
                         THREAD_DETAILS_PANEL_LABEL_CLASS,
                         "min-w-0 flex-1 truncate text-muted-foreground",
                       )}
                     >
-                      <T>New topic</T>
+                      <T>Manage schedules</T>
                     </span>
-                  </TooltipTrigger>
-                  <ThreadHoverCardPopup>
-                    <span className="block font-medium">
-                      <T>Start a side chat</T>
-                    </span>
-                    <span className="block text-muted-foreground">
-                      <T>Shares this bot&apos;s memory without changing IM Home Chat</T>
-                    </span>
-                  </ThreadHoverCardPopup>
-                </Tooltip>
-              </>
-            ) : null}
-          </ThreadDetailsSection>
+                  </ThreadDetailsControl>
+                </>
+              ) : null}
+            </ThreadDetailsSection>
 
-          <ThreadDetailsSection
-            headingId="bot-details-workspace-heading"
-            showHeading={false}
-            title={gt`Workspace files`}
-          >
-            <ThreadDetailsControl
-              aria-expanded={workspaceExpanded}
-              onClick={() => setWorkspaceExpanded((prev) => !prev)}
-            >
-              <FileTextIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
-              <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "min-w-0 flex-1 truncate")}>
-                <T>Workspace files</T>
-              </span>
-              <span className="shrink-0 text-xs font-normal tabular-nums text-muted-foreground">
-                {BOT_WORKSPACE_FILES.length}
-              </span>
-              <ChevronDownIcon
-                aria-hidden
-                className={cn(
-                  THREAD_DETAILS_PANEL_CHEVRON_CLASS,
-                  "transition-transform",
-                  !workspaceExpanded && "-rotate-90",
-                )}
-              />
-            </ThreadDetailsControl>
+            <ThreadDetailsMachineLoad environmentId={environmentId} />
+          </>
+        )}
+      </ThreadDetailsCard>
 
-            {workspaceExpanded ? (
-              <ul aria-label={gt`Workspace files`} className="m-0 list-none p-0">
-                {BOT_WORKSPACE_FILES.map((fileName) => (
-                  <li key={fileName}>
-                    <ThreadDetailsControl
-                      onClick={() => {
-                        useRightPanelStore.getState().openFile(activeThreadRef, fileName);
-                      }}
-                    >
-                      <FileTextIcon
-                        aria-hidden
-                        className="size-3.5 shrink-0 text-muted-foreground/80"
-                      />
-                      <span
-                        className={cn(
-                          THREAD_DETAILS_PANEL_LABEL_CLASS,
-                          "min-w-0 flex-1 truncate font-mono text-xs",
-                        )}
-                      >
-                        {fileName}
-                      </span>
-                    </ThreadDetailsControl>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-          </ThreadDetailsSection>
-
-          <ThreadDetailsSection
-            headingId="bot-details-schedules-heading"
-            showHeading={false}
-            title={gt`Schedules`}
-          >
-            <ThreadDetailsControl
-              onClick={() => {
-                void navigate({ to: "/settings/scheduled-tasks" });
-              }}
-            >
-              <CalendarClockIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
-              <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "min-w-0 flex-1 truncate")}>
-                <T>Schedules</T>
-              </span>
-              <span className="shrink-0 text-xs font-normal tabular-nums text-muted-foreground">
-                {botScheduledTasks.length === 0 ? (
-                  <T>Manage</T>
-                ) : (
-                  <T>
-                    <Var>{enabledScheduledTasksCount}</Var>/<Var>{botScheduledTasks.length}</Var>{" "}
-                    active
-                  </T>
-                )}
-              </span>
-            </ThreadDetailsControl>
-          </ThreadDetailsSection>
-        </>
-      )}
-    </ThreadDetailsCard>
+      <Dialog onOpenChange={setEditProfileOpen} open={editProfileOpen}>
+        <DialogPopup className="max-w-lg">
+          {editProfileOpen ? (
+            <BotEditorDialog
+              environmentId={environmentId}
+              environments={environments}
+              onClose={() => setEditProfileOpen(false)}
+              profile={bot.profile}
+            />
+          ) : null}
+        </DialogPopup>
+      </Dialog>
+    </>
   );
 }

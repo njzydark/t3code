@@ -68,6 +68,8 @@ import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as WorkflowRuntime from "../workflows/WorkflowRuntime.ts";
 import * as BotService from "../bot/BotService.ts";
 import * as BotStore from "../bot/BotStore.ts";
+import * as BotTurnContext from "../bot/BotTurnContext.ts";
+import * as BotWorkspaceService from "../bot/BotWorkspaceService.ts";
 import * as ThreadIssueService from "./ThreadIssueService.ts";
 import * as ThreadImportService from "./ThreadImportService.ts";
 import * as ThreadLaunchService from "./ThreadLaunchService.ts";
@@ -167,6 +169,10 @@ const layerProviderSessionManagerProvided = ProviderSessionManager.layer.pipe(
 
 const layerProviderAuthServiceProvided = ProviderAuthService.layer.pipe(
   Layer.provide(layerProviderSessionManagerProvided),
+);
+
+const layerBotTurnContextProvided = BotTurnContext.layer.pipe(
+  Layer.provide(Layer.merge(BotStore.layer, BotWorkspaceService.layer)),
 );
 
 const layerRunExecutionServiceProvided = RunExecutionService.layer.pipe(
@@ -392,6 +398,8 @@ const layerBotProvided = BotService.layer.pipe(
       layerThreadLaunchProvided,
       layerThreadManagementProvided,
       layerOrchestratorProvided,
+      layerEventSink,
+      layerScheduledTaskProvided,
       ProjectionStore.layer,
       layerPeerForwardingForBots,
       PeerLinks.layer,

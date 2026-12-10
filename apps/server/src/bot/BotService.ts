@@ -10,12 +10,16 @@ import {
   type BotDeleteProfileResult,
   type BotDeleteRoomInput,
   type BotDeleteRoomResult,
+  type BotDeleteWorkspaceFileInput,
+  type BotDeleteWorkspaceFileResult,
   BotError,
   BotId,
   type BotListDeliveriesInput,
   type BotListDeliveriesResult,
   type BotListRoomMessagesInput,
   type BotListRoomMessagesResult,
+  type BotListWorkspaceFilesInput,
+  type BotListWorkspaceFilesResult,
   type BotMcpAskResult,
   type BotMcpListResult,
   type BotMcpPeerAskInput,
@@ -24,6 +28,8 @@ import {
   type BotOpenMainThreadInput,
   type BotOpenMainThreadResult,
   BotProfile,
+  type BotReadWorkspaceFileInput,
+  type BotReadWorkspaceFileResult,
   type BotResolveEscalationInput,
   type BotResolveEscalationResult,
   type BotResolvePairingInput,
@@ -49,6 +55,8 @@ import {
   type BotUpsertProfileResult,
   type BotUpsertRoomInput,
   type BotUpsertRoomResult,
+  type BotWriteWorkspaceFileInput,
+  type BotWriteWorkspaceFileResult,
   CommandId,
   DEFAULT_BOT_AVATAR,
   DEFAULT_BOT_DISPATCH_POLICY,
@@ -57,6 +65,7 @@ import {
   DEFAULT_BOT_TOOL_BINDING,
   type EnvironmentId,
   IsoDateTime,
+  type ModelSelection,
   type FeishuChannelConfig,
   type OrchestrationV2LinkOrigin,
   type ProjectId,
@@ -64,6 +73,7 @@ import {
   type RuntimeMode,
   type TelegramChannelConfig,
   type ThreadId,
+  isRuntimeModeAbove,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -87,6 +97,7 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as MilestoneHub from "../milestones/MilestoneHub.ts";
+import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
@@ -96,6 +107,7 @@ import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as ScheduledTasks from "../scheduledTasks/ScheduledTaskService.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { makeBotExecutionBridge } from "./BotExecutionBridge.ts";
@@ -196,6 +208,38 @@ export class BotService extends Context.Service<
     readonly sendRoomMessage: (
       input: BotSendRoomMessageInput,
     ) => Effect.Effect<BotSendRoomMessageResult, BotError>;
+    readonly listWorkspaceFiles: (
+      input: BotListWorkspaceFilesInput,
+    ) => Effect.Effect<BotListWorkspaceFilesResult, BotError>;
+    readonly readWorkspaceFile: (
+      input: BotReadWorkspaceFileInput,
+    ) => Effect.Effect<BotReadWorkspaceFileResult, BotError>;
+    readonly writeWorkspaceFile: (
+      input: BotWriteWorkspaceFileInput,
+    ) => Effect.Effect<BotWriteWorkspaceFileResult, BotError>;
+    readonly deleteWorkspaceFile: (
+      input: BotDeleteWorkspaceFileInput,
+    ) => Effect.Effect<BotDeleteWorkspaceFileResult, BotError>;
+    readonly resolveBotForThread: (
+      threadId: ThreadId,
+    ) => Effect.Effect<BotProfile | null, BotError>;
+    readonly createBotFromFactory: (input: {
+      readonly callerThreadId: ThreadId;
+      readonly callerRuntimeMode: RuntimeMode;
+      readonly name: string;
+      readonly rolePrompt: string;
+      readonly modelSelection?: ModelSelection | undefined;
+      readonly maxRuntimeMode?: RuntimeMode | undefined;
+    }) => Effect.Effect<
+      { readonly profile: BotProfile; readonly mainThreadId: ThreadId },
+      BotError
+    >;
+    readonly updateBotFromFactory: (input: {
+      readonly botId: BotId;
+      readonly name?: string | undefined;
+      readonly systemPromptPrefix?: string | null | undefined;
+      readonly enabled?: boolean | undefined;
+    }) => Effect.Effect<{ readonly profile: BotProfile }, BotError>;
     readonly listBotsForMcp: (input: {
       readonly callerThreadId?: ThreadId | undefined;
       readonly includeDisabled?: boolean | undefined;
@@ -281,6 +325,8 @@ const make = Effect.gen(function* () {
   const peerForwardingOpt = yield* Effect.serviceOption(PeerForwarding.PeerForwarding);
   const peerLinksOpt = yield* Effect.serviceOption(PeerLinks.PeerLinks);
   const serverEnvironmentOpt = yield* Effect.serviceOption(ServerEnvironment.ServerEnvironment);
+  const eventSinkOpt = yield* Effect.serviceOption(EventSink.EventSinkV2);
+  const scheduledTasksOpt = yield* Effect.serviceOption(ScheduledTasks.ScheduledTaskService);
   const localEnvInfo = Option.isSome(serverEnvironmentOpt)
     ? yield* serverEnvironmentOpt.value.getDescriptor.pipe(
         Effect.map((descriptor) => ({
@@ -419,6 +465,7 @@ const make = Effect.gen(function* () {
     scope,
     getAdapter,
     onSnapshotChanged: publishSnapshot,
+    ...(Option.isSome(eventSinkOpt) ? { eventSink: eventSinkOpt.value } : {}),
     ...(Option.isSome(peerForwardingOpt) ? { peerForwarding: peerForwardingOpt.value } : {}),
     ...(Option.isSome(peerLinksOpt) ? { peerLinks: peerLinksOpt.value } : {}),
     ...(localEnvInfo !== null
@@ -595,7 +642,7 @@ const make = Effect.gen(function* () {
       yield* bridge.startEventListeners();
       const profiles = yield* store.listProfiles().pipe(Effect.orElseSucceed(() => []));
       for (const profile of profiles) {
-        yield* workspace.syncDispatchGuide(profile).pipe(Effect.ignore);
+        yield* workspace.pruneLegacyDispatchFiles(profile.id).pipe(Effect.ignore);
       }
       const channels = yield* store.listChannels().pipe(Effect.orElseSucceed(() => []));
       for (const ch of channels) {
@@ -678,7 +725,25 @@ const make = Effect.gen(function* () {
     const saved = yield* store
       .upsertProfile(profile)
       .pipe(Effect.mapError(toInternalBotError("Failed to save bot profile.")));
-    yield* workspace.syncDispatchGuide(saved).pipe(Effect.ignore);
+
+    // Pause scheduled tasks belonging to this bot workspace when the bot is disabled.
+    if (
+      Option.isSome(existingOpt) &&
+      existingOpt.value.enabled &&
+      !saved.enabled &&
+      Option.isSome(scheduledTasksOpt)
+    ) {
+      const taskList = yield* scheduledTasksOpt.value
+        .list()
+        .pipe(Effect.orElseSucceed(() => ({ tasks: [] as const })));
+      for (const task of taskList.tasks) {
+        if (task.projectId === saved.workspaceProjectId && task.enabled) {
+          yield* scheduledTasksOpt.value
+            .setEnabled({ id: task.id, enabled: false })
+            .pipe(Effect.ignore);
+        }
+      }
+    }
 
     // Live-sync the Bot's existing main threads so changing model / effort / runtime mode in Settings takes effect immediately.
     const activeThreads = yield* projections
@@ -751,6 +816,16 @@ const make = Effect.gen(function* () {
       .deleteProfile(input.id)
       .pipe(Effect.mapError(toInternalBotError("Failed to delete bot profile.")));
     if (deleted) {
+      if (Option.isSome(existingProfileOpt) && Option.isSome(scheduledTasksOpt)) {
+        const taskList = yield* scheduledTasksOpt.value
+          .list()
+          .pipe(Effect.orElseSucceed(() => ({ tasks: [] as const })));
+        for (const task of taskList.tasks) {
+          if (task.projectId === existingProfileOpt.value.workspaceProjectId) {
+            yield* scheduledTasksOpt.value.delete({ id: task.id }).pipe(Effect.ignore);
+          }
+        }
+      }
       const rooms = yield* store.listRooms().pipe(Effect.orElseSucceed(() => [] as const));
       const nowIso = IsoDateTime.make(DateTime.formatIso(yield* DateTime.now));
       for (const room of rooms) {
@@ -1106,7 +1181,6 @@ const make = Effect.gen(function* () {
         existingProjectId: profile.workspaceProjectId,
       })
       .pipe(Effect.mapError(toInternalBotError("Failed to ensure bot workspace.")));
-    yield* workspace.syncDispatchGuide(profile).pipe(Effect.ignore);
 
     const bindings = yield* store
       .listActiveBindings()
@@ -1325,6 +1399,220 @@ const make = Effect.gen(function* () {
     return yield* roomCoordinator.sendUserMessage(input);
   });
 
+  const mapWorkspaceError = (error: BotWorkspaceService.BotWorkspaceError): BotError =>
+    new BotError({
+      code:
+        error.code === "conflict"
+          ? "conflict"
+          : error.code === "validation"
+            ? "validation"
+            : "internal",
+      message: error.message,
+    });
+
+  const requireProfile = Effect.fnUntraced(function* (botId: BotId) {
+    const opt = yield* store
+      .getProfile(botId)
+      .pipe(Effect.mapError(toInternalBotError("Failed to read bot profile.")));
+    if (Option.isNone(opt)) {
+      return yield* new BotError({ code: "not_found", message: `Bot ${botId} not found.` });
+    }
+    return opt.value;
+  });
+
+  const listWorkspaceFiles = Effect.fn("BotService.listWorkspaceFiles")(function* (
+    input: BotListWorkspaceFilesInput,
+  ) {
+    const profile = yield* requireProfile(input.botId);
+    const files = yield* workspace
+      .listWorkspaceFiles(profile.id)
+      .pipe(Effect.mapError(mapWorkspaceError));
+    return { files } satisfies BotListWorkspaceFilesResult;
+  });
+
+  const readWorkspaceFile = Effect.fn("BotService.readWorkspaceFile")(function* (
+    input: BotReadWorkspaceFileInput,
+  ) {
+    const profile = yield* requireProfile(input.botId);
+    const file = yield* workspace
+      .readWorkspaceFile(profile.id, input.relativePath)
+      .pipe(Effect.mapError(mapWorkspaceError));
+    return { file } satisfies BotReadWorkspaceFileResult;
+  });
+
+  const writeWorkspaceFile = Effect.fn("BotService.writeWorkspaceFile")(function* (
+    input: BotWriteWorkspaceFileInput,
+  ) {
+    const profile = yield* requireProfile(input.botId);
+    const file = yield* workspace
+      .writeWorkspaceFile({
+        botId: profile.id,
+        relativePath: input.relativePath,
+        content: input.content,
+        expectedSha256: input.expectedSha256,
+      })
+      .pipe(Effect.mapError(mapWorkspaceError));
+    return { file } satisfies BotWriteWorkspaceFileResult;
+  });
+
+  const deleteWorkspaceFile = Effect.fn("BotService.deleteWorkspaceFile")(function* (
+    input: BotDeleteWorkspaceFileInput,
+  ) {
+    const profile = yield* requireProfile(input.botId);
+    const deleted = yield* workspace
+      .deleteWorkspaceFile(profile.id, input.relativePath)
+      .pipe(Effect.mapError(mapWorkspaceError));
+    return { deleted } satisfies BotDeleteWorkspaceFileResult;
+  });
+
+  const resolveBotForThread = Effect.fn("BotService.resolveBotForThread")(function* (
+    threadId: ThreadId,
+  ) {
+    const shell = yield* threads.getThreadShell(threadId).pipe(Effect.orElseSucceed(() => null));
+    if (!shell) return null;
+    const profiles = yield* store
+      .listProfiles()
+      .pipe(Effect.mapError(toInternalBotError("Failed to list bot profiles.")));
+    const byProject = profiles.find((p) => p.workspaceProjectId === shell.projectId);
+    if (byProject) return byProject;
+    const binding = yield* store
+      .getActiveBindingByThread(threadId)
+      .pipe(Effect.orElseSucceed(() => Option.none()));
+    if (Option.isSome(binding)) {
+      return profiles.find((p) => p.id === binding.value.botId) ?? null;
+    }
+    return null;
+  });
+
+  const BOT_FACTORY_HOURLY_LIMIT = 3;
+  const BOT_FACTORY_DAILY_LIMIT = 10;
+  const BOT_FLEET_LIMIT = 32;
+
+  const createBotFromFactory = Effect.fn("BotService.createBotFromFactory")(function* (input: {
+    readonly callerThreadId: ThreadId;
+    readonly callerRuntimeMode: RuntimeMode;
+    readonly name: string;
+    readonly rolePrompt: string;
+    readonly modelSelection?: ModelSelection | undefined;
+    readonly maxRuntimeMode?: RuntimeMode | undefined;
+  }) {
+    const profiles = yield* store
+      .listProfiles()
+      .pipe(Effect.mapError(toInternalBotError("Failed to list bot profiles.")));
+    if (profiles.length >= BOT_FLEET_LIMIT) {
+      return yield* new BotError({
+        code: "blocked_by_policy",
+        message: `Bot limit reached (${BOT_FLEET_LIMIT}). Delete an unused bot first.`,
+      });
+    }
+
+    const now = yield* DateTime.now;
+    const hourAgoIso = DateTime.formatIso(DateTime.subtract(now, { hours: 1 }));
+    const dayAgoIso = DateTime.formatIso(DateTime.subtract(now, { hours: 24 }));
+    const [hourlyCount, dailyCount] = yield* Effect.all([
+      store.countFactoryCreationsSince({
+        callerThreadId: input.callerThreadId,
+        sinceIso: hourAgoIso,
+      }),
+      store.countFactoryCreationsSince({
+        callerThreadId: input.callerThreadId,
+        sinceIso: dayAgoIso,
+      }),
+    ]).pipe(Effect.mapError(toInternalBotError("Failed to check bot creation quota.")));
+    if (hourlyCount >= BOT_FACTORY_HOURLY_LIMIT) {
+      return yield* new BotError({
+        code: "blocked_by_policy",
+        message: `This thread reached the hourly bot creation limit (${BOT_FACTORY_HOURLY_LIMIT}/hour).`,
+      });
+    }
+    if (dailyCount >= BOT_FACTORY_DAILY_LIMIT) {
+      return yield* new BotError({
+        code: "blocked_by_policy",
+        message: `This thread reached the daily bot creation limit (${BOT_FACTORY_DAILY_LIMIT}/day).`,
+      });
+    }
+
+    const requestedMode = input.maxRuntimeMode ?? input.callerRuntimeMode;
+    if (isRuntimeModeAbove(requestedMode, input.callerRuntimeMode)) {
+      return yield* new BotError({
+        code: "blocked_by_policy",
+        message: "A newly created bot cannot exceed the calling thread's runtime mode.",
+      });
+    }
+
+    let resolvedModel = input.modelSelection;
+    if (!resolvedModel) {
+      const callerShell = yield* threads
+        .getThreadShell(input.callerThreadId)
+        .pipe(Effect.orElseSucceed(() => null));
+      if (callerShell?.modelSelection) {
+        resolvedModel = callerShell.modelSelection;
+      } else {
+        const allProviders = yield* providers.getProviders.pipe(Effect.orElseSucceed(() => []));
+        const firstReady =
+          allProviders.find((p) => p.enabled && p.instanceId !== "devReplay" && p.models[0]) ??
+          allProviders.find((p) => p.enabled && p.models[0]);
+        if (firstReady?.models[0]) {
+          resolvedModel = {
+            instanceId: firstReady.instanceId,
+            model: firstReady.models[0].slug,
+          };
+        }
+      }
+    }
+    if (!resolvedModel) {
+      return yield* new BotError({
+        code: "validation",
+        message: "No model available for the new bot; specify modelSelection explicitly.",
+      });
+    }
+
+    const { profile } = yield* upsertProfile({
+      name: input.name,
+      defaultModelSelection: resolvedModel,
+      maxRuntimeMode: requestedMode,
+      systemPromptPrefix: input.rolePrompt,
+      enabled: true,
+    });
+
+    const opened = yield* openMainThread({ botId: profile.id });
+    yield* store
+      .recordFactoryCreation({
+        botId: profile.id,
+        callerThreadId: input.callerThreadId,
+        createdAt: IsoDateTime.make(DateTime.formatIso(now)),
+      })
+      .pipe(Effect.ignore);
+    return { profile, mainThreadId: opened.threadId };
+  });
+
+  const updateBotFromFactory = Effect.fn("BotService.updateBotFromFactory")(function* (input: {
+    readonly botId: BotId;
+    readonly name?: string | undefined;
+    readonly systemPromptPrefix?: string | null | undefined;
+    readonly enabled?: boolean | undefined;
+  }) {
+    const existing = yield* requireProfile(input.botId);
+    // Factory updates intentionally preserve maxRuntimeMode and dispatch/quota ceilings (no self-escalation).
+    return yield* upsertProfile({
+      id: existing.id,
+      name: input.name ?? existing.name,
+      avatar: existing.avatar,
+      allowedProjectIds: [...existing.allowedProjectIds],
+      defaultModelSelection: existing.defaultModelSelection,
+      maxRuntimeMode: existing.maxRuntimeMode,
+      systemPromptPrefix:
+        input.systemPromptPrefix === undefined
+          ? existing.systemPromptPrefix
+          : input.systemPromptPrefix,
+      tools: existing.tools,
+      dispatchPolicy: existing.dispatchPolicy,
+      sessionPolicy: existing.sessionPolicy,
+      quotaPolicy: existing.quotaPolicy,
+      enabled: input.enabled ?? existing.enabled,
+    });
+  });
+
   const getDispatchedThread = Effect.fn("BotService.getDispatchedThread")(function* (
     childThreadId: ThreadId,
   ) {
@@ -1417,6 +1705,13 @@ const make = Effect.gen(function* () {
     deleteRoom,
     listRoomMessages,
     sendRoomMessage,
+    listWorkspaceFiles,
+    readWorkspaceFile,
+    writeWorkspaceFile,
+    deleteWorkspaceFile,
+    resolveBotForThread,
+    createBotFromFactory,
+    updateBotFromFactory,
     listBotsForMcp,
     getDispatchedThread,
     inspectCallerCollaborationContext,
@@ -1480,6 +1775,15 @@ export const layerDisabled = Layer.succeed(BotService)(
     deleteRoom: disabledFail,
     listRoomMessages: disabledFail,
     sendRoomMessage: disabledFail,
+    listWorkspaceFiles: disabledFail,
+    readWorkspaceFile: disabledFail,
+    writeWorkspaceFile: disabledFail,
+    deleteWorkspaceFile: disabledFail,
+    resolveBotForThread: Effect.fnUntraced(function* () {
+      return yield* Effect.succeed(null);
+    }),
+    createBotFromFactory: disabledFail,
+    updateBotFromFactory: disabledFail,
     listBotsForMcp: disabledListBotsForMcp,
     getDispatchedThread: disabledGetDispatchedThread,
     inspectCallerCollaborationContext: disabledFail,

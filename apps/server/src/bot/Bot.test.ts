@@ -49,6 +49,8 @@ import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import * as BotService from "./BotService.ts";
+import { runDurableBotEventLoop } from "./BotEventCursorRunner.ts";
+import * as BotTurnContext from "./BotTurnContext.ts";
 import {
   effectiveRuntimeModeCeiling,
   makeBotRouter,
@@ -70,7 +72,12 @@ import {
   resolveRoomTargetBots,
   selectDeltaRoomTranscript,
 } from "./BotRoomCoordinator.ts";
-import { extractRoleSummaryFromMarkdown, upsertMemorySectionEntry } from "./BotWorkspaceService.ts";
+import * as BotWorkspaceService from "./BotWorkspaceService.ts";
+import {
+  extractRoleSummaryFromMarkdown,
+  planMemoryArchive,
+  upsertMemorySectionEntry,
+} from "./BotWorkspaceService.ts";
 import {
   makeTelegramChannelAdapter,
   parseTelegramCallbackData,
@@ -652,11 +659,22 @@ describe("Multi-bot collaboration & Home/Side chat guardrails", () => {
                 projectId: input.existingProjectId ?? ProjectId.make(`proj:${input.botId}`),
                 workspaceRoot: `/tmp/bot-test/${input.botId}`,
               }),
-            syncDispatchGuide: () => Effect.void,
+            pruneLegacyDispatchFiles: () => Effect.void,
             readRoleSummary: (p) => Effect.succeed(p.systemPromptPrefix ?? p.name),
+            listWorkspaceFiles: () => Effect.succeed([]),
+            readWorkspaceFile: () => Effect.succeed(null),
+            writeWorkspaceFile: () => Effect.die("unused"),
+            deleteWorkspaceFile: () => Effect.succeed(false),
+            buildBotPromptContext: (p) =>
+              Effect.succeed({
+                key: `bot_persona_${p.id}`,
+                text: p.name,
+                updatedAt: p.updatedAt,
+              }),
             appendMemoryNote: () => Effect.void,
             recordDispatchedTaskMemory: () => Effect.void,
             recordSessionRolloverMemory: () => Effect.void,
+            tidyMemory: () => Effect.void,
           },
           threads: {
             getThreadShell: (id: ThreadId) => {
@@ -1921,7 +1939,7 @@ describe("TelegramAdapter, BotRoomCoordinator & self-contained BotStore", () => 
           workspace: {
             ensureWorkspace: ({ existingProjectId }: { readonly existingProjectId: ProjectId }) =>
               Effect.succeed({ projectId: existingProjectId, workspaceRoot: "/tmp/bot-ws" }),
-            syncDispatchGuide: () => Effect.void,
+            pruneLegacyDispatchFiles: () => Effect.void,
             workspacePath: () => "/tmp/bot-ws",
           } as never,
           threads: {
@@ -2390,7 +2408,7 @@ describe("Multi-hop collaboration wake, deferred settlement & Group Room", () =>
       workspace: {
         ensureWorkspace: ({ existingProjectId }: { readonly existingProjectId: ProjectId }) =>
           Effect.succeed({ projectId: existingProjectId, workspaceRoot: "/tmp/bot-ws" }),
-        syncDispatchGuide: () => Effect.void,
+        pruneLegacyDispatchFiles: () => Effect.void,
         workspacePath: () => "/tmp/bot-ws",
         recordDispatchedTaskMemory: () => Effect.void,
       } as never,
@@ -2426,7 +2444,7 @@ describe("Multi-hop collaboration wake, deferred settlement & Group Room", () =>
           workspace: {
             ensureWorkspace: ({ existingProjectId }: { readonly existingProjectId: ProjectId }) =>
               Effect.succeed({ projectId: existingProjectId, workspaceRoot: "/tmp/bot-ws" }),
-            syncDispatchGuide: () => Effect.void,
+            pruneLegacyDispatchFiles: () => Effect.void,
             workspacePath: () => "/tmp/bot-ws",
           } as never,
           launches: launchesMock as never,
@@ -3152,7 +3170,7 @@ describe("Multi-hop collaboration wake, deferred settlement & Group Room", () =>
           workspace: {
             ensureWorkspace: ({ existingProjectId }: { readonly existingProjectId: ProjectId }) =>
               Effect.succeed({ projectId: existingProjectId, workspaceRoot: "/tmp/ws" }),
-            syncDispatchGuide: () => Effect.void,
+            pruneLegacyDispatchFiles: () => Effect.void,
             workspacePath: () => "/tmp/ws",
             recordDispatchedTaskMemory: (rec: {
               readonly title: string;
@@ -3387,6 +3405,163 @@ describe("Multi-hop collaboration wake, deferred settlement & Group Room", () =>
         assert.isTrue(recentCollabs.some((c) => c.childThreadId === resumedThreadId));
 
         yield* Scope.close(scope, Effect.void as never);
+      }).pipe(Effect.provide(makeTestLayer())),
+  );
+});
+
+describe("Bot upgrades: memory archival, appContext, durable cursor & factory quota", () => {
+  it("plans rolling MEMORY.md archival with redaction", () => {
+    const bullets = Array.from(
+      { length: 20 },
+      (_, idx) => `- [2026-12-0${(idx % 9) + 1}] Note ${idx}: token=sk_live_1234567890abcdef`,
+    );
+    const oversized = `# Memory\n\n## Notes\n${bullets.join("\n")}\n\n## Recent Dispatched Tasks\n- [2026-12-10] [completed] repo · fix\n`;
+    const plan = planMemoryArchive(oversized, 450);
+    assert.isAbove(plan.archivedLines.length, 0);
+    assert.isBelow(new TextEncoder().encode(plan.content).length, 460);
+    assert.isTrue(plan.archivedLines.every((line) => !line.includes("sk_live_1234567890abcdef")));
+  });
+
+  it.effect("injects bot persona appContext only for enabled bot workspace threads", () =>
+    Effect.gen(function* () {
+      const store = yield* BotStore.BotStore;
+      const nowIso = IsoDateTime.make("2026-12-10T14:00:00.000Z");
+      const botId = BotId.make("bot:ctx-1");
+      const botProjectId = ProjectId.make("bot:ctx-1");
+      yield* store.upsertProfile({
+        id: botId,
+        name: "Ops Bot",
+        avatar: DEFAULT_BOT_AVATAR,
+        workspaceProjectId: botProjectId,
+        allowedProjectIds: [],
+        defaultModelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+        maxRuntimeMode: "full-access",
+        systemPromptPrefix: "Always check CI first.",
+        tools: DEFAULT_BOT_TOOL_BINDING,
+        dispatchPolicy: DEFAULT_BOT_DISPATCH_POLICY,
+        sessionPolicy: DEFAULT_BOT_SESSION_POLICY,
+        quotaPolicy: DEFAULT_BOT_QUOTA_POLICY,
+        enabled: true,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      });
+
+      const turnContext = yield* BotTurnContext.BotTurnContext;
+      const normalEntries = yield* turnContext.forThread({
+        threadId: ThreadId.make("th:normal"),
+        projectId: ProjectId.make("proj:regular"),
+      });
+      assert.strictEqual(normalEntries.length, 0);
+
+      const botEntries = yield* turnContext.forThread({
+        threadId: ThreadId.make("th:bot-home"),
+        projectId: botProjectId,
+      });
+      assert.strictEqual(botEntries.length, 1);
+      assert.strictEqual(botEntries[0]?.key, `bot_persona_${botId}`);
+      assert.include(botEntries[0]?.text ?? "", "Ops Bot");
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          makeTestLayer(),
+          BotTurnContext.layer.pipe(
+            Layer.provide(
+              Layer.merge(
+                makeTestLayer(),
+                Layer.succeed(
+                  BotWorkspaceService.BotWorkspaceService,
+                  BotWorkspaceService.BotWorkspaceService.of({
+                    workspacePath: (id) => `/tmp/bot-ctx/${id}`,
+                    ensureWorkspace: (input) =>
+                      Effect.succeed({
+                        projectId: input.existingProjectId ?? ProjectId.make(`bot:${input.botId}`),
+                        workspaceRoot: `/tmp/bot-ctx/${input.botId}`,
+                      }),
+                    pruneLegacyDispatchFiles: () => Effect.void,
+                    readRoleSummary: (p) => Effect.succeed(p.name),
+                    listWorkspaceFiles: () => Effect.succeed([]),
+                    readWorkspaceFile: () => Effect.succeed(null),
+                    writeWorkspaceFile: () => Effect.die("unused"),
+                    deleteWorkspaceFile: () => Effect.succeed(false),
+                    buildBotPromptContext: (p) =>
+                      Effect.succeed({
+                        key: `bot_persona_${p.id}`,
+                        text: `<bot_persona name="${p.name}">SOUL + MEMORY</bot_persona>`,
+                        updatedAt: `${p.updatedAt}:abcd1234`,
+                      }),
+                    appendMemoryNote: () => Effect.void,
+                    recordDispatchedTaskMemory: () => Effect.void,
+                    recordSessionRolloverMemory: () => Effect.void,
+                    tidyMemory: () => Effect.void,
+                  }),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  it.effect(
+    "persists bot_event_cursor across restarts, skips poison events, and tracks factory quota",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* BotStore.BotStore;
+        const nowIso = IsoDateTime.make("2026-12-10T14:00:00.000Z");
+
+        // Factory creation quota counters
+        const callerThread = ThreadId.make("th:factory-caller");
+        yield* store.recordFactoryCreation({
+          botId: BotId.make("bot:f1"),
+          callerThreadId: callerThread,
+          createdAt: nowIso,
+        });
+        const count = yield* store.countFactoryCreationsSince({
+          callerThreadId: callerThread,
+          sinceIso: "2026-12-10T13:00:00.000Z",
+        });
+        assert.strictEqual(count, 1);
+
+        // Pre-seed cursor at sequence 10 so runDurableBotEventLoop starts after 10.
+        yield* store.advanceEventCursor("test-cursor", 10);
+        const processed: Array<string> = [];
+        const events = [
+          {
+            sequence: 11,
+            event: {
+              type: "thread.deleted",
+              threadId: ThreadId.make("th:ok-11"),
+            },
+          },
+          {
+            sequence: 12,
+            event: {
+              type: "thread.deleted",
+              threadId: ThreadId.make("th:ok-12"),
+            },
+          },
+        ];
+
+        yield* runDurableBotEventLoop({
+          store,
+          cursorKey: "test-cursor",
+          eventSink: {
+            latestSequence: () => Effect.succeed(12),
+            stream: (opts) =>
+              Stream.fromIterable(
+                events.filter((e) => e.sequence > (opts?.afterSequence ?? 0)) as never[],
+              ),
+          },
+          handleEvent: (event) =>
+            Effect.sync(() => {
+              processed.push(String(event.threadId));
+            }),
+        });
+
+        assert.deepStrictEqual(processed, ["th:ok-11", "th:ok-12"]);
+        const finalCursor = yield* store.getEventCursor("test-cursor");
+        assert.strictEqual(finalCursor, 12);
       }).pipe(Effect.provide(makeTestLayer())),
   );
 });

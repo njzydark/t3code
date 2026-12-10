@@ -5,12 +5,14 @@ import { T, useGT } from "gt-react";
 import { BotIcon, CheckIcon, ChevronDownIcon, Code2Icon, SettingsIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { shortcutLabelForCommand } from "../../keybindings";
 import { cn } from "../../lib/utils";
 import { botClients, useSidebarWorkspaceModeStore } from "../../state/bots";
+import { primaryServerKeybindingsAtom } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { Badge } from "../ui/badge";
-import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuShortcut, MenuTrigger } from "../ui/menu";
 
 export function WorkspaceModeMenu({
   onBackdrop,
@@ -24,6 +26,8 @@ export function WorkspaceModeMenu({
   const mode = useSidebarWorkspaceModeStore((s) => s.mode);
   const setMode = useSidebarWorkspaceModeStore((s) => s.setMode);
   const botState = useAtomValue(botClients.aggregated);
+  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const toggleShortcutLabel = shortcutLabelForCommand(keybindings, "workspace.toggleBotMode");
   const attentionCount = botState.attentionCount;
   const openMainThread = useAtomCommand(botClients.openMainThread, { reportFailure: false });
 
@@ -83,7 +87,11 @@ export function WorkspaceModeMenu({
         >
           <Code2Icon className="size-3.5" />
           <span className="flex-1">{"T3 Code"}</span>
-          {mode === "code" ? <CheckIcon className="size-3.5 text-muted-foreground" /> : null}
+          {mode === "code" ? (
+            <CheckIcon className="size-3.5 text-muted-foreground" />
+          ) : toggleShortcutLabel ? (
+            <MenuShortcut>{toggleShortcutLabel}</MenuShortcut>
+          ) : null}
         </MenuItem>
         <MenuItem onClick={() => void handleEnterBotMode()}>
           <BotIcon className="size-3.5" />
@@ -96,7 +104,11 @@ export function WorkspaceModeMenu({
               {attentionCount}
             </Badge>
           ) : null}
-          {mode === "bot" ? <CheckIcon className="size-3.5 text-muted-foreground" /> : null}
+          {mode === "bot" ? (
+            <CheckIcon className="size-3.5 text-muted-foreground" />
+          ) : toggleShortcutLabel ? (
+            <MenuShortcut>{toggleShortcutLabel}</MenuShortcut>
+          ) : null}
         </MenuItem>
         <MenuSeparator />
         <MenuItem onClick={() => void navigate({ to: "/settings/bots" })}>

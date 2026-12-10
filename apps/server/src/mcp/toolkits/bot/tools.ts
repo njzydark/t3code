@@ -1,11 +1,18 @@
 import {
   BotCollaborationKind,
+  BotId,
   BotMcpAskResult,
+  BotMcpCreateResult,
   BotMcpListResult,
   BotMcpPeerAskInput,
   BotMcpPeerAskResult,
+  BotMcpUpdateResult,
+  BotSha256Hex,
+  BotWorkspaceFile,
   EnvironmentId,
+  ModelSelection,
   OrchestratorMcpFailure,
+  RuntimeMode,
   ThreadId,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
@@ -79,4 +86,100 @@ export const BotPeerAskTool = Tool.make("t3_bot_peer_ask", {
   .annotate(Tool.OpenWorld, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.linkedCallersOnly);
 
-export const BotToolkit = Toolkit.make(BotListTool, BotAskTool, BotPeerAskTool);
+export const BotMemoryReadTool = Tool.make("t3_bot_memory_read", {
+  description:
+    "Read a persistent bot workspace file (SOUL.md, IDENTITY.md, MEMORY.md, PREFERENCES.md, or topics/<slug>.md). Omit `botId` to read the current bot's workspace.",
+  parameters: Schema.Struct({
+    botId: Schema.optional(BotId),
+    relativePath: TrimmedNonEmptyString,
+  }),
+  success: Schema.Struct({
+    file: Schema.NullOr(BotWorkspaceFile),
+  }),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Read bot memory file")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+export const BotMemoryWriteTool = Tool.make("t3_bot_memory_write", {
+  description:
+    "Write MEMORY.md, PREFERENCES.md, or topics/<slug>.md for a bot. Pass `expectedSha256` from `t3_bot_memory_read` for optimistic concurrency. Omit `botId` to update the current bot.",
+  parameters: Schema.Struct({
+    botId: Schema.optional(BotId),
+    relativePath: TrimmedNonEmptyString,
+    content: Schema.String,
+    expectedSha256: Schema.optional(Schema.NullOr(BotSha256Hex)),
+  }),
+  success: Schema.Struct({
+    file: BotWorkspaceFile,
+  }),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Write bot memory file")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.Idempotent, false)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+export const BotCreateTool = Tool.make("t3_bot_create", {
+  description:
+    "Create a new persistent T3 Bot after explicit user approval. Cannot exceed the calling thread's runtime mode or run inside scheduled tasks / guest messages.",
+  parameters: Schema.Struct({
+    name: TrimmedNonEmptyString.check(Schema.isMaxLength(100)),
+    rolePrompt: TrimmedNonEmptyString.check(Schema.isMaxLength(24_000)),
+    modelSelection: Schema.optional(ModelSelection),
+    maxRuntimeMode: Schema.optional(RuntimeMode),
+  }),
+  success: BotMcpCreateResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Create persistent bot")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.Idempotent, false)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+export const BotUpdateTool = Tool.make("t3_bot_update", {
+  description:
+    "Update a bot's name, role instructions (`systemPromptPrefix`), or enabled state from an interactive user turn. Cannot escalate permissions or run in scheduled tasks.",
+  parameters: Schema.Struct({
+    botId: Schema.optional(BotId),
+    name: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(100))),
+    systemPromptPrefix: Schema.optional(
+      Schema.NullOr(Schema.String.check(Schema.isMaxLength(24_000))),
+    ),
+    enabled: Schema.optional(Schema.Boolean),
+  }),
+  success: BotMcpUpdateResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Update persistent bot")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.Idempotent, false)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+export const BotToolkit = Toolkit.make(
+  BotListTool,
+  BotAskTool,
+  BotPeerAskTool,
+  BotMemoryReadTool,
+  BotMemoryWriteTool,
+  BotCreateTool,
+  BotUpdateTool,
+);
