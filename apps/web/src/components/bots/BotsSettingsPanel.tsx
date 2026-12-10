@@ -4,15 +4,16 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type {
-  BotChannel,
-  BotChannelId,
-  BotChannelStatus,
-  BotId,
-  BotProfile,
-  EnvironmentId,
-  ModelSelection,
-  ServerProvider,
+import {
+  type BotChannel,
+  type BotChannelId,
+  type BotChannelStatus,
+  type BotId,
+  type BotProfile,
+  type EnvironmentId,
+  type ModelSelection,
+  resolveEnvironmentMachineKind,
+  type ServerProvider,
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages, Var } from "gt-react";
@@ -31,10 +32,15 @@ import { useState } from "react";
 
 import { requestConfirmDialog } from "../../confirmDialog";
 import { botClients, useSidebarWorkspaceModeStore } from "../../state/bots";
-import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
-import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
+import {
+  useEnvironmentProviders,
+  useEnvironments,
+  usePrimaryEnvironmentId,
+} from "../../state/environments";
+import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
+import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { getDisplayModelName } from "../chat/providerIconUtils";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "../settings/settingsLayout";
 import { Badge } from "../ui/badge";
@@ -109,13 +115,8 @@ export function BotsSettingsPanel() {
   const connectedEnvironments = environments.filter((env) => env.connection.phase === "connected");
   const targetEnvId: EnvironmentId | null =
     primaryEnvId ?? connectedEnvironments[0]?.environmentId ?? null;
-
-  const providers =
-    useAtomValue(
-      targetEnvId !== null
-        ? serverEnvironment.providersValueAtom(targetEnvId)
-        : serverEnvironment.providersValueAtom("" as EnvironmentId),
-    ) ?? EMPTY_SERVER_PROVIDERS;
+  const providersByEnv = useEnvironmentProviders();
+  const showHostMachine = connectedEnvironments.length > 1;
 
   const state = useAtomValue(botClients.aggregated);
   const deleteProfile = useAtomCommand(botClients.deleteProfile, { reportFailure: false });
@@ -147,6 +148,7 @@ export function BotsSettingsPanel() {
 
   const [testingChannelId, setTestingChannelId] = useState<BotChannelId | null>(null);
 
+  const envById = new Map(environments.map((env) => [env.environmentId, env] as const));
   const envLabelById = new Map<EnvironmentId, string>(
     environments.map((env) => [env.environmentId, env.label] as const),
   );
@@ -234,9 +236,13 @@ export function BotsSettingsPanel() {
     }
   };
 
-  const localProfiles = state.bots
-    .filter((entry) => entry.environmentId === targetEnvId)
-    .map((entry) => entry.profile);
+  const defaultChannelTarget =
+    state.bots.find((entry) => entry.environmentId === targetEnvId) ?? state.bots[0] ?? null;
+  const channelBotOptions = state.bots.map((entry) => ({
+    environmentId: entry.environmentId,
+    environmentLabel: envLabelById.get(entry.environmentId),
+    profile: entry.profile,
+  }));
 
   return (
     <SettingsPageContainer>
@@ -270,6 +276,9 @@ export function BotsSettingsPanel() {
           />
         ) : (
           state.bots.map(({ environmentId, profile, channels, dispatchedThreads }) => {
+            const envProviders = providersByEnv.get(environmentId) ?? EMPTY_SERVER_PROVIDERS;
+            const hostEnv = envById.get(environmentId);
+            const hostLabel = hostEnv?.label ?? String(environmentId);
             const connectedCount = channels.filter(
               (entry) => entry.status?.state === "connected",
             ).length;
@@ -279,9 +288,11 @@ export function BotsSettingsPanel() {
             const machineLabel: string = profile.dispatchPolicy.defaultEnvironmentId
               ? (envLabelById.get(profile.dispatchPolicy.defaultEnvironmentId) ??
                 profile.dispatchPolicy.defaultEnvironmentId)
-              : gt`This machine`;
+              : showHostMachine
+                ? hostLabel
+                : gt`This machine`;
             const workerSummary: string = profile.dispatchPolicy.workerModelSelection
-              ? formatModelSummary(profile.dispatchPolicy.workerModelSelection, providers)
+              ? formatModelSummary(profile.dispatchPolicy.workerModelSelection, envProviders)
               : gt`Same model`;
 
             return (
@@ -342,13 +353,22 @@ export function BotsSettingsPanel() {
                 }
                 description={
                   <span>
-                    {formatModelSummary(profile.defaultModelSelection, providers)} ·{" "}
+                    {formatModelSummary(profile.defaultModelSelection, envProviders)} ·{" "}
                     {runtimeModeLabel(gt, profile.maxRuntimeMode)}
                   </span>
                 }
                 key={`${environmentId}:${profile.id}`}
                 status={
                   <div className="flex flex-wrap items-center gap-2">
+                    {showHostMachine ? (
+                      <Badge size="sm" variant="secondary">
+                        <EnvironmentMachineIcon
+                          className="size-3"
+                          kind={resolveEnvironmentMachineKind(hostEnv?.serverConfig ?? null)}
+                        />
+                        {hostLabel}
+                      </Badge>
+                    ) : null}
                     <Badge size="sm" variant={connectedCount > 0 ? "success" : "secondary"}>
                       <RadioIcon className="size-3" />
                       {channels.length === 0 ? (
@@ -389,13 +409,13 @@ export function BotsSettingsPanel() {
         <SettingsSection
           description={<T>Connect external messaging platforms through channel plugins.</T>}
           headerAction={
-            targetEnvId && localProfiles[0] ? (
+            defaultChannelTarget ? (
               <Button
                 onClick={() =>
                   setChannelDialogState({
                     open: true,
-                    environmentId: targetEnvId,
-                    initialBotId: localProfiles[0]!.id,
+                    environmentId: defaultChannelTarget.environmentId,
+                    initialBotId: defaultChannelTarget.profile.id,
                     channel: null,
                   })
                 }
@@ -483,6 +503,9 @@ export function BotsSettingsPanel() {
                   description={
                     <span>
                       {botName}
+                      {showHostMachine && envLabelById.has(environmentId)
+                        ? ` · ${envLabelById.get(environmentId)}`
+                        : ""}
                       {plugin ? ` · ${messages(plugin.label)}` : ""}
                       {configSummary ? ` · ${configSummary}` : ""}
                     </span>
@@ -604,7 +627,6 @@ export function BotsSettingsPanel() {
               key={botDialogState.profile?.id ?? "new-bot"}
               onClose={() => setBotDialogState({ open: false })}
               profile={botDialogState.profile}
-              providers={providers}
             />
           ) : null}
         </DialogPopup>
@@ -619,12 +641,12 @@ export function BotsSettingsPanel() {
         <DialogPopup className="max-w-lg">
           {channelDialogState.open ? (
             <ChannelEditorDialog
+              bots={channelBotOptions}
               channel={channelDialogState.channel}
               environmentId={channelDialogState.environmentId}
               initialBotId={channelDialogState.initialBotId}
               key={channelDialogState.channel?.id ?? `new-ch:${channelDialogState.initialBotId}`}
               onClose={() => setChannelDialogState({ open: false })}
-              profiles={localProfiles.length > 0 ? localProfiles : state.bots.map((b) => b.profile)}
             />
           ) : null}
         </DialogPopup>

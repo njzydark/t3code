@@ -5,8 +5,11 @@ import type {
   BotDispatchedThreadSummary,
   EnvironmentId,
   RuntimeMode,
+  ScopedThreadRef,
+  ServerProvider,
   ThreadId,
 } from "@t3tools/contracts";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages, Var } from "gt-react";
 import {
@@ -31,7 +34,8 @@ import { cn } from "../../lib/utils";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { botClients, useSidebarWorkspaceModeStore } from "../../state/bots";
 import { useProjects, useVisibleThreadShells } from "../../state/entities";
-import { useEnvironmentProviders } from "../../state/environments";
+import { useEnvironmentProviders, useEnvironments } from "../../state/environments";
+import { useLinkedThreadOpener } from "../../state/linkedThreadView";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
@@ -80,6 +84,158 @@ function compactRuntimeModeLabel(gt: ReturnType<typeof useGT>, mode: RuntimeMode
   }
 }
 
+function BotDispatchedTaskRow({
+  activeThreadRef,
+  bot,
+  effectiveStatus,
+  environmentId,
+  envLabelById,
+  onOpenLocalTask,
+  projectTitle,
+  provider,
+  resolvedTitle,
+  shell,
+  targetBotEntry,
+  task,
+}: {
+  readonly activeThreadRef: ScopedThreadRef;
+  readonly bot: ScopedBotProfile;
+  readonly effectiveStatus: BotDispatchedThreadSummary["status"];
+  readonly environmentId: EnvironmentId;
+  readonly envLabelById: ReadonlyMap<EnvironmentId, string>;
+  readonly onOpenLocalTask: (
+    task: BotDispatchedThreadSummary,
+    intent: Parameters<typeof openSideThread>[0]["intent"],
+  ) => void;
+  readonly projectTitle: string | undefined;
+  readonly provider: ServerProvider | undefined;
+  readonly resolvedTitle: string | undefined;
+  readonly shell: EnvironmentThreadShell | undefined;
+  readonly targetBotEntry: ScopedBotProfile | undefined;
+  readonly task: BotDispatchedThreadSummary;
+}) {
+  const gt = useGT();
+  const trigger = useSideThreadTrigger();
+  const targetEnv = task.targetEnvironmentId ?? environmentId;
+  const isRemote = targetEnv !== environmentId;
+  const isCollab = task.kind === "bot_collaboration";
+  const isWorkspaceSubagent =
+    !isCollab && !isRemote && task.targetProjectId === bot.profile.workspaceProjectId;
+  const remoteMachineLabel =
+    task.targetEnvironmentLabel ?? envLabelById.get(targetEnv) ?? String(targetEnv);
+  const sourceLabel = targetBotEntry
+    ? targetBotEntry.profile.name
+    : isRemote
+      ? remoteMachineLabel
+      : isWorkspaceSubagent
+        ? gt`Subagent`
+        : (projectTitle ?? task.targetProjectId);
+  const taskTitle = shell?.title ?? resolvedTitle ?? task.title ?? sourceLabel;
+  const linkedOpener = useLinkedThreadOpener(
+    activeThreadRef,
+    isRemote
+      ? { environmentId: targetEnv, threadId: task.childThreadId, label: remoteMachineLabel }
+      : undefined,
+    taskTitle,
+  );
+  const needsAttention = shell?.hasPendingApprovals === true || shell?.hasPendingUserInput === true;
+  const statusLabel = needsAttention
+    ? shell?.hasPendingApprovals
+      ? gt`Approval needed`
+      : gt`Input needed`
+    : threadRelationshipStatusLabel(effectiveStatus);
+  const isRunning = effectiveStatus === "running";
+  const panelAvailable = isRemote ? linkedOpener?.mode === "linked" : true;
+  const openHandler = isRemote
+    ? (intent: Parameters<typeof openSideThread>[0]["intent"]) => {
+        if (linkedOpener) {
+          linkedOpener.open(intent);
+        } else {
+          onOpenLocalTask(task, intent);
+        }
+      }
+    : (intent: Parameters<typeof openSideThread>[0]["intent"]) => onOpenLocalTask(task, intent);
+
+  return (
+    <li>
+      <Tooltip>
+        <TooltipTrigger
+          delay={250}
+          render={
+            <ThreadDetailsControl
+              aria-label={gt`Open ${{ title: taskTitle }}`}
+              {...trigger(openHandler, {
+                panel: panelAvailable,
+              })}
+            />
+          }
+        >
+          {needsAttention ? (
+            <ShieldAlertIcon className="size-4 shrink-0 text-warning" />
+          ) : targetBotEntry ? (
+            <BotAvatar
+              avatar={targetBotEntry.profile.avatar}
+              className="shrink-0"
+              size={16}
+              state={isRunning ? "thinking" : "idle"}
+            />
+          ) : isRunning ? (
+            <Spinner className="size-4 shrink-0" />
+          ) : (
+            <ThreadRelationshipIcon
+              driver={provider?.driver}
+              provider={provider}
+              status={effectiveStatus}
+            />
+          )}
+          <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "min-w-0 flex-1 truncate")}>
+            {taskTitle}
+          </span>
+          <span
+            className={cn(
+              "max-w-24 shrink-0 truncate text-2xs font-normal",
+              needsAttention ? "font-medium text-warning-foreground" : "text-muted-foreground",
+            )}
+          >
+            {needsAttention ? gt`Approval` : sourceLabel}
+          </span>
+        </TooltipTrigger>
+        <ThreadHoverCardPopup>
+          <span className="block font-medium">{taskTitle}</span>
+          <span className="block text-muted-foreground">
+            {isCollab ? (
+              <T>
+                Bot collaboration · <Var>{sourceLabel}</Var> · <Var>{statusLabel}</Var>
+              </T>
+            ) : isRemote ? (
+              <T>
+                on <Var>{remoteMachineLabel}</Var> · <Var>{statusLabel}</Var>
+              </T>
+            ) : isWorkspaceSubagent ? (
+              <T>
+                Subagent · <Var>{statusLabel}</Var>
+              </T>
+            ) : (
+              <>
+                {sourceLabel} · {statusLabel}
+              </>
+            )}
+          </span>
+          <span className="mt-1 block text-2xs text-muted-foreground/80">
+            {isRemote && linkedOpener?.mode === "direct" ? (
+              <T>
+                Open on <Var>{remoteMachineLabel}</Var>
+              </T>
+            ) : (
+              <T>Click to inspect side by side</T>
+            )}
+          </span>
+        </ThreadHoverCardPopup>
+      </Tooltip>
+    </li>
+  );
+}
+
 interface BotDetailsPanelProps extends Pick<
   ComponentProps<typeof ThreadDetailsCard>,
   "anchor" | "handle"
@@ -99,7 +255,6 @@ export function BotDetailsPanel({
   const gt = useGT();
   const messages = useMessages();
   const navigate = useNavigate();
-  const trigger = useSideThreadTrigger();
   const activeThreadRef = scopeThreadRef(environmentId, threadId);
   const aggregatedBots = useAtomValue(botClients.aggregated);
   const openMainThread = useAtomCommand(botClients.openMainThread, { reportFailure: false });
@@ -169,6 +324,10 @@ export function BotDetailsPanel({
   const projects = useProjects();
   const visibleShells = useVisibleThreadShells();
   const providersByEnv = useEnvironmentProviders();
+  const { environments } = useEnvironments();
+  const envLabelById = new Map<EnvironmentId, string>(
+    environments.map((env) => [env.environmentId, env.label] as const),
+  );
 
   const projectTitleByKey = new Map(
     projects.map((project) => [`${project.environmentId}:${project.id}`, project.title] as const),
@@ -534,113 +693,35 @@ export function BotDetailsPanel({
                       const shell = shellByKey.get(`${targetEnv}:${task.childThreadId}`);
                       const effectiveStatus = resolveEffectiveTaskStatus(task);
                       const isCollab = task.kind === "bot_collaboration";
-                      const isWorkspaceSubagent =
-                        !isCollab && task.targetProjectId === bot.profile.workspaceProjectId;
                       const targetBotEntry =
                         isCollab && task.targetBotId !== null
                           ? botByKey.get(`${targetEnv}:${task.targetBotId}`)
                           : undefined;
-                      const projectTitle =
-                        projectTitleByKey.get(`${targetEnv}:${task.targetProjectId}`) ??
-                        task.targetProjectId;
-                      const sourceLabel = targetBotEntry
-                        ? targetBotEntry.profile.name
-                        : isWorkspaceSubagent
-                          ? gt`Subagent`
-                          : projectTitle;
-                      const taskTitle =
-                        shell?.title ?? resolvedTitles[task.childThreadId] ?? sourceLabel;
                       const envProviders = providersByEnv.get(targetEnv) ?? [];
                       const provider = shell
                         ? envProviders.find(
                             (entry) => entry.instanceId === shell.modelSelection.instanceId,
                           )
                         : undefined;
-                      const needsAttention =
-                        shell?.hasPendingApprovals === true || shell?.hasPendingUserInput === true;
-                      const statusLabel = needsAttention
-                        ? shell?.hasPendingApprovals
-                          ? gt`Approval needed`
-                          : gt`Input needed`
-                        : threadRelationshipStatusLabel(effectiveStatus);
-                      const isRunning = effectiveStatus === "running";
-                      const panelAvailable = targetEnv === environmentId;
 
                       return (
-                        <li key={task.childThreadId}>
-                          <Tooltip>
-                            <TooltipTrigger
-                              delay={250}
-                              render={
-                                <ThreadDetailsControl
-                                  aria-label={gt`Open ${{ title: taskTitle }}`}
-                                  {...trigger((intent) => openTask(task, intent), {
-                                    panel: panelAvailable,
-                                  })}
-                                />
-                              }
-                            >
-                              {needsAttention ? (
-                                <ShieldAlertIcon className="size-4 shrink-0 text-warning" />
-                              ) : targetBotEntry ? (
-                                <BotAvatar
-                                  avatar={targetBotEntry.profile.avatar}
-                                  className="shrink-0"
-                                  size={16}
-                                  state={isRunning ? "thinking" : "idle"}
-                                />
-                              ) : isRunning ? (
-                                <Spinner className="size-4 shrink-0" />
-                              ) : (
-                                <ThreadRelationshipIcon
-                                  driver={provider?.driver}
-                                  provider={provider}
-                                  status={effectiveStatus}
-                                />
-                              )}
-                              <span
-                                className={cn(
-                                  THREAD_DETAILS_PANEL_LABEL_CLASS,
-                                  "min-w-0 flex-1 truncate",
-                                )}
-                              >
-                                {taskTitle}
-                              </span>
-                              <span
-                                className={cn(
-                                  "max-w-20 shrink-0 truncate text-2xs font-normal",
-                                  needsAttention
-                                    ? "font-medium text-warning-foreground"
-                                    : "text-muted-foreground",
-                                )}
-                              >
-                                {needsAttention ? gt`Approval` : sourceLabel}
-                              </span>
-                            </TooltipTrigger>
-                            <ThreadHoverCardPopup>
-                              <span className="block font-medium">{taskTitle}</span>
-                              <span className="block text-muted-foreground">
-                                {isCollab ? (
-                                  <T>
-                                    Bot collaboration · <Var>{sourceLabel}</Var> ·{" "}
-                                    <Var>{statusLabel}</Var>
-                                  </T>
-                                ) : isWorkspaceSubagent ? (
-                                  <T>
-                                    Subagent · <Var>{statusLabel}</Var>
-                                  </T>
-                                ) : (
-                                  <>
-                                    {projectTitle} · {statusLabel}
-                                  </>
-                                )}
-                              </span>
-                              <span className="mt-1 block text-2xs text-muted-foreground/80">
-                                <T>Click to inspect side by side</T>
-                              </span>
-                            </ThreadHoverCardPopup>
-                          </Tooltip>
-                        </li>
+                        <BotDispatchedTaskRow
+                          activeThreadRef={activeThreadRef}
+                          bot={bot}
+                          effectiveStatus={effectiveStatus}
+                          envLabelById={envLabelById}
+                          environmentId={environmentId}
+                          key={task.childThreadId}
+                          onOpenLocalTask={openTask}
+                          projectTitle={projectTitleByKey.get(
+                            `${targetEnv}:${task.targetProjectId}`,
+                          )}
+                          provider={provider}
+                          resolvedTitle={resolvedTitles[task.childThreadId]}
+                          shell={shell}
+                          targetBotEntry={targetBotEntry}
+                          task={task}
+                        />
                       );
                     })}
                   </ul>

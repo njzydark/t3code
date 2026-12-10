@@ -25,7 +25,6 @@ import {
   useEnvironments,
   usePrimaryEnvironmentId,
 } from "../../state/environments";
-import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { getDisplayModelName } from "../chat/providerIconUtils";
@@ -55,20 +54,25 @@ export function BotSidebarHeader({
   const connectedEnvs = environments.filter((env) => env.connection.phase === "connected");
   const targetEnvId: EnvironmentId | null =
     primaryEnvId ?? state.bots[0]?.environmentId ?? connectedEnvs[0]?.environmentId ?? null;
-  const providers =
-    useAtomValue(
-      targetEnvId !== null
-        ? serverEnvironment.providersValueAtom(targetEnvId)
-        : serverEnvironment.providersValueAtom("" as EnvironmentId),
-    ) ?? EMPTY_SERVER_PROVIDERS;
 
   const [newBotOpen, setNewBotOpen] = useState(false);
   const [newRoomOpen, setNewRoomOpen] = useState(false);
 
-  const envProfiles = targetEnvId
-    ? state.bots.filter((entry) => entry.environmentId === targetEnvId).map((e) => e.profile)
+  const roomTargetEnvId: EnvironmentId | null = (() => {
+    const counts = new Map<EnvironmentId, number>();
+    for (const entry of state.bots) {
+      counts.set(entry.environmentId, (counts.get(entry.environmentId) ?? 0) + 1);
+    }
+    if (targetEnvId && (counts.get(targetEnvId) ?? 0) >= 2) return targetEnvId;
+    for (const [envId, count] of counts.entries()) {
+      if (count >= 2) return envId;
+    }
+    return null;
+  })();
+  const envProfiles = roomTargetEnvId
+    ? state.bots.filter((entry) => entry.environmentId === roomTargetEnvId).map((e) => e.profile)
     : [];
-  const canCreateGroup = envProfiles.length >= 2;
+  const canCreateGroup = roomTargetEnvId !== null;
 
   return (
     <>
@@ -171,7 +175,6 @@ export function BotSidebarHeader({
               environments={environments}
               onClose={() => setNewBotOpen(false)}
               profile={null}
-              providers={providers}
             />
           ) : null}
         </DialogPopup>
@@ -179,14 +182,14 @@ export function BotSidebarHeader({
 
       <Dialog onOpenChange={setNewRoomOpen} open={newRoomOpen}>
         <DialogPopup className="max-w-lg">
-          {newRoomOpen && targetEnvId ? (
+          {newRoomOpen && roomTargetEnvId ? (
             <BotRoomDialog
-              environmentId={targetEnvId}
+              environmentId={roomTargetEnvId}
               onClose={() => setNewRoomOpen(false)}
               onSaved={(savedRoom) => {
                 void navigate({
                   to: "/bots/rooms/$environmentId/$roomId",
-                  params: { environmentId: targetEnvId, roomId: savedRoom.id },
+                  params: { environmentId: roomTargetEnvId, roomId: savedRoom.id },
                 });
               }}
               profiles={envProfiles}
@@ -220,6 +223,9 @@ export function BotSidebarList({ searchQuery = "" }: { readonly searchQuery?: st
   const state = useAtomValue(botClients.aggregated);
   const visibleShells = useVisibleThreadShells();
   const providersByEnv = useEnvironmentProviders();
+  const { environments } = useEnvironments();
+  const envLabelById = new Map(environments.map((env) => [env.environmentId, env.label] as const));
+  const showHostLabel = new Set(state.bots.map((entry) => entry.environmentId)).size > 1;
   const openMainThread = useAtomCommand(botClients.openMainThread, { reportFailure: false });
   const resolvePairing = useAtomCommand(botClients.resolvePairing, { reportFailure: false });
   const resolveEscalation = useAtomCommand(botClients.resolveEscalation, { reportFailure: false });
@@ -519,6 +525,7 @@ export function BotSidebarList({ searchQuery = "" }: { readonly searchQuery?: st
                 ? { slug: modelEntry.slug, name: modelEntry.name }
                 : { slug: selection.model, name: selection.model },
             );
+            const hostLabel = showHostLabel ? envLabelById.get(item.environmentId) : undefined;
 
             return (
               <button
@@ -589,7 +596,9 @@ export function BotSidebarList({ searchQuery = "" }: { readonly searchQuery?: st
                         </span>
                       </>
                     ) : (
-                      <span className="truncate">{modelDisplayName}</span>
+                      <span className="truncate">
+                        {hostLabel ? `${hostLabel} · ${modelDisplayName}` : modelDisplayName}
+                      </span>
                     )}
                   </div>
                 </div>
