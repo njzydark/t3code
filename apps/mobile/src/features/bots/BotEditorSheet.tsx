@@ -394,7 +394,9 @@ export function BotEditorSheet({
           title={selectedHostLabel ? `${gt`Identity`} · ${selectedHostLabel}` : gt`Identity`}
         >
           <View className="flex-row items-center gap-3 px-4 py-3">
-            <BotAvatar avatar={avatar} interactive size={50} state={previewState} />
+            <View className="shrink-0 items-center justify-center overflow-visible p-0.5">
+              <BotAvatar avatar={avatar} interactive size={50} state={previewState} />
+            </View>
             <AppTextInput
               className="min-w-0 flex-1"
               editable={!saving}
