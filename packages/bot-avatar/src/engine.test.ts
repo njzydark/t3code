@@ -27,15 +27,35 @@ const ALL_STATES: ReadonlyArray<LivingAvatarState> = [
 ];
 
 describe("@t3tools/bot-avatar", () => {
-  it("generates closed cubic Bezier paths for all 8 shapes without NaN", () => {
+  it("generates closed cubic Bezier paths for all 8 shapes filling 88–95% of the viewBox without clipping", () => {
     for (const shape of LIVING_AVATAR_SHAPES) {
       const radii = sampleShapeRadii(shape, 48);
       expect(radii.length).toBe(48);
-      for (const r of radii) {
+      let minX = 100;
+      let maxX = 0;
+      let minY = 100;
+      let maxY = 0;
+      for (let i = 0; i < radii.length; i += 1) {
+        const r = radii[i]!;
         expect(Number.isFinite(r)).toBe(true);
-        expect(r).toBeGreaterThan(15);
+        expect(r).toBeGreaterThan(30);
         expect(r).toBeLessThan(60);
+        const theta = (i / radii.length) * Math.PI * 2;
+        const x = 50 + Math.cos(theta) * r;
+        const y = 50 + Math.sin(theta) * r;
+        minX = Math.min(minX, x);
+        maxX = Math.max(maxX, x);
+        minY = Math.min(minY, y);
+        maxY = Math.max(maxY, y);
       }
+      const span = Math.max(maxX - minX, maxY - minY);
+      expect(span).toBeGreaterThanOrEqual(88);
+      expect(span).toBeLessThanOrEqual(95.5);
+      expect(minX).toBeGreaterThan(1);
+      expect(maxX).toBeLessThan(99);
+      expect(minY).toBeGreaterThan(1);
+      expect(maxY).toBeLessThan(99);
+
       const path = getStaticShapePath(shape, 48);
       expect(path.startsWith("M ")).toBe(true);
       expect(path.endsWith(" Z")).toBe(true);
@@ -117,7 +137,8 @@ describe("@t3tools/bot-avatar", () => {
         expect(frame.fx.notifyRingOpacity).toBeGreaterThan(0);
       }
       if (state === "thinking" || state === "working") {
-        expect(frame.fx.orbitOpacity).toBeGreaterThan(0);
+        expect(frame.fx.innerGlowOpacity).toBeGreaterThan(0);
+        expect(frame.fx.orbitOpacity).toBe(0);
       }
       if (state === "done") {
         expect(frame.fx.doneSparksOpacity).toBeGreaterThan(0);
@@ -160,7 +181,8 @@ describe("@t3tools/bot-avatar", () => {
       sampleCount: sampleCountForTier(resolveBudgetTier(28)),
     });
     expect(reducedFrame.settled).toBe(true);
-    expect(reducedFrame.fx.orbitOpacity).toBeGreaterThan(0);
+    expect(reducedFrame.fx.innerGlowOpacity).toBeGreaterThan(0);
+    expect(reducedFrame.fx.orbitOpacity).toBe(0);
     expect(resolveBudgetTier(48)).toBe("hero");
     expect(resolveBudgetTier(30)).toBe("standard");
     expect(resolveBudgetTier(16)).toBe("micro");

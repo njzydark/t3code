@@ -1,10 +1,11 @@
 import * as Dialog from "../../components/ui/Dialog";
 import { useAtomValue } from "@effect/atom-react";
 import type { BotAvatarVisualState } from "@t3tools/client-runtime/bot-avatar";
-import { botScopedKey } from "@t3tools/client-runtime/state/bots";
+import { botScopedKey, isPermittedBotWorkspaceFilePath } from "@t3tools/client-runtime/state/bots";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { botClients } from "../../state/bots";
 import { BotThreadDetailsSheet } from "../bots/BotThreadDetailsSheet";
+import { BotWorkspaceFileSheet } from "../bots/BotWorkspaceFileSheet";
 import { openSettings } from "../settings/settings-navigation";
 import { useRememberThreadProject } from "./useRememberThreadProject";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
@@ -882,6 +883,7 @@ function ThreadRouteContent(
 
   const usesNativeHeaderGlass = NATIVE_LIQUID_GLASS_SUPPORTED;
   const [botDetailsOpen, setBotDetailsOpen] = useState(false);
+  const [activeBotWorkspaceFile, setActiveBotWorkspaceFile] = useState<string | null>(null);
   const aggregatedBots = useAtomValue(botClients.aggregated);
   const matchedBot =
     selectedThread !== null
@@ -971,6 +973,10 @@ function ThreadRouteContent(
   };
   const handleSelectInspectorFile = (path: string) => {
     if (selectedThread === null) {
+      return;
+    }
+    if (matchedBot !== null && isPermittedBotWorkspaceFilePath(path)) {
+      setActiveBotWorkspaceFile(path);
       return;
     }
     const params = {
@@ -1652,6 +1658,15 @@ function ThreadRouteContent(
           }}
           statusText={botStatusText}
           threadId={selectedThread.id}
+        />
+      ) : null}
+      {activeBotWorkspaceFile !== null && matchedBot !== null ? (
+        <BotWorkspaceFileSheet
+          botId={matchedBot.profile.id}
+          botName={matchedBot.profile.name}
+          environmentId={selectedThread.environmentId}
+          onClose={() => setActiveBotWorkspaceFile(null)}
+          relativePath={activeBotWorkspaceFile}
         />
       ) : null}
     </>

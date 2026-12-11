@@ -180,4 +180,15 @@ describe("mobile connection storage", () => {
     await expect(loadPreferences()).resolves.toEqual({ baseFontSize: 21 });
     expect(JSON.parse(mocks.getPreferencesJson() ?? "")).toEqual({ baseFontSize: 21 });
   });
+
+  it("persists workspaceMode and discards invalid stored workspaceMode values", async () => {
+    await savePreferencesPatch({ workspaceMode: "bot" });
+    await expect(loadPreferences()).resolves.toEqual({ workspaceMode: "bot" });
+
+    mocks.setPreferencesJson(
+      JSON.stringify({ baseFontSize: 18, workspaceMode: "invalid-mode" }),
+      40,
+    );
+    await expect(loadPreferences()).resolves.toEqual({ baseFontSize: 18 });
+  });
 });
