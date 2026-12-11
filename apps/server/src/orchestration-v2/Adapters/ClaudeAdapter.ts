@@ -3929,9 +3929,10 @@ const withClaudeAppContext = (
   }
   const contextBlocks = appContext.map((entry) => {
     const updatedAt = entry.updatedAt === undefined ? "" : ` updated_at="${entry.updatedAt}"`;
+    const tag = entry.trust === "application" ? entry.key : `external_${entry.key}`;
     return {
       type: "text" as const,
-      text: `<external_${entry.key}${updatedAt}>${entry.text}</external_${entry.key}>`,
+      text: `<${tag}${updatedAt}>${entry.text}</${tag}>`,
     };
   });
   const bytes = Buffer.byteLength(encodeClaudeJson(contextBlocks));

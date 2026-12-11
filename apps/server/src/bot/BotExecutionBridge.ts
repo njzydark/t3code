@@ -1040,7 +1040,7 @@ export function makeBotExecutionBridge(input: {
     },
   );
 
-  const settleRemoteCollaboration = Effect.fn("BotExecutionBridge.settleRemoteCollaboration")(
+  const settleRemoteDispatchedThread = Effect.fn("BotExecutionBridge.settleRemoteDispatchedThread")(
     function* (
       entry: BotStore.StoredDispatchedThread,
       nextStatus: "completed" | "failed" | "cancelled",
@@ -1060,11 +1060,14 @@ export function makeBotExecutionBridge(input: {
         triggeredByWake: false,
       });
 
+      const isCollab = entry.kind === "bot_collaboration";
       const envSuffix = entry.targetEnvironmentLabel ? ` (${entry.targetEnvironmentLabel})` : "";
-      const sourceLabel = `${entry.title?.split("→")[1]?.split(":")[0]?.trim() || entry.targetBotId || "Remote Bot"}${envSuffix}`;
+      const collabSourceLabel = `${entry.targetBotName?.trim() || entry.title?.split("→")[1]?.split(":")[0]?.trim() || entry.targetBotId || "Remote Bot"}${envSuffix}`;
+      const codingTaskLabel = entry.title?.trim() || entry.targetProjectId;
+      const codingSourceLabel = `${codingTaskLabel}${envSuffix}`;
 
-      // Queue the wake on the caller thread BEFORE marking this remote collaboration terminal so
-      // any upstream waitForThread never observes a gap before the caller's summary run is queued.
+      // Queue the wake on the caller thread BEFORE marking this remote task/collaboration terminal
+      // so any upstream waitForThread never observes a gap before the caller's summary run is queued.
       if (!blockedByCycle && targetThreadId !== entry.childThreadId) {
         const primaryShell = yield* threads
           .getThreadShell(targetThreadId)
@@ -1079,9 +1082,13 @@ export function makeBotExecutionBridge(input: {
               : null;
         if (wakeShell !== null && wakeShell.deletedAt === null) {
           const isRotatedWake = wakeShell.id !== entry.rootThreadId;
-          const header = isRotatedWake
-            ? `[Bot collaboration from earlier session ${nextStatus}] (From ${sourceLabel}): briefly report the outcome to the user without derailing the current topic.`
-            : `[Bot collaboration ${nextStatus}] (From ${sourceLabel}):`;
+          const header = isCollab
+            ? isRotatedWake
+              ? `[Bot collaboration from earlier session ${nextStatus}] (From ${collabSourceLabel}): briefly report the outcome to the user without derailing the current topic.`
+              : `[Bot collaboration ${nextStatus}] (From ${collabSourceLabel}):`
+            : isRotatedWake
+              ? `[Background task from earlier session ${nextStatus}] (${codingSourceLabel}): briefly report the outcome to the user without derailing the current topic.`
+              : `Dispatched task ${nextStatus} (${codingSourceLabel}):`;
           yield* threads
             .sendToThread({
               projectId: wakeShell.projectId,
@@ -1108,14 +1115,17 @@ export function makeBotExecutionBridge(input: {
         })
         .pipe(Effect.ignore);
       yield* onSnapshotChanged().pipe(Effect.ignore);
+      yield* maybeSettleDeferredParent(entry.rootThreadId).pipe(Effect.ignore);
 
       if (entry.botId !== null) {
-        const memorySource = `Bot collaboration${envSuffix}`;
+        const memorySource = isCollab
+          ? `Bot collaboration${envSuffix}`
+          : (entry.targetEnvironmentLabel ?? entry.targetProjectId);
         yield* workspace
           .recordDispatchedTaskMemory({
             botId: entry.botId,
             projectName: memorySource,
-            title: entry.title ?? sourceLabel,
+            title: entry.title ?? (isCollab ? collabSourceLabel : codingTaskLabel),
             status: nextStatus,
             summary: summaryText,
             dateIso: nowIso,
@@ -1125,7 +1135,7 @@ export function makeBotExecutionBridge(input: {
     },
   );
 
-  const followRemoteBotCollaboration = Effect.fn("BotExecutionBridge.followRemoteBotCollaboration")(
+  const followRemoteDispatchedThread = Effect.fn("BotExecutionBridge.followRemoteDispatchedThread")(
     function* (childThreadId: ThreadId, options?: { readonly replaceExisting?: boolean }) {
       if (peerForwarding === undefined) return;
       const existing = remoteCollabFollowers.get(childThreadId);
@@ -1135,7 +1145,7 @@ export function makeBotExecutionBridge(input: {
         yield* Fiber.interrupt(existing.fiber).pipe(Effect.ignore);
       }
 
-      const token = Symbol("remote-collab-follower");
+      const token = Symbol("remote-dispatched-follower");
       const loop = Effect.gen(function* () {
         let transientFailures = 0;
         while (true) {
@@ -1144,11 +1154,7 @@ export function makeBotExecutionBridge(input: {
             .pipe(Effect.orElseSucceed(() => Option.none()));
           if (Option.isNone(entryOpt)) return;
           const entry = entryOpt.value;
-          if (
-            entry.status !== "running" ||
-            entry.kind !== "bot_collaboration" ||
-            entry.targetEnvironmentId === null
-          ) {
+          if (entry.status !== "running" || entry.targetEnvironmentId === null) {
             return;
           }
 
@@ -1169,15 +1175,17 @@ export function makeBotExecutionBridge(input: {
             return;
           }
 
+          const namespacePrefix =
+            entry.kind === "bot_collaboration" ? "bot-collab" : "bot-dispatch";
           const followScope: McpInvocationContext.McpInvocationScope = {
             environmentId:
               entry.callerEnvironmentId ??
               localEnvironmentId ??
               EnvironmentId.make("environment:local"),
-            requestNamespace: `bot-collab:${entry.rootThreadId}`,
+            requestNamespace: `${namespacePrefix}:${entry.rootThreadId}`,
             thread: {
               threadId: entry.rootThreadId,
-              providerSessionId: `bot-collab:${entry.childThreadId}`,
+              providerSessionId: `${namespacePrefix}:${entry.childThreadId}`,
               providerInstanceId: rootShell.providerInstanceId,
             },
             client: undefined,
@@ -1204,15 +1212,17 @@ export function makeBotExecutionBridge(input: {
               if (Option.isNone(linkOpt)) permanent = true;
             }
             if (permanent) {
-              yield* settleRemoteCollaboration(entry, "failed", error.message);
+              yield* settleRemoteDispatchedThread(entry, "failed", error.message);
               return;
             }
             transientFailures += 1;
             if (transientFailures > REMOTE_COLLAB_MAX_TRANSIENT_RETRIES) {
-              yield* settleRemoteCollaboration(
+              const kindLabel =
+                entry.kind === "bot_collaboration" ? "collaboration" : "dispatched task";
+              yield* settleRemoteDispatchedThread(
                 entry,
                 "failed",
-                `Unable to reach linked environment ${entry.targetEnvironmentLabel ?? entry.targetEnvironmentId} for collaboration ${entry.childThreadId}: ${error.message}`,
+                `Unable to reach linked environment ${entry.targetEnvironmentLabel ?? entry.targetEnvironmentId} for ${kindLabel} ${entry.childThreadId}: ${error.message}`,
               );
               return;
             }
@@ -1276,7 +1286,7 @@ export function makeBotExecutionBridge(input: {
             finalRunId,
             nextStatus === "failed",
           );
-          yield* settleRemoteCollaboration(entry, nextStatus, summaryText);
+          yield* settleRemoteDispatchedThread(entry, nextStatus, summaryText);
           return;
         }
       }).pipe(
@@ -1288,7 +1298,7 @@ export function makeBotExecutionBridge(input: {
           }),
         ),
         Effect.catchCause((cause) =>
-          Effect.logWarning("Remote bot collaboration follower exited unexpectedly", {
+          Effect.logWarning("Remote bot dispatched follower exited unexpectedly", {
             childThreadId,
             cause,
           }),
@@ -1297,6 +1307,149 @@ export function makeBotExecutionBridge(input: {
 
       const fiber = yield* Effect.forkIn(scope)(loop);
       remoteCollabFollowers.set(childThreadId, { token, fiber });
+    },
+  );
+
+  const followRemoteBotCollaboration = followRemoteDispatchedThread;
+
+  const recordRemoteDispatchedTask = Effect.fn("BotExecutionBridge.recordRemoteDispatchedTask")(
+    function* (recordInput: {
+      readonly childThreadId: ThreadId;
+      readonly callerThreadId: ThreadId;
+      readonly targetProjectId: ProjectId;
+      readonly targetEnvironmentId: EnvironmentId;
+      readonly targetEnvironmentLabel?: string | null;
+      readonly title?: string | null;
+      readonly remoteRunId?: RunId | null;
+    }): Effect.fn.Return<boolean> {
+      if (recordInput.childThreadId === recordInput.callerThreadId) return false;
+      const parentBinding = yield* store
+        .getActiveBindingByThread(recordInput.callerThreadId)
+        .pipe(Effect.orElseSucceed(() => Option.none()));
+      let botId: BotId | null = Option.isSome(parentBinding) ? parentBinding.value.botId : null;
+      if (botId === null) {
+        const parentShell = yield* threads
+          .getThreadShell(recordInput.callerThreadId)
+          .pipe(Effect.orElseSucceed(() => null));
+        if (parentShell !== null) {
+          const allProfiles = yield* store
+            .listProfiles()
+            .pipe(Effect.orElseSucceed(() => [] as const));
+          botId =
+            allProfiles.find((p) => p.workspaceProjectId === parentShell.projectId)?.id ?? null;
+        }
+      }
+      if (botId === null) return false;
+
+      const resolvedEnvLabel =
+        recordInput.targetEnvironmentLabel?.trim() ||
+        (peerLinks !== undefined
+          ? yield* peerLinks.get(recordInput.targetEnvironmentId).pipe(
+              Effect.map((opt) =>
+                Option.isSome(opt) ? opt.value.label : String(recordInput.targetEnvironmentId),
+              ),
+              Effect.orElseSucceed(() => String(recordInput.targetEnvironmentId)),
+            )
+          : String(recordInput.targetEnvironmentId));
+
+      const nowIso = IsoDateTime.make(DateTime.formatIso(yield* DateTime.now));
+      const existingOpt = yield* store
+        .getDispatchedThread(recordInput.childThreadId)
+        .pipe(Effect.orElseSucceed(() => Option.none()));
+      yield* store
+        .upsertDispatchedThread({
+          childThreadId: recordInput.childThreadId,
+          botId: Option.isSome(existingOpt) ? existingOpt.value.botId : botId,
+          channelId: Option.isSome(existingOpt)
+            ? existingOpt.value.channelId
+            : Option.isSome(parentBinding)
+              ? parentBinding.value.channelId
+              : null,
+          bindingId: Option.isSome(existingOpt)
+            ? existingOpt.value.bindingId
+            : Option.isSome(parentBinding)
+              ? parentBinding.value.id
+              : null,
+          rootThreadId: Option.isSome(existingOpt)
+            ? existingOpt.value.rootThreadId
+            : recordInput.callerThreadId,
+          targetProjectId: recordInput.targetProjectId,
+          targetEnvironmentId: recordInput.targetEnvironmentId,
+          targetEnvironmentLabel: resolvedEnvLabel,
+          title: recordInput.title ?? (Option.isSome(existingOpt) ? existingOpt.value.title : null),
+          worktreePath: null,
+          kind: "coding",
+          targetBotId: null,
+          targetBotName: null,
+          callerEnvironmentId:
+            localEnvironmentId ??
+            (Option.isSome(existingOpt) ? existingOpt.value.callerEnvironmentId : null),
+          callerEnvironmentLabel:
+            localEnvironmentLabel ??
+            (Option.isSome(existingOpt) ? existingOpt.value.callerEnvironmentLabel : null),
+          awaitingInput: false,
+          remoteRunId: recordInput.remoteRunId ?? null,
+          hopDepth: 0,
+          status: "running",
+          createdAt: Option.isSome(existingOpt) ? existingOpt.value.createdAt : nowIso,
+          updatedAt: nowIso,
+        })
+        .pipe(Effect.ignore);
+      yield* onSnapshotChanged().pipe(Effect.ignore);
+      yield* followRemoteDispatchedThread(recordInput.childThreadId, { replaceExisting: true });
+      return true;
+    },
+  );
+
+  const resumeRemoteDispatchedTask = Effect.fn("BotExecutionBridge.resumeRemoteDispatchedTask")(
+    function* (resumeInput: {
+      readonly childThreadId: ThreadId;
+      readonly targetEnvironmentId: EnvironmentId;
+      readonly remoteRunId?: RunId | null;
+    }): Effect.fn.Return<boolean> {
+      const existingOpt = yield* store
+        .getDispatchedThread(resumeInput.childThreadId)
+        .pipe(Effect.orElseSucceed(() => Option.none()));
+      if (Option.isNone(existingOpt)) return false;
+      const entry = existingOpt.value;
+      if (entry.targetEnvironmentId !== resumeInput.targetEnvironmentId) return false;
+
+      // Never interfere with RemoteDelegation-managed subagent rows, which have their own follower.
+      if (entry.kind === "coding") {
+        const rootProj = yield* projections
+          .getThreadProjection(entry.rootThreadId)
+          .pipe(Effect.orElseSucceed(() => null));
+        const managedByRemoteDelegation =
+          rootProj?.subagents.some(
+            (subagent) =>
+              subagent.remoteChild?.environmentId === resumeInput.targetEnvironmentId &&
+              subagent.remoteChild.threadId === entry.childThreadId,
+          ) ?? false;
+        if (managedByRemoteDelegation) return false;
+      }
+
+      const nextRunId = resumeInput.remoteRunId ?? entry.remoteRunId;
+      const needsRestart =
+        entry.status !== "running" ||
+        (resumeInput.remoteRunId !== undefined &&
+          resumeInput.remoteRunId !== null &&
+          resumeInput.remoteRunId !== entry.remoteRunId) ||
+        !remoteCollabFollowers.has(entry.childThreadId);
+      const nowIso = IsoDateTime.make(DateTime.formatIso(yield* DateTime.now));
+      yield* store
+        .upsertDispatchedThread({
+          ...entry,
+          status: "running",
+          awaitingInput: false,
+          remoteRunId: nextRunId,
+          updatedAt: nowIso,
+        })
+        .pipe(Effect.ignore);
+      yield* onSnapshotChanged().pipe(Effect.ignore);
+      if (needsRestart) {
+        yield* followRemoteDispatchedThread(entry.childThreadId, { replaceExisting: true });
+      }
+      return true;
     },
   );
 
@@ -1311,6 +1464,7 @@ export function makeBotExecutionBridge(input: {
       readonly callerChannelId: BotChannelId | null;
       readonly callerBindingId: BotBindingId | null;
       readonly targetBotId: BotId;
+      readonly targetBotName?: string | null;
       readonly targetProjectId: ProjectId;
       readonly targetEnvironmentId: EnvironmentId;
       readonly targetEnvironmentLabel: string;
@@ -1343,6 +1497,9 @@ export function makeBotExecutionBridge(input: {
           worktreePath: null,
           kind: "bot_collaboration",
           targetBotId: recordInput.targetBotId,
+          targetBotName:
+            recordInput.targetBotName ??
+            (Option.isSome(existingOpt) ? existingOpt.value.targetBotName : null),
           callerName:
             recordInput.callerName ??
             (Option.isSome(existingOpt) ? existingOpt.value.callerName : null),
@@ -1369,7 +1526,7 @@ export function makeBotExecutionBridge(input: {
         })
         .pipe(Effect.ignore);
       yield* onSnapshotChanged().pipe(Effect.ignore);
-      yield* followRemoteBotCollaboration(recordInput.childThreadId, { replaceExisting: true });
+      yield* followRemoteDispatchedThread(recordInput.childThreadId, { replaceExisting: true });
     },
   );
 
@@ -1507,6 +1664,7 @@ export function makeBotExecutionBridge(input: {
         yield* store
           .upsertDispatchedThread({
             ...existingEntry.value,
+            targetBotName: targetProfile.name,
             callerName,
             callerBotId: callerBot?.id ?? existingEntry.value.callerBotId,
             callerEnvironmentId:
@@ -1536,6 +1694,7 @@ export function makeBotExecutionBridge(input: {
             worktreePath: null,
             kind: "bot_collaboration",
             targetBotId: targetProfile.id,
+            targetBotName: targetProfile.name,
             callerName,
             callerBotId: callerBot?.id ?? null,
             callerEnvironmentId: askInput.localEnvironmentId ?? localEnvironmentId ?? null,
@@ -1608,6 +1767,7 @@ export function makeBotExecutionBridge(input: {
         worktreePath: null,
         kind: "bot_collaboration",
         targetBotId: targetProfile.id,
+        targetBotName: targetProfile.name,
         callerName,
         callerBotId: callerBot?.id ?? null,
         callerEnvironmentId: askInput.localEnvironmentId ?? localEnvironmentId ?? null,
@@ -1659,6 +1819,7 @@ export function makeBotExecutionBridge(input: {
           worktreePath: null,
           kind: "bot_collaboration",
           targetBotId: targetProfile.id,
+          targetBotName: targetProfile.name,
           hopDepth: nextHopDepth,
           status: "failed",
           createdAt: nowIso,
@@ -1836,6 +1997,7 @@ export function makeBotExecutionBridge(input: {
         yield* store
           .upsertDispatchedThread({
             ...existingEntry.value,
+            targetBotName: targetProfile.name,
             callerName: req.callerName,
             callerBotId: req.callerBotId ?? existingEntry.value.callerBotId,
             callerEnvironmentId: req.callerEnvironmentId,
@@ -1862,6 +2024,7 @@ export function makeBotExecutionBridge(input: {
             worktreePath: null,
             kind: "bot_collaboration",
             targetBotId: targetProfile.id,
+            targetBotName: targetProfile.name,
             callerName: req.callerName,
             callerBotId: req.callerBotId ?? null,
             callerEnvironmentId: req.callerEnvironmentId,
@@ -1938,6 +2101,7 @@ export function makeBotExecutionBridge(input: {
         worktreePath: null,
         kind: "bot_collaboration",
         targetBotId: targetProfile.id,
+        targetBotName: targetProfile.name,
         callerName: req.callerName,
         callerBotId: req.callerBotId ?? null,
         callerEnvironmentId: req.callerEnvironmentId,
@@ -1991,6 +2155,7 @@ export function makeBotExecutionBridge(input: {
           worktreePath: null,
           kind: "bot_collaboration",
           targetBotId: targetProfile.id,
+          targetBotName: targetProfile.name,
           callerName: req.callerName,
           callerBotId: req.callerBotId ?? null,
           callerEnvironmentId: req.callerEnvironmentId,
@@ -2332,7 +2497,9 @@ export function makeBotExecutionBridge(input: {
               .getProfile(entry.targetBotId)
               .pipe(Effect.orElseSucceed(() => Option.none()))
           : Option.none();
-      const targetBotName = Option.isSome(targetBotOpt) ? targetBotOpt.value.name : null;
+      const targetBotName = Option.isSome(targetBotOpt)
+        ? targetBotOpt.value.name
+        : entry.targetBotName;
 
       const liveBinding = yield* resolveLiveBindingForDispatched(entry);
       const targetThreadId = Option.isSome(liveBinding)
@@ -3160,8 +3327,8 @@ export function makeBotExecutionBridge(input: {
               },
             );
             if (updated) passChanged = true;
-          } else if (entry.kind === "bot_collaboration") {
-            yield* followRemoteBotCollaboration(entry.childThreadId);
+          } else {
+            yield* followRemoteDispatchedThread(entry.childThreadId);
           }
           continue;
         }
@@ -3289,7 +3456,10 @@ export function makeBotExecutionBridge(input: {
     dispatchWorkThread,
     inspectCallerCollaborationContext,
     recordRemoteBotCollaboration,
+    recordRemoteDispatchedTask,
+    resumeRemoteDispatchedTask,
     followRemoteBotCollaboration,
+    followRemoteDispatchedThread,
     askBot,
     askBotFromPeer,
     requestEscalation,

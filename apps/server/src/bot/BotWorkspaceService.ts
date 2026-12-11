@@ -66,6 +66,8 @@ const CORE_FILE_SET: ReadonlySet<string> = new Set(BOT_CORE_WORKSPACE_FILES);
 const MAX_DISPATCHED_MEMORY_ENTRIES = 20;
 const MAX_SESSION_MEMORY_ENTRIES = 5;
 export const BOT_MEMORY_BYTE_BUDGET = 12_000;
+/** Keep each appContext entry strictly below Codex's 4,000-byte truncation limit. */
+export const BOT_PROMPT_CONTEXT_ENTRY_MAX_BYTES = 3_900;
 const BOT_PROMPT_MEMORY_BYTES = 12_000;
 const BOT_PROMPT_FILE_BYTES = 6_000;
 const MEMORY_ARCHIVE_PATH = "topics/memory-archive.md";
@@ -121,12 +123,49 @@ const DEFAULT_PREFERENCES_MD = `# Preferences
 
 const utf8ByteLength = (value: string): number => textEncoder.encode(value).length;
 
+function findUtf8SliceEnd(bytes: Uint8Array, start: number, maxBytes: number): number {
+  let end = Math.min(bytes.length, start + maxBytes);
+  if (end >= bytes.length) return bytes.length;
+  // Walk back past UTF-8 continuation bytes (10xxxxxx) so multi-byte characters stay intact.
+  while (end > start && (bytes[end]! & 0xc0) === 0x80) {
+    end -= 1;
+  }
+  return end;
+}
+
 export function truncateUtf8(content: string, byteBudget: number): string {
   const bytes = textEncoder.encode(content);
   if (bytes.length <= byteBudget) return content;
   const noticeBytes = textEncoder.encode(TRUNCATED_NOTICE);
   const contentBudget = Math.max(0, byteBudget - noticeBytes.length);
-  return `${textDecoder.decode(bytes.slice(0, contentBudget))}${TRUNCATED_NOTICE}`;
+  const end = findUtf8SliceEnd(bytes, 0, contentBudget);
+  return `${textDecoder.decode(bytes.slice(0, end))}${TRUNCATED_NOTICE}`;
+}
+
+function splitTextIntoUtf8Chunks(content: string, maxChunkBytes: number): ReadonlyArray<string> {
+  const bytes = textEncoder.encode(content);
+  if (bytes.length <= maxChunkBytes) return [content];
+  const chunks: Array<string> = [];
+  let start = 0;
+  while (start < bytes.length) {
+    let end = findUtf8SliceEnd(bytes, start, maxChunkBytes);
+    if (end < bytes.length) {
+      const minNewlinePos = start + Math.floor((end - start) / 2);
+      for (let i = end - 1; i >= minNewlinePos; i -= 1) {
+        if (bytes[i] === 0x0a) {
+          end = i + 1;
+          break;
+        }
+      }
+    }
+    if (end <= start) {
+      end = Math.min(bytes.length, start + Math.max(1, maxChunkBytes));
+    }
+    const piece = textDecoder.decode(bytes.slice(start, end)).replace(/^\n+|\n+$/g, "");
+    if (piece.length > 0) chunks.push(piece);
+    start = end;
+  }
+  return chunks;
 }
 
 const collapseSingleLine = (text: string, maxChars: number): string => {
@@ -297,6 +336,7 @@ export interface BotPromptContextPayload {
   readonly key: string;
   readonly text: string;
   readonly updatedAt: string;
+  readonly trust: "application" | "untrusted";
 }
 
 export class BotWorkspaceService extends Context.Service<
@@ -332,7 +372,7 @@ export class BotWorkspaceService extends Context.Service<
     ) => Effect.Effect<boolean, BotWorkspaceError>;
     readonly buildBotPromptContext: (
       profile: BotProfile,
-    ) => Effect.Effect<BotPromptContextPayload, BotWorkspaceError>;
+    ) => Effect.Effect<ReadonlyArray<BotPromptContextPayload>, BotWorkspaceError>;
     readonly appendMemoryNote: (input: {
       readonly botId: BotId;
       readonly note: string;
@@ -778,18 +818,57 @@ const make = Effect.gen(function* () {
       "- Never leak secrets, tokens, cookies, or private credentials into group chats.",
       "",
       "## Choosing the Right Execution Tool",
-      "- **Subagent (`delegate_task`)**: Use for short-lived helper analysis or parallel sub-steps inside your current task/workspace. Subagents stay inline in the message timeline.",
-      "- **Coding task (`t3_thread_launch`)**: Use for repository investigation or code edits in another project. First call `t3_project_list` (with `environmentId` for a linked machine), then call `t3_thread_launch` with `projectId`, `title`, `message`, and the configured `modelSelection` above (omit `environmentId` when targeting the local server). Report the thread link and end your turn without polling; completion wakes you automatically.",
-      "- **Bot collaboration (`t3_bot_ask`)**: Use when a specialist bot (local or on a linked machine) should answer a `question` or execute a `handoff`. Call `t3_bot_list` to discover enabled peers (each entry includes `environmentId`, `environmentLabel`, and `isLocal`; pass `environmentId` to query a single machine).",
-      '- When the user mentions another bot with `@<BotName>` in their message, immediately call `t3_bot_ask` with `targetBot: "<BotName>"`, `kind` (`"question"` or `"handoff"`), and the user\'s request without asking for extra confirmation.',
-      "- Pass `environmentId` to `t3_bot_ask` when targeting a bot on a linked machine or disambiguating duplicate names; pass `followUpThreadId` to continue an existing collaboration thread across turns. Report the collaboration link and end your turn without polling; their reply wakes you automatically.",
+      "- **Dispatched task (`t3_thread_launch`)**: Use for standalone work on this machine or a linked machine: both **repository investigation/coding** (call `t3_project_list` with `environmentId` when remote, then `t3_thread_launch` with `projectId`, `title`, `message`, and the configured `modelSelection` above; omit `environmentId` when local) and **non-repo machine-level tasks** (browser automation, Lark/CLI tools, local host actions: pass `environmentId` + `scratch: true`, or a target project on that machine). Report the thread link and end your turn without polling; completion wakes you automatically.",
+      "- **Bot collaboration (`t3_bot_ask`)**: Use **only** when the user explicitly `@<BotName>` mentions a peer bot, or when a peer bot's `roleSummary` from `t3_bot_list` clearly matches the task domain. **Never** route a general machine-level or unrelated task to a bot merely because it lives on the target machine; use `t3_thread_launch` (`scratch: true` or target `projectId`) instead.",
+      '- When the user mentions another bot with `@<BotName>`, immediately call `t3_bot_ask` with `targetBot: "<BotName>"`, `kind` (`"question"` or `"handoff"`), and the user\'s request without asking for extra confirmation. Pass `environmentId` when targeting a linked machine or disambiguating names; pass `followUpThreadId` to continue an existing collaboration thread. Report the link and end your turn without polling; their reply wakes you automatically.',
+      "- **Subagent (`delegate_task`)**: Use **only** for short-lived internal helper analysis or parallel sub-steps inside your current workspace/task. Never use `delegate_task` for another project or as a substitute for `t3_thread_launch`.",
       "- Never attempt to loop back to a bot that already called you; answer your caller directly instead.",
     ].join("\n");
   };
 
+  const buildBoundedPromptEntries = Effect.fnUntraced(function* (input: {
+    readonly botId: BotId;
+    readonly updatedAt: string;
+    readonly baseKey: string;
+    readonly tagName: string;
+    readonly attrs: string;
+    readonly body: string;
+    readonly trust: "application" | "untrusted";
+  }): Effect.fn.Return<ReadonlyArray<BotPromptContextPayload>, BotWorkspaceError> {
+    const trimmedBody = input.body.trim();
+    if (trimmedBody.length === 0) return [];
+    const openTagReserve = utf8ByteLength(`<${input.tagName} ${input.attrs} part="99/99">\n`);
+    const closeTagReserve = utf8ByteLength(`\n</${input.tagName}>`);
+    const maxBodyBytes = Math.max(
+      256,
+      BOT_PROMPT_CONTEXT_ENTRY_MAX_BYTES - openTagReserve - closeTagReserve,
+    );
+    const chunks = splitTextIntoUtf8Chunks(trimmedBody, maxBodyBytes);
+    const total = chunks.length;
+    const entries: Array<BotPromptContextPayload> = [];
+    for (let i = 0; i < total; i += 1) {
+      const partAttr = total > 1 ? ` part="${i + 1}/${total}"` : "";
+      const wrapped = `<${input.tagName} ${input.attrs}${partAttr}>\n${chunks[i]}\n</${input.tagName}>`;
+      const text =
+        utf8ByteLength(wrapped) <= BOT_PROMPT_CONTEXT_ENTRY_MAX_BYTES
+          ? wrapped
+          : truncateUtf8(wrapped, BOT_PROMPT_CONTEXT_ENTRY_MAX_BYTES);
+      // Include content fingerprint in updatedAt so provider adapters re-deliver changed entries
+      // and skip unchanged resends.
+      const fingerprint = (yield* computeSha256(input.botId, text)).slice(0, 16);
+      entries.push({
+        key: i === 0 ? input.baseKey : `${input.baseKey}_${String(i + 1).padStart(2, "0")}`,
+        text,
+        updatedAt: `${input.updatedAt}:${fingerprint}`,
+        trust: input.trust,
+      });
+    }
+    return entries;
+  });
+
   const buildBotPromptContext = Effect.fn("BotWorkspaceService.buildBotPromptContext")(function* (
     profile: BotProfile,
-  ): Effect.fn.Return<BotPromptContextPayload, BotWorkspaceError> {
+  ): Effect.fn.Return<ReadonlyArray<BotPromptContextPayload>, BotWorkspaceError> {
     const root = path.resolve(workspacePath(profile.id));
     const [soul, identity, preferences, memory, existingPaths] = yield* Effect.all([
       readWorkspaceFile(profile.id, "SOUL.md"),
@@ -799,9 +878,9 @@ const make = Effect.gen(function* () {
       listExistingPaths(profile.id),
     ]);
     const topics = existingPaths.filter((p) => p.startsWith("topics/"));
+    const attrs = `name=${encodeJsonString(profile.name)} botId=${encodeJsonString(profile.id)}`;
 
-    const sections = [
-      `<bot_persona name=${encodeJsonString(profile.name)} botId=${encodeJsonString(profile.id)}>`,
+    const personaBody = [
       `You are running as the persistent assistant **${profile.name}** inside T3 Code. Stay in this persona across turns.`,
       ...(profile.systemPromptPrefix?.trim()
         ? ["", "## Role Instructions", profile.systemPromptPrefix.trim()]
@@ -818,27 +897,48 @@ const make = Effect.gen(function* () {
           ]
         : []),
       "",
-      "## Always-Loaded Memory (MEMORY.md)",
-      memory ? truncateUtf8(memory.content, BOT_PROMPT_MEMORY_BYTES) : "(none)",
-      "",
       "## Workspace & Memory Tools",
       `Workspace root: ${root}`,
       "Use `t3_bot_memory_read` / `t3_bot_memory_write` (with `expectedSha256`) to read or persist durable context in `MEMORY.md` or `topics/<slug>.md`.",
       topics.length === 0 ? "Topics: none" : `Topics: ${topics.join(", ")}`,
-      "",
-      buildDispatchGuideText(profile),
-      "</bot_persona>",
-    ];
+    ].join("\n");
 
-    const text = sections.join("\n");
-    const fingerprint = (yield* computeSha256(profile.id, text)).slice(0, 16);
-    // Include content fingerprint in updatedAt so provider adapters re-deliver appContext
-    // whenever SOUL/MEMORY/topics or profile settings change, and skip unchanged resends.
-    return {
-      key: `bot_persona_${profile.id}`,
-      text,
-      updatedAt: `${profile.updatedAt}:${fingerprint}`,
-    };
+    const memoryBody = [
+      "## Always-Loaded Memory (MEMORY.md)",
+      memory ? truncateUtf8(memory.content, BOT_PROMPT_MEMORY_BYTES) : "(none)",
+    ].join("\n");
+
+    const [personaEntries, memoryEntries, dispatchEntries] = yield* Effect.all([
+      buildBoundedPromptEntries({
+        botId: profile.id,
+        updatedAt: profile.updatedAt,
+        baseKey: `bot_persona_${profile.id}`,
+        tagName: "bot_persona",
+        attrs,
+        body: personaBody,
+        trust: "application",
+      }),
+      buildBoundedPromptEntries({
+        botId: profile.id,
+        updatedAt: profile.updatedAt,
+        baseKey: `bot_memory_${profile.id}`,
+        tagName: "bot_memory",
+        attrs,
+        body: memoryBody,
+        trust: "application",
+      }),
+      buildBoundedPromptEntries({
+        botId: profile.id,
+        updatedAt: profile.updatedAt,
+        baseKey: `bot_dispatch_policy_${profile.id}`,
+        tagName: "bot_dispatch_policy",
+        attrs,
+        body: buildDispatchGuideText(profile),
+        trust: "application",
+      }),
+    ]);
+
+    return [...personaEntries, ...memoryEntries, ...dispatchEntries];
   });
 
   const readRoleSummary = Effect.fn("BotWorkspaceService.readRoleSummary")(function* (

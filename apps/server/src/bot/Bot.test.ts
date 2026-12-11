@@ -23,7 +23,13 @@ import {
   RuntimeRequestId,
   ThreadId,
 } from "@t3tools/contracts";
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
+import * as NodePath from "@effect/platform-node/NodePath";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as Digest from "effect/crypto/Digest";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { assert, describe, it } from "@effect/vitest";
 import { McpSchema, McpServer } from "effect/ai";
@@ -43,8 +49,23 @@ import * as TestClock from "effect/testing/TestClock";
 import { runMigrations } from "../persistence/Migrations.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
+import * as McpToolAccess from "../mcp/McpToolAccess.ts";
 import * as McpToolAccessTestkit from "../mcp/McpToolAccess.testkit.ts";
+import * as OrchestratorHandlers from "../mcp/toolkits/orchestrator/handlers.ts";
+import { OrchestratorToolkit } from "../mcp/toolkits/orchestrator/tools.ts";
+import * as ProjectHandlers from "../mcp/toolkits/project/handlers.ts";
+import { ProjectToolkit } from "../mcp/toolkits/project/tools.ts";
+import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as DocumentText from "../provider/DocumentText.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
+import * as ProjectService from "../project/ProjectService.ts";
+import * as OrchestratorMcpService from "../mcp/OrchestratorMcpService.ts";
+import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
+import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
@@ -666,11 +687,14 @@ describe("Multi-bot collaboration & Home/Side chat guardrails", () => {
             writeWorkspaceFile: () => Effect.die("unused"),
             deleteWorkspaceFile: () => Effect.succeed(false),
             buildBotPromptContext: (p) =>
-              Effect.succeed({
-                key: `bot_persona_${p.id}`,
-                text: p.name,
-                updatedAt: p.updatedAt,
-              }),
+              Effect.succeed([
+                {
+                  key: `bot_persona_${p.id}`,
+                  text: p.name,
+                  updatedAt: p.updatedAt,
+                  trust: "application" as const,
+                },
+              ]),
             appendMemoryNote: () => Effect.void,
             recordDispatchedTaskMemory: () => Effect.void,
             recordSessionRolloverMemory: () => Effect.void,
@@ -1656,6 +1680,7 @@ describe("TelegramAdapter, BotRoomCoordinator & self-contained BotStore", () => 
                         worktreePath: null,
                         kind: "bot_collaboration" as const,
                         targetBotId: BotId.make("bot:t3dev"),
+                        targetBotName: "T3Code Dev",
                         callerName: "DataAgent Oncall",
                         callerBotId: BotId.make("bot:oncall"),
                         callerEnvironmentId: localEnvId,
@@ -3484,11 +3509,14 @@ describe("Bot upgrades: memory archival, appContext, durable cursor & factory qu
                     writeWorkspaceFile: () => Effect.die("unused"),
                     deleteWorkspaceFile: () => Effect.succeed(false),
                     buildBotPromptContext: (p) =>
-                      Effect.succeed({
-                        key: `bot_persona_${p.id}`,
-                        text: `<bot_persona name="${p.name}">SOUL + MEMORY</bot_persona>`,
-                        updatedAt: `${p.updatedAt}:abcd1234`,
-                      }),
+                      Effect.succeed([
+                        {
+                          key: `bot_persona_${p.id}`,
+                          text: `<bot_persona name="${p.name}">SOUL + MEMORY</bot_persona>`,
+                          updatedAt: `${p.updatedAt}:abcd1234`,
+                          trust: "application" as const,
+                        },
+                      ]),
                     appendMemoryNote: () => Effect.void,
                     recordDispatchedTaskMemory: () => Effect.void,
                     recordSessionRolloverMemory: () => Effect.void,
@@ -3563,5 +3591,626 @@ describe("Bot upgrades: memory archival, appContext, durable cursor & factory qu
         const finalCursor = yield* store.getEventCursor("test-cursor");
         assert.strictEqual(finalCursor, 12);
       }).pipe(Effect.provide(makeTestLayer())),
+  );
+
+  it.effect(
+    "splits bot prompt context into <4KB application-trust entries so 12KB MEMORY.md never truncates dispatch policy",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const tmpDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-bot-ws-ctx-" });
+        const workspace = yield* BotWorkspaceService.BotWorkspaceService.pipe(
+          Effect.provide(
+            BotWorkspaceService.layer.pipe(
+              Layer.provide(
+                Layer.mergeAll(
+                  NodeFileSystem.layer,
+                  NodePath.layer,
+                  NodeCrypto.layer,
+                  ServerConfig.ServerConfig.layerTest(tmpDir, { prefix: "bot-ctx" }).pipe(
+                    Layer.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        const nowIso = IsoDateTime.make("2026-12-11T00:00:00.000Z");
+        const botId = BotId.make("bot:dataagent-helper");
+        const profile = {
+          id: botId,
+          name: "DataAgent 开发助手",
+          avatar: DEFAULT_BOT_AVATAR,
+          workspaceProjectId: ProjectId.make(`bot:${botId}`),
+          allowedProjectIds: [],
+          defaultModelSelection: {
+            instanceId: ProviderInstanceId.make("codex"),
+            model: "gpt-5.4",
+          },
+          maxRuntimeMode: "full-access" as const,
+          systemPromptPrefix: "负责 DataAgent 研发与文档排查。",
+          tools: DEFAULT_BOT_TOOL_BINDING,
+          dispatchPolicy: DEFAULT_BOT_DISPATCH_POLICY,
+          sessionPolicy: DEFAULT_BOT_SESSION_POLICY,
+          quotaPolicy: DEFAULT_BOT_QUOTA_POLICY,
+          enabled: true,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+
+        const root = workspace.workspacePath(botId);
+        yield* fs.makeDirectory(root, { recursive: true });
+        const bigSoul = `# Soul\n${"负责严谨分析与跨机派发规范。".repeat(220)}\n`;
+        const bigMemory = `# Memory\n\n## Notes\n${Array.from(
+          { length: 120 },
+          (_, idx) => `- [2026-12-11] 历史记录条目 ${idx}: 飞书文档与跨机任务执行详情验证。`,
+        ).join("\n")}\n`;
+        yield* fs.writeFileString(path.join(root, "SOUL.md"), bigSoul);
+        yield* fs.writeFileString(path.join(root, "MEMORY.md"), bigMemory);
+
+        const entries = yield* workspace.buildBotPromptContext(profile);
+        assert.isAbove(entries.length, 3);
+        const encoder = new TextEncoder();
+        for (const entry of entries) {
+          assert.strictEqual(entry.trust, "application");
+          assert.isAtMost(
+            encoder.encode(entry.text).length,
+            4_000,
+            `${entry.key} exceeded Codex 4,000-byte entry cap`,
+          );
+          assert.notInclude(entry.text, "\uFFFD", `${entry.key} split a UTF-8 character`);
+        }
+
+        const policyEntry = entries.find((e) => e.key === `bot_dispatch_policy_${botId}`);
+        assert.isDefined(policyEntry);
+        assert.include(policyEntry!.text, "t3_thread_launch");
+        assert.include(policyEntry!.text, "scratch: true");
+        assert.include(policyEntry!.text, "t3_bot_ask");
+        assert.include(policyEntry!.text, "roleSummary");
+        assert.include(policyEntry!.text, "delegate_task");
+        assert.notInclude(policyEntry!.text, "[Truncated]");
+
+        const memoryEntries = entries.filter((e) => e.key.startsWith(`bot_memory_${botId}`));
+        assert.isAbove(memoryEntries.length, 1);
+      }).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
+  );
+
+  it.effect(
+    "tracks remote t3_thread_launch tasks, uses targetBotName on custom-title collab wakes, and restarts remote follower on t3_thread_send follow-up",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* BotStore.BotStore;
+        const scope = yield* Scope.make();
+        const nowIso = IsoDateTime.make("2026-12-11T01:00:00.000Z");
+        const localEnvId = EnvironmentId.make("env:studio");
+        const remoteEnvId = EnvironmentId.make("env:macbook");
+        const botId = BotId.make("bot:dataagent");
+        const botWorkspaceProjectId = ProjectId.make(`bot:${botId}`);
+        const callerThreadId = ThreadId.make("th:dataagent-home");
+        const collabChildId = ThreadId.make("bot-collab:custom-title-1");
+        const remoteLaunchThreadId = ThreadId.make("th:remote-launch-1");
+        const resumedRemoteCodingId = ThreadId.make("th:remote-coding-resumed");
+        const remoteBotUuid = BotId.make("bot:b193316d-0f3b-4876-80ac-024730e8a52c");
+
+        yield* store.upsertProfile({
+          id: botId,
+          name: "DataAgent 开发助手",
+          avatar: DEFAULT_BOT_AVATAR,
+          workspaceProjectId: botWorkspaceProjectId,
+          allowedProjectIds: [],
+          defaultModelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+          maxRuntimeMode: "full-access",
+          systemPromptPrefix: null,
+          tools: DEFAULT_BOT_TOOL_BINDING,
+          dispatchPolicy: DEFAULT_BOT_DISPATCH_POLICY,
+          sessionPolicy: DEFAULT_BOT_SESSION_POLICY,
+          quotaPolicy: DEFAULT_BOT_QUOTA_POLICY,
+          enabled: true,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        });
+
+        const sentWakes: Array<{
+          readonly threadId: ThreadId;
+          readonly messageId: MessageId;
+          readonly text: string;
+        }> = [];
+        const recordedMemories: Array<{
+          readonly projectName: string;
+          readonly title: string;
+          readonly status: string;
+          readonly summary: string;
+        }> = [];
+        type WaitReply = {
+          readonly threadId: ThreadId;
+          readonly runId: RunId | null;
+          readonly status: string;
+          readonly timedOut: boolean;
+          readonly resultRun?: { readonly runId: RunId; readonly status: string };
+        };
+        const waitQueues = new Map<ThreadId, Queue.Queue<WaitReply>>([
+          [remoteLaunchThreadId, yield* Queue.unbounded<WaitReply>()],
+          [collabChildId, yield* Queue.unbounded<WaitReply>()],
+          [resumedRemoteCodingId, yield* Queue.unbounded<WaitReply>()],
+        ]);
+        const repliesByRun = new Map<string, string>();
+        const settledQueue = yield* Queue.unbounded<ThreadId>();
+
+        const getWaitQueue = (tid: ThreadId) => waitQueues.get(tid)!;
+
+        const bridge = makeBotExecutionBridge({
+          store,
+          workspace: {
+            workspacePath: (id) => `/tmp/bot-remote-dispatch/${id}`,
+            ensureWorkspace: (input) =>
+              Effect.succeed({
+                projectId: input.existingProjectId ?? ProjectId.make(`bot:${input.botId}`),
+                workspaceRoot: `/tmp/bot-remote-dispatch/${input.botId}`,
+              }),
+            pruneLegacyDispatchFiles: () => Effect.void,
+            readRoleSummary: (p) => Effect.succeed(p.name),
+            listWorkspaceFiles: () => Effect.succeed([]),
+            readWorkspaceFile: () => Effect.succeed(null),
+            writeWorkspaceFile: () => Effect.die("unused"),
+            deleteWorkspaceFile: () => Effect.succeed(false),
+            buildBotPromptContext: () => Effect.succeed([]),
+            appendMemoryNote: () => Effect.void,
+            recordDispatchedTaskMemory: (mem) =>
+              Effect.sync(() => {
+                recordedMemories.push({
+                  projectName: mem.projectName,
+                  title: mem.title,
+                  status: mem.status,
+                  summary: mem.summary,
+                });
+              }),
+            recordSessionRolloverMemory: () => Effect.void,
+            tidyMemory: () => Effect.void,
+          },
+          threads: {
+            getThreadShell: (id: ThreadId) =>
+              Effect.succeed(
+                id === callerThreadId
+                  ? {
+                      id,
+                      projectId: botWorkspaceProjectId,
+                      title: "DataAgent Home",
+                      deletedAt: null,
+                      latestRunId: null,
+                      activeRunId: null,
+                      providerInstanceId: ProviderInstanceId.make("codex"),
+                      lineage: { parentThreadId: null },
+                    }
+                  : null,
+              ) as never,
+            sendToThread: (cmd: {
+              readonly threadId: ThreadId;
+              readonly messageId: MessageId;
+              readonly text: string;
+            }) =>
+              Effect.sync(() => {
+                sentWakes.push({
+                  threadId: cmd.threadId,
+                  messageId: cmd.messageId,
+                  text: cmd.text,
+                });
+                return { run: { id: RunId.make("run:wake") } };
+              }) as never,
+            dispatch: () => Effect.void as never,
+            streamDomainEvents: Stream.empty as never,
+          } as never,
+          launches: {} as never,
+          projections: {
+            getThreadProjection: (id: ThreadId) =>
+              Effect.succeed(
+                id === callerThreadId
+                  ? {
+                      thread: {
+                        id,
+                        projectId: botWorkspaceProjectId,
+                        title: "DataAgent Home",
+                        deletedAt: null,
+                      },
+                      runs: [],
+                      messages: [],
+                      subagents: [],
+                      providerThreads: [],
+                    }
+                  : null,
+              ) as never,
+            listActiveThreads: () => Effect.succeed([]),
+          } as never,
+          milestones: { subscribe: () => Effect.succeed(Stream.empty) } as never,
+          projects: { getById: () => Effect.succeedNone } as never,
+          providers: { getProviders: () => Effect.succeed([]) } as never,
+          settings: { getSettings: () => Effect.succeed({} as never) } as never,
+          managedPolicy: { document: null } as never,
+          config: { attachmentsDir: "/tmp/bot-att" } as never,
+          fs: {} as never,
+          path: {} as never,
+          scope,
+          getAdapter: () => undefined,
+          onSnapshotChanged: () =>
+            Effect.gen(function* () {
+              const all = yield* store.listRecentDispatchedThreads(20);
+              for (const row of all) {
+                if (row.status === "completed") {
+                  yield* Queue.offer(settledQueue, row.childThreadId);
+                }
+              }
+            }).pipe(Effect.ignore),
+          peerForwarding: {
+            waitForThread: (
+              _scope: unknown,
+              _envId: EnvironmentId,
+              input: { readonly threadId: ThreadId },
+            ) => Queue.take(getWaitQueue(input.threadId)),
+            readThread: (
+              _scope: unknown,
+              _envId: EnvironmentId,
+              input: { readonly threadId: ThreadId },
+            ) =>
+              Effect.succeed({
+                threadId: input.threadId,
+                items: [...repliesByRun.entries()].map(([runId, text]) => ({
+                  type: "assistant_message",
+                  runId: RunId.make(runId),
+                  text,
+                })),
+                hasMore: false,
+                nextPosition: null,
+              }),
+          } as never,
+          peerLinks: {
+            get: (envId: EnvironmentId) =>
+              Effect.succeed(
+                envId === remoteEnvId
+                  ? Option.some({ environmentId: remoteEnvId, label: "Work MacBook" })
+                  : Option.none(),
+              ),
+          } as never,
+          localEnvironmentId: localEnvId,
+          localEnvironmentLabel: "M4 Mac Studio",
+        });
+
+        // 1. Cross-machine t3_thread_launch records kind="coding", wakes caller Bot on completion, and writes MEMORY.md.
+        repliesByRun.set("run:launch-1", "Lark doc fetched successfully on Work MacBook.");
+        yield* Queue.offer(getWaitQueue(remoteLaunchThreadId), {
+          threadId: remoteLaunchThreadId,
+          runId: RunId.make("run:launch-1"),
+          status: "completed",
+          timedOut: false,
+          resultRun: { runId: RunId.make("run:launch-1"), status: "completed" },
+        });
+        const tracked = yield* bridge.recordRemoteDispatchedTask({
+          childThreadId: remoteLaunchThreadId,
+          callerThreadId,
+          targetProjectId: ProjectId.make("proj:scratch-mac"),
+          targetEnvironmentId: remoteEnvId,
+          title: "Fetch Lark design doc",
+          remoteRunId: RunId.make("run:launch-1"),
+        });
+        assert.isTrue(tracked);
+        let settledId = yield* Queue.take(settledQueue);
+        while (settledId !== remoteLaunchThreadId) {
+          settledId = yield* Queue.take(settledQueue);
+        }
+
+        const storedLaunch = Option.getOrThrow(
+          yield* store.getDispatchedThread(remoteLaunchThreadId),
+        );
+        assert.strictEqual(storedLaunch.kind, "coding");
+        assert.strictEqual(storedLaunch.targetEnvironmentId, remoteEnvId);
+        assert.strictEqual(storedLaunch.targetEnvironmentLabel, "Work MacBook");
+        assert.strictEqual(storedLaunch.status, "completed");
+        assert.strictEqual(sentWakes.length, 1);
+        assert.include(
+          sentWakes[0]!.text,
+          "Dispatched task completed (Fetch Lark design doc (Work MacBook)):",
+        );
+        assert.include(sentWakes[0]!.text, "Lark doc fetched successfully on Work MacBook.");
+        assert.strictEqual(recordedMemories.length, 1);
+        assert.strictEqual(recordedMemories[0]!.projectName, "Work MacBook");
+
+        // 2. Custom-title cross-machine bot_collaboration uses targetBotName (not raw UUID) in wake text.
+        repliesByRun.set("run:collab-1", "PR merged and release triggered.");
+        yield* Queue.offer(getWaitQueue(collabChildId), {
+          threadId: collabChildId,
+          runId: RunId.make("run:collab-1"),
+          status: "completed",
+          timedOut: false,
+          resultRun: { runId: RunId.make("run:collab-1"), status: "completed" },
+        });
+        yield* bridge.recordRemoteBotCollaboration({
+          childThreadId: collabChildId,
+          callerThreadId,
+          callerBotId: botId,
+          callerName: "DataAgent 开发助手",
+          callerEnvironmentId: localEnvId,
+          callerEnvironmentLabel: "M4 Mac Studio",
+          callerChannelId: null,
+          callerBindingId: null,
+          targetBotId: remoteBotUuid,
+          targetBotName: "T3Code 开发助手",
+          targetProjectId: ProjectId.make("bot:t3dev"),
+          targetEnvironmentId: remoteEnvId,
+          targetEnvironmentLabel: "Work MacBook",
+          title: "Custom title with no arrow",
+          collaborationKind: "handoff",
+          remoteRunId: RunId.make("run:collab-1"),
+          hopDepth: 1,
+        });
+        settledId = yield* Queue.take(settledQueue);
+        while (settledId !== collabChildId) {
+          settledId = yield* Queue.take(settledQueue);
+        }
+        assert.strictEqual(sentWakes.length, 2);
+        assert.include(sentWakes[1]!.text, "(From T3Code 开发助手 (Work MacBook))");
+        assert.notInclude(sentWakes[1]!.text, String(remoteBotUuid));
+
+        // 3. Follow-up via resumeRemoteDispatchedTask restarts follower for settled collaboration AND settled remote coding task.
+        repliesByRun.set("run:collab-2", "Run 2 follow-up answer from T3Code Dev.");
+        yield* Queue.offer(getWaitQueue(collabChildId), {
+          threadId: collabChildId,
+          runId: RunId.make("run:collab-2"),
+          status: "completed",
+          timedOut: false,
+          resultRun: { runId: RunId.make("run:collab-2"), status: "completed" },
+        });
+        const resumedCollab = yield* bridge.resumeRemoteDispatchedTask({
+          childThreadId: collabChildId,
+          targetEnvironmentId: remoteEnvId,
+          remoteRunId: RunId.make("run:collab-2"),
+        });
+        assert.isTrue(resumedCollab);
+        settledId = yield* Queue.take(settledQueue);
+        while (settledId !== collabChildId) {
+          settledId = yield* Queue.take(settledQueue);
+        }
+        assert.strictEqual(sentWakes.length, 3);
+        assert.include(sentWakes[2]!.text, "(From T3Code 开发助手 (Work MacBook))");
+        assert.include(sentWakes[2]!.text, "Run 2 follow-up answer from T3Code Dev.");
+
+        repliesByRun.set("run:launch-2", "Run 2 follow-up from remote coding task.");
+        yield* Queue.offer(getWaitQueue(remoteLaunchThreadId), {
+          threadId: remoteLaunchThreadId,
+          runId: RunId.make("run:launch-2"),
+          status: "completed",
+          timedOut: false,
+          resultRun: { runId: RunId.make("run:launch-2"), status: "completed" },
+        });
+        const resumedLaunch = yield* bridge.resumeRemoteDispatchedTask({
+          childThreadId: remoteLaunchThreadId,
+          targetEnvironmentId: remoteEnvId,
+          remoteRunId: RunId.make("run:launch-2"),
+        });
+        assert.isTrue(resumedLaunch);
+        settledId = yield* Queue.take(settledQueue);
+        while (settledId !== remoteLaunchThreadId) {
+          settledId = yield* Queue.take(settledQueue);
+        }
+        assert.strictEqual(sentWakes.length, 4);
+        assert.include(sentWakes[3]!.text, "Run 2 follow-up from remote coding task.");
+
+        // 4. Restart reconciliation resumes running remote coding task (without subagent remoteChild).
+        yield* store.upsertDispatchedThread({
+          childThreadId: resumedRemoteCodingId,
+          botId,
+          channelId: null,
+          bindingId: null,
+          rootThreadId: callerThreadId,
+          targetProjectId: ProjectId.make("proj:scratch-mac"),
+          targetEnvironmentId: remoteEnvId,
+          targetEnvironmentLabel: "Work MacBook",
+          title: "Recovered remote task",
+          worktreePath: null,
+          kind: "coding",
+          targetBotId: null,
+          remoteRunId: RunId.make("run:recovered-1"),
+          hopDepth: 0,
+          status: "running",
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        });
+        repliesByRun.set("run:recovered-1", "Recovered remote task output.");
+        yield* Queue.offer(getWaitQueue(resumedRemoteCodingId), {
+          threadId: resumedRemoteCodingId,
+          runId: RunId.make("run:recovered-1"),
+          status: "completed",
+          timedOut: false,
+          resultRun: { runId: RunId.make("run:recovered-1"), status: "completed" },
+        });
+        yield* bridge.reconcileRunningDispatchedThreads();
+        settledId = yield* Queue.take(settledQueue);
+        while (settledId !== resumedRemoteCodingId) {
+          settledId = yield* Queue.take(settledQueue);
+        }
+        assert.strictEqual(sentWakes.length, 5);
+        assert.include(sentWakes[4]!.text, "Recovered remote task output.");
+
+        yield* Scope.close(scope, Effect.void as never);
+      }).pipe(Effect.provide(makeTestLayer())),
+  );
+
+  it.effect(
+    "forwards remote t3_thread_launch and t3_thread_send afterForwarding hooks to BotService",
+    () =>
+      Effect.gen(function* () {
+        const localEnvId = EnvironmentId.make("env:local");
+        const remoteEnvId = EnvironmentId.make("env:macbook");
+        const callerThreadId = ThreadId.make("th:bot-caller");
+        const launchedThreadId = ThreadId.make("th:remote-launched");
+        const launchedRunId = RunId.make("run:remote-launched-1");
+        const followUpRunId = RunId.make("run:remote-followup-2");
+
+        const recordedLaunches: Array<Record<string, unknown>> = [];
+        const resumedTasks: Array<Record<string, unknown>> = [];
+
+        const callerShell = {
+          id: callerThreadId,
+          projectId: ProjectId.make("bot:assistant"),
+          title: "Bot Caller",
+          deletedAt: null,
+          archivedAt: null,
+          latestRunId: null,
+          activeRunId: RunId.make("run:active"),
+          runtimeMode: "full-access" as const,
+          interactionMode: "default" as const,
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+          lineage: { parentThreadId: null },
+        };
+
+        const scope: McpInvocationContext.McpInvocationScope = {
+          environmentId: localEnvId,
+          requestNamespace: "bot-mcp-hooks",
+          thread: {
+            threadId: callerThreadId,
+            providerSessionId: "bot-mcp-hooks",
+            providerInstanceId: ProviderInstanceId.make("codex"),
+          },
+          client: undefined,
+          capabilities: new Set(["orchestration"]),
+          issuedAt: 0,
+        };
+
+        const sharedDeps = Layer.mergeAll(
+          Layer.succeed(McpInvocationContext.McpInvocationContext, scope),
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            getThreadShell: (id: ThreadId) =>
+              Effect.succeed(id === callerThreadId ? callerShell : null) as never,
+          }),
+          Layer.mock(PeerLinks.PeerLinks)({
+            get: (envId: EnvironmentId) =>
+              Effect.succeed(
+                envId === remoteEnvId
+                  ? Option.some({ environmentId: remoteEnvId, label: "Work MacBook" })
+                  : Option.none(),
+              ) as never,
+          }),
+          Layer.mock(BotService.BotService)({
+            recordRemoteDispatchedTask: (input) => {
+              recordedLaunches.push(input as unknown as Record<string, unknown>);
+              return Effect.succeed(true);
+            },
+            resumeRemoteDispatchedTask: (input) => {
+              resumedTasks.push(input as unknown as Record<string, unknown>);
+              return Effect.succeed(true);
+            },
+          }),
+        );
+
+        const unusedToolDeps = Layer.mergeAll(
+          Layer.mock(Digest.Digest)({}),
+          Layer.mock(DocumentText.DocumentText)({}),
+          NodeFileSystem.layer,
+          Layer.mock(GitVcsDriver.GitVcsDriver)({}),
+          Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+            namedProjectsRoot: "/tmp/t3-bot-projects",
+          }),
+          Layer.mock(OrchestratorMcpService.OrchestratorMcpService)({}),
+          Layer.mock(ProjectService.ProjectService)({}),
+          Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+          Layer.mock(SecureRandom.SecureRandom)({}),
+          ServerConfig.ServerConfig.layerTest("/tmp/t3-bot-unused", {
+            prefix: "bot-unused",
+          }).pipe(Layer.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
+          Layer.mock(ServerSettings.ServerSettingsService)({}),
+          Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
+        );
+
+        const projectDeps = Layer.mergeAll(
+          sharedDeps,
+          unusedToolDeps,
+          Layer.mock(PeerForwarding.PeerForwarding)({
+            call: (_scope, _tool, _envId, params) => {
+              const message = (params as { readonly message?: string }).message;
+              return Effect.succeed({
+                threadId: launchedThreadId,
+                projectId: ProjectId.make("proj:remote-scratch"),
+                modelSelection: callerShell.modelSelection,
+                runId: message ? launchedRunId : null,
+                status: message ? "queued" : null,
+              }) as never;
+            },
+          }),
+        );
+
+        const projectToolkit = yield* ProjectToolkit.pipe(
+          Effect.provide(
+            McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(
+              Layer.provide(projectDeps),
+            ),
+          ),
+        );
+
+        // Idle launch (no message) must NOT register a tracked remote dispatched task.
+        yield* projectToolkit
+          .handle("t3_thread_launch", {
+            environmentId: remoteEnvId,
+            scratch: true,
+            title: "Idle remote thread",
+          })
+          .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(projectDeps));
+        assert.strictEqual(recordedLaunches.length, 0);
+
+        // Active launch with message registers remote dispatched task with machine label and runId.
+        const launchRes = yield* projectToolkit
+          .handle("t3_thread_launch", {
+            environmentId: remoteEnvId,
+            scratch: true,
+            title: "Run Lark CLI",
+            message: "Read the document",
+          })
+          .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(projectDeps));
+        assert.isFalse(launchRes.at(-1)?.isFailure ?? true);
+        assert.strictEqual(recordedLaunches.length, 1);
+        assert.strictEqual(recordedLaunches[0]?.childThreadId, launchedThreadId);
+        assert.strictEqual(recordedLaunches[0]?.targetEnvironmentId, remoteEnvId);
+        assert.strictEqual(recordedLaunches[0]?.targetEnvironmentLabel, "Work MacBook");
+        assert.strictEqual(recordedLaunches[0]?.remoteRunId, launchedRunId);
+
+        // Forwarded t3_thread_send restarts BotService remote follower when RemoteDelegation does not claim a taskId.
+        const orchDeps = Layer.mergeAll(
+          sharedDeps,
+          unusedToolDeps,
+          Layer.mock(PeerForwarding.PeerForwarding)({
+            call: () =>
+              Effect.succeed({
+                threadId: launchedThreadId,
+                messageId: MessageId.make("msg:followup-2"),
+                runId: followUpRunId,
+                status: "queued",
+                delivery: "queued",
+              }) as never,
+          }),
+          Layer.mock(RemoteDelegation.RemoteDelegation)({
+            followUp: (_scope, _envId, _input, sent) => Effect.succeed(sent),
+          }),
+        );
+
+        const orchToolkit = yield* OrchestratorToolkit.pipe(
+          Effect.provide(
+            McpToolAccess.HandlersLayer.layer(OrchestratorHandlers.layer).pipe(
+              Layer.provide(orchDeps),
+            ),
+          ),
+        );
+
+        const sendRes = yield* orchToolkit
+          .handle("t3_thread_send", {
+            environmentId: remoteEnvId,
+            threadId: launchedThreadId,
+            message: "Please also check section 2",
+          })
+          .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(orchDeps));
+        assert.isFalse(sendRes.at(-1)?.isFailure ?? true);
+        assert.strictEqual(resumedTasks.length, 1);
+        assert.strictEqual(resumedTasks[0]?.childThreadId, launchedThreadId);
+        assert.strictEqual(resumedTasks[0]?.targetEnvironmentId, remoteEnvId);
+        assert.strictEqual(resumedTasks[0]?.remoteRunId, followUpRunId);
+      }),
   );
 });

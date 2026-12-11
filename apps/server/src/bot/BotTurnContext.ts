@@ -57,16 +57,16 @@ const make = Effect.gen(function* () {
     if (!profile) {
       return [];
     }
-    const payload = yield* workspace.buildBotPromptContext(profile).pipe(
+    const entries = yield* workspace.buildBotPromptContext(profile).pipe(
       Effect.catch((error) =>
         Effect.logWarning("Failed to build bot persona appContext", {
           botId: profile.id,
           threadId: input.threadId,
           error,
-        }).pipe(Effect.as(null)),
+        }).pipe(Effect.as([] as BotTurnAppContext)),
       ),
     );
-    return payload === null ? [] : [payload];
+    return entries;
   });
 
   return BotTurnContext.of({
