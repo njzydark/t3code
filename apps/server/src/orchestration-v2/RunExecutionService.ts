@@ -2302,7 +2302,7 @@ export const layer: Layer.Layer<
             projectId: input.appThread.projectId,
           }),
         ]);
-        const appContext = [...botAppContext, ...mcpAppContext];
+        const appContext = [...mcpAppContext, ...botAppContext];
         const turnInput = {
           appThread: input.appThread,
           threadId: input.run.threadId,

@@ -214,6 +214,9 @@ export const BotDispatchedThreadSummary = Schema.Struct({
   worktreePath: Schema.NullOr(Schema.String),
   kind: BotDispatchedThreadKind.pipe(Schema.withDecodingDefault(Effect.succeed("coding" as const))),
   targetBotId: Schema.NullOr(BotId).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
+  targetBotName: Schema.NullOr(Schema.String).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
   callerName: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
   callerBotId: Schema.NullOr(BotId).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
   callerEnvironmentId: Schema.NullOr(EnvironmentId).pipe(

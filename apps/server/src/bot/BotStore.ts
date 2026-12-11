@@ -75,6 +75,7 @@ export interface StoredDispatchedThread {
   readonly worktreePath: string | null;
   readonly kind: "coding" | "bot_collaboration";
   readonly targetBotId: BotId | null;
+  readonly targetBotName: string | null;
   readonly callerName: string | null;
   readonly callerBotId: BotId | null;
   readonly callerEnvironmentId: EnvironmentId | null;
@@ -90,6 +91,7 @@ export interface StoredDispatchedThread {
 
 export type StoredDispatchedThreadInput = Omit<
   StoredDispatchedThread,
+  | "targetBotName"
   | "callerName"
   | "callerBotId"
   | "callerEnvironmentId"
@@ -98,6 +100,7 @@ export type StoredDispatchedThreadInput = Omit<
   | "awaitingInput"
   | "remoteRunId"
 > & {
+  readonly targetBotName?: string | null;
   readonly callerName?: string | null;
   readonly callerBotId?: BotId | null;
   readonly callerEnvironmentId?: EnvironmentId | null;
@@ -202,6 +205,7 @@ interface DispatchedRow {
   readonly worktree_path: string | null;
   readonly kind: string | null;
   readonly target_bot_id: string | null;
+  readonly target_bot_name?: string | null;
   readonly caller_name?: string | null;
   readonly caller_bot_id?: string | null;
   readonly caller_environment_id?: string | null;
@@ -414,6 +418,7 @@ const toDispatched = (row: DispatchedRow): StoredDispatchedThread => ({
   worktreePath: row.worktree_path,
   kind: row.kind === "bot_collaboration" ? "bot_collaboration" : "coding",
   targetBotId: row.target_bot_id === null ? null : BotId.make(row.target_bot_id),
+  targetBotName: row.target_bot_name ?? null,
   callerName: row.caller_name ?? null,
   callerBotId:
     row.caller_bot_id === undefined || row.caller_bot_id === null
@@ -784,6 +789,7 @@ const ensureBotSchema = Effect.fn("BotStore.ensureBotSchema")(function* (sql: Sq
       worktree_path TEXT,
       kind TEXT NOT NULL DEFAULT 'coding',
       target_bot_id TEXT,
+      target_bot_name TEXT,
       caller_name TEXT,
       caller_bot_id TEXT,
       caller_environment_id TEXT,
@@ -807,6 +813,9 @@ const ensureBotSchema = Effect.fn("BotStore.ensureBotSchema")(function* (sql: Sq
   }
   if (!colNames.has("target_bot_id")) {
     yield* sql`ALTER TABLE bot_dispatched_threads ADD COLUMN target_bot_id TEXT`;
+  }
+  if (!colNames.has("target_bot_name")) {
+    yield* sql`ALTER TABLE bot_dispatched_threads ADD COLUMN target_bot_name TEXT`;
   }
   if (!colNames.has("hop_depth")) {
     yield* sql`ALTER TABLE bot_dispatched_threads ADD COLUMN hop_depth INTEGER NOT NULL DEFAULT 0`;
@@ -1396,7 +1405,7 @@ const make = Effect.gen(function* () {
       INSERT INTO bot_dispatched_threads (
         child_thread_id, bot_id, channel_id, binding_id, root_thread_id,
         target_project_id, target_environment_id, target_environment_label, title,
-        worktree_path, kind, target_bot_id, caller_name, caller_bot_id,
+        worktree_path, kind, target_bot_id, target_bot_name, caller_name, caller_bot_id,
         caller_environment_id, caller_environment_label, collaboration_kind,
         awaiting_input, remote_run_id, hop_depth, status, created_at, updated_at
       ) VALUES (
@@ -1412,6 +1421,7 @@ const make = Effect.gen(function* () {
         ${entry.worktreePath},
         ${entry.kind},
         ${entry.targetBotId},
+        ${entry.targetBotName ?? null},
         ${entry.callerName ?? null},
         ${entry.callerBotId ?? null},
         ${entry.callerEnvironmentId ?? null},
@@ -1432,6 +1442,7 @@ const make = Effect.gen(function* () {
         worktree_path = excluded.worktree_path,
         kind = excluded.kind,
         target_bot_id = COALESCE(excluded.target_bot_id, bot_dispatched_threads.target_bot_id),
+        target_bot_name = COALESCE(excluded.target_bot_name, bot_dispatched_threads.target_bot_name),
         caller_name = COALESCE(excluded.caller_name, bot_dispatched_threads.caller_name),
         caller_bot_id = COALESCE(excluded.caller_bot_id, bot_dispatched_threads.caller_bot_id),
         caller_environment_id = COALESCE(excluded.caller_environment_id, bot_dispatched_threads.caller_environment_id),

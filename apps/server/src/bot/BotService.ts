@@ -271,6 +271,7 @@ export class BotService extends Context.Service<
       readonly callerChannelId: BotChannelId | null;
       readonly callerBindingId: BotBindingId | null;
       readonly targetBotId: BotId;
+      readonly targetBotName?: string | null;
       readonly targetProjectId: ProjectId;
       readonly targetEnvironmentId: EnvironmentId;
       readonly targetEnvironmentLabel: string;
@@ -279,6 +280,20 @@ export class BotService extends Context.Service<
       readonly remoteRunId?: RunId | null;
       readonly hopDepth: number;
     }) => Effect.Effect<void, BotError>;
+    readonly recordRemoteDispatchedTask: (input: {
+      readonly childThreadId: ThreadId;
+      readonly callerThreadId: ThreadId;
+      readonly targetProjectId: ProjectId;
+      readonly targetEnvironmentId: EnvironmentId;
+      readonly targetEnvironmentLabel?: string | null;
+      readonly title?: string | null;
+      readonly remoteRunId?: RunId | null;
+    }) => Effect.Effect<boolean, BotError>;
+    readonly resumeRemoteDispatchedTask: (input: {
+      readonly childThreadId: ThreadId;
+      readonly targetEnvironmentId: EnvironmentId;
+      readonly remoteRunId?: RunId | null;
+    }) => Effect.Effect<boolean, BotError>;
     readonly askBot: (input: {
       readonly callerThreadId: ThreadId;
       readonly callerRuntimeMode: RuntimeMode;
@@ -1649,6 +1664,7 @@ const make = Effect.gen(function* () {
       readonly callerChannelId: BotChannelId | null;
       readonly callerBindingId: BotBindingId | null;
       readonly targetBotId: BotId;
+      readonly targetBotName?: string | null;
       readonly targetProjectId: ProjectId;
       readonly targetEnvironmentId: EnvironmentId;
       readonly targetEnvironmentLabel: string;
@@ -1658,6 +1674,30 @@ const make = Effect.gen(function* () {
       readonly hopDepth: number;
     }) {
       return yield* bridge.recordRemoteBotCollaboration(input);
+    },
+  );
+
+  const recordRemoteDispatchedTask = Effect.fn("BotService.recordRemoteDispatchedTask")(
+    function* (input: {
+      readonly childThreadId: ThreadId;
+      readonly callerThreadId: ThreadId;
+      readonly targetProjectId: ProjectId;
+      readonly targetEnvironmentId: EnvironmentId;
+      readonly targetEnvironmentLabel?: string | null;
+      readonly title?: string | null;
+      readonly remoteRunId?: RunId | null;
+    }) {
+      return yield* bridge.recordRemoteDispatchedTask(input);
+    },
+  );
+
+  const resumeRemoteDispatchedTask = Effect.fn("BotService.resumeRemoteDispatchedTask")(
+    function* (input: {
+      readonly childThreadId: ThreadId;
+      readonly targetEnvironmentId: EnvironmentId;
+      readonly remoteRunId?: RunId | null;
+    }) {
+      return yield* bridge.resumeRemoteDispatchedTask(input);
     },
   );
 
@@ -1716,6 +1756,8 @@ const make = Effect.gen(function* () {
     getDispatchedThread,
     inspectCallerCollaborationContext,
     recordRemoteBotCollaboration,
+    recordRemoteDispatchedTask,
+    resumeRemoteDispatchedTask,
     askBot,
     askBotFromPeer,
   });
@@ -1788,6 +1830,12 @@ export const layerDisabled = Layer.succeed(BotService)(
     getDispatchedThread: disabledGetDispatchedThread,
     inspectCallerCollaborationContext: disabledFail,
     recordRemoteBotCollaboration: disabledFail,
+    recordRemoteDispatchedTask: Effect.fnUntraced(function* () {
+      return yield* Effect.succeed(false);
+    }),
+    resumeRemoteDispatchedTask: Effect.fnUntraced(function* () {
+      return yield* Effect.succeed(false);
+    }),
     askBot: disabledFail,
     askBotFromPeer: disabledFail,
   }),

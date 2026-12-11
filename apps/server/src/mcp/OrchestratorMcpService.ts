@@ -3104,7 +3104,7 @@ const make = Effect.gen(function* () {
       ) {
         return yield* failure(
           "invalid_request",
-          "A local task runs in this thread's project. Omit target.projectId, or pass target.environmentId to run it in that environment's project.",
+          "A local delegate_task subagent runs only in this thread's current project. To run work in another project or as a standalone task, use t3_thread_launch with projectId (or scratch: true) instead; do not omit target.projectId to force it into this workspace. Pass target.environmentId only to delegate a remote subagent in that linked environment.",
         );
       }
       const parentRun =

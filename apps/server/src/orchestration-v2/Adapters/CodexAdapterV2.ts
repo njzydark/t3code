@@ -128,6 +128,7 @@ import { resolveAttachmentPath, resolveAttachmentPathById } from "../../attachme
 import * as PortScanner from "../../preview/PortScanner.ts";
 import { getCodexServiceTierOptionValue } from "../../codexModelOptions.ts";
 import { ServerConfig } from "../../config.ts";
+import { isBotWorkspaceProjectId } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import { buildCodexAdditionalContext } from "../../provider/CodexDeveloperInstructions.ts";
 import {
@@ -958,6 +959,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
     readonly browserToolsAvailable?: boolean;
     readonly deviceToolsAvailable?: boolean;
     readonly subscriptionSharing?: boolean;
+    readonly isBotThread?: boolean;
     readonly appContext?: ProviderAdapter.ProviderAdapterV2TurnInput["appContext"];
     /** Set only for a model that offers Cyber Access; custom models never do. */
     readonly cyberAccess?: { readonly defaultProgram: string | undefined } | undefined;
@@ -999,13 +1001,23 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
             getModelSelectionStringOptionValue(input.modelSelection, "cyberAccessProgram"),
             input.cyberAccess.defaultProgram,
           ].find(isCodexCyberAccessProgram);
-    // MCP-written app context must be quoted user input, not developer instructions.
+    // MCP-written app context defaults to untrusted quoted user input; server-authored
+    // entries (such as bot persona/dispatch policy) opt into "application".
     const appContext = Object.fromEntries(
       (input.appContext ?? []).map((entry) => [
         entry.key,
-        { kind: "untrusted" as const, value: entry.text },
+        {
+          kind: entry.trust === "application" ? ("application" as const) : ("untrusted" as const),
+          value: entry.text,
+        },
       ]),
     );
+    const isBotThread =
+      input.isBotThread === true ||
+      (input.appContext?.some(
+        (entry) => entry.trust === "application" && entry.key.startsWith("bot_"),
+      ) ??
+        false);
     const t3Context =
       input.hasT3Mcp === true
         ? buildCodexAdditionalContext(
@@ -1018,6 +1030,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
               browser: input.browserToolsAvailable ?? true,
               device: input.deviceToolsAvailable ?? false,
               nativeSubagents: input.subscriptionSharing !== true,
+              isBotThread,
             },
           )
         : undefined;
@@ -8473,6 +8486,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               browserToolsAvailable: mcpSession?.browserToolsAvailable ?? true,
               deviceToolsAvailable: mcpSession?.capabilities?.has("device") ?? false,
               subscriptionSharing: adapterOptions.resolveRuntime !== undefined,
+              isBotThread: isBotWorkspaceProjectId(turnInput.appThread.projectId),
               ...(turnInput.appContext === undefined ? {} : { appContext: turnInput.appContext }),
               ...(configuredReasoningSummary === undefined ? {} : { configuredReasoningSummary }),
             });
@@ -9193,7 +9207,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   input: [
                     ...unsentNotes.map((entry) => ({
                       type: "text" as const,
-                      text: `<external_${entry.key}>${entry.text}</external_${entry.key}>`,
+                      text:
+                        entry.trust === "application"
+                          ? `<${entry.key}>${entry.text}</${entry.key}>`
+                          : `<external_${entry.key}>${entry.text}</external_${entry.key}>`,
                     })),
                     ...codexInput,
                   ],
@@ -9215,7 +9232,13 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                     ...Object.fromEntries(
                       unsentNotes.map((entry) => [
                         entry.key,
-                        { kind: "untrusted" as const, value: entry.text },
+                        {
+                          kind:
+                            entry.trust === "application"
+                              ? ("application" as const)
+                              : ("untrusted" as const),
+                          value: entry.text,
+                        },
                       ]),
                     ),
                   });

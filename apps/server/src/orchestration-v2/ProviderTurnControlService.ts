@@ -466,7 +466,7 @@ export const layer: Layer.Layer<
                   Effect.orElseSucceed(() => [] as BotTurnContext.BotTurnAppContext),
                 ),
           ]);
-          const appContext = [...botAppContext, ...mcpAppContext];
+          const appContext = [...mcpAppContext, ...botAppContext];
           yield* loaded.session.value
             .steerTurn({
               threadId: input.threadId,

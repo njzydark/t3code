@@ -1,7 +1,9 @@
 import { OrchestratorMcpFailure } from "@t3tools/contracts";
 import { OrchestratorToolkit } from "./tools.ts";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 
+import * as BotService from "../../../bot/BotService.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../../../peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../../../peer/PeerLinks.ts";
@@ -192,7 +194,20 @@ const handlers = {
       Effect.gen(function* () {
         const scope = yield* McpInvocationContext.McpInvocationContext;
         const remote = yield* RemoteDelegation.RemoteDelegation;
-        return yield* remote.followUp(scope, environmentId, input, sent);
+        const followed = yield* remote.followUp(scope, environmentId, input, sent);
+        if (followed.taskId === undefined) {
+          const botsOpt = yield* Effect.serviceOption(BotService.BotService);
+          if (Option.isSome(botsOpt)) {
+            yield* botsOpt.value
+              .resumeRemoteDispatchedTask({
+                childThreadId: sent.threadId,
+                targetEnvironmentId: environmentId,
+                remoteRunId: sent.runId,
+              })
+              .pipe(Effect.ignore);
+          }
+        }
+        return followed;
       }),
   ),
   t3_thread_wait: McpToolAccess.reads((input) =>
