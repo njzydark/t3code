@@ -110,17 +110,25 @@ export function BotCollaborationBanner({
         data-bot-collaboration-bar=""
       >
         <div className="flex min-w-0 items-center gap-2">
-          {activeCollaboration.awaitingInput ? (
-            <ShieldAlertIcon aria-hidden className="size-3.5 shrink-0 text-warning" />
-          ) : activeCollaboration.status === "running" ? (
-            <Spinner className="size-3.5 shrink-0" />
-          ) : activeCollaboration.callerBotAvatar ? (
+          {activeCollaboration.callerBotAvatar ? (
             <BotAvatar
               avatar={activeCollaboration.callerBotAvatar}
               className="shrink-0"
-              size={16}
-              state="idle"
+              size={18}
+              state={
+                activeCollaboration.awaitingInput
+                  ? "alert"
+                  : activeCollaboration.status === "running"
+                    ? "working"
+                    : activeCollaboration.status === "failed"
+                      ? "error"
+                      : "idle"
+              }
             />
+          ) : activeCollaboration.awaitingInput ? (
+            <ShieldAlertIcon aria-hidden className="size-3.5 shrink-0 text-warning" />
+          ) : activeCollaboration.status === "running" ? (
+            <Spinner className="size-3.5 shrink-0" />
           ) : (
             <ArrowLeftRightIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
           )}
@@ -201,17 +209,25 @@ export function BotCollaborationBanner({
       data-bot-inbound-collaboration-strip=""
     >
       <div className="flex min-w-0 items-center gap-2">
-        {highlighted.awaitingInput ? (
-          <ShieldAlertIcon aria-hidden className="size-3.5 shrink-0 text-warning" />
-        ) : isActive ? (
-          <Spinner className="size-3.5 shrink-0" />
-        ) : highlighted.callerBotAvatar ? (
+        {highlighted.callerBotAvatar ? (
           <BotAvatar
             avatar={highlighted.callerBotAvatar}
             className="shrink-0"
-            size={16}
-            state="idle"
+            size={18}
+            state={
+              highlighted.awaitingInput
+                ? "alert"
+                : isActive
+                  ? "working"
+                  : highlighted.status === "failed"
+                    ? "error"
+                    : "done"
+            }
           />
+        ) : highlighted.awaitingInput ? (
+          <ShieldAlertIcon aria-hidden className="size-3.5 shrink-0 text-warning" />
+        ) : isActive ? (
+          <Spinner className="size-3.5 shrink-0" />
         ) : (
           <BotIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
         )}

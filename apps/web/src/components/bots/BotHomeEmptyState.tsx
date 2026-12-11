@@ -19,12 +19,10 @@ import { BotEditorDialog } from "./BotProfileDialog";
 import { BotRoomDialog } from "./BotRoomDialog";
 
 const HERO_PLACEHOLDER_AVATAR: BotAvatarConfig = {
-  kind: "winkfold",
-  variant: "profiles",
+  kind: "living",
+  shape: "pebble",
+  palette: "cobalt",
   seed: "t3-bot-home",
-  avatarId: null,
-  shape: "squircle",
-  palette: null,
 };
 
 export function BotHomeEmptyState() {
@@ -85,8 +83,7 @@ export function BotHomeEmptyState() {
                   <BotAvatar
                     avatar={heroProfiles[0]?.avatar ?? HERO_PLACEHOLDER_AVATAR}
                     interactive
-                    motion="hover"
-                    size={48}
+                    size={56}
                   />
                 )}
               </div>

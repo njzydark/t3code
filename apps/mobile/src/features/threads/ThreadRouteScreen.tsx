@@ -1462,11 +1462,17 @@ function ThreadRouteContent(
     ? matchedBot.channels.filter((ch) => ch.status?.state === "connected").length
     : 0;
   const botAvatarState: BotAvatarVisualState =
-    botAttentionCount > 0
-      ? "alert"
-      : composer.activeThreadBusy || botRunningCount > 0
-        ? "thinking"
-        : "idle";
+    matchedBot && !matchedBot.profile.enabled
+      ? "sleep"
+      : botAttentionCount > 0
+        ? "alert"
+        : composer.activeThreadBusy
+          ? "thinking"
+          : botRunningCount > 0
+            ? "working"
+            : selectedThread.latestRun?.status === "failed"
+              ? "error"
+              : "idle";
   const botStatusText = matchedBot
     ? (threadStatusLabel ??
       (botAttentionCount > 0

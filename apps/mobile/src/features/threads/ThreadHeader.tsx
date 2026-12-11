@@ -65,9 +65,11 @@ export function ThreadHeader(props: {
     const statusColorClass =
       botHeader.avatarState === "alert"
         ? "text-warning-foreground"
-        : botHeader.avatarState === "thinking"
-          ? "text-primary-text"
-          : "text-foreground-muted";
+        : botHeader.avatarState === "error"
+          ? "text-danger-foreground"
+          : botHeader.avatarState === "thinking" || botHeader.avatarState === "working"
+            ? "text-primary-text"
+            : "text-foreground-muted";
     const botActions: AppBarAction[] = [
       {
         accessibilityLabel: gt`Bot details & actions`,
