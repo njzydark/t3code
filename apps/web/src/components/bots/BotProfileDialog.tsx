@@ -1,7 +1,11 @@
+import { getLivingAvatarPalette, getStaticShapePath } from "@t3tools/bot-avatar";
 import {
+  BOT_LIVING_PALETTES,
+  BOT_LIVING_SHAPES,
   BOT_WINKFOLD_PALETTES,
   BOT_WINKFOLD_SHAPES,
   BOT_WINKFOLD_VARIANTS,
+  toEditableLivingAvatar,
   toEditableWinkfoldAvatar,
   type BotAvatarVisualState,
 } from "@t3tools/client-runtime/bot-avatar";
@@ -10,6 +14,8 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
+  type BotLivingAvatar,
+  type BotLivingShape,
   type BotProfile,
   type BotWinkfoldAvatar,
   type BotWinkfoldShape,
@@ -33,7 +39,7 @@ import {
 } from "@winkfold/avatars/core";
 import { T, useGT, Var } from "gt-react";
 import { ShuffleIcon } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 
 import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
@@ -74,6 +80,59 @@ const WINKFOLD_PACK_POOL: Record<BotWinkfoldVariant, ReadonlyArray<CompiledAvata
 };
 
 const LOCAL_MACHINE_SENTINEL = "__local__";
+
+const PREVIEW_STATES: ReadonlyArray<BotAvatarVisualState> = [
+  "idle",
+  "thinking",
+  "working",
+  "alert",
+  "notify",
+  "done",
+  "error",
+  "sleep",
+];
+
+function livingShapeLabel(gt: ReturnType<typeof useGT>, shape: BotLivingShape): string {
+  switch (shape) {
+    case "pebble":
+      return gt`Pebble`;
+    case "squircle":
+      return gt`Squircle`;
+    case "circle":
+      return gt`Circle`;
+    case "cloud":
+      return gt`Cloud`;
+    case "droplet":
+      return gt`Droplet`;
+    case "capsule":
+      return gt`Capsule`;
+    case "hexagon":
+      return gt`Hexagon`;
+    case "star":
+      return gt`Star`;
+  }
+}
+
+function avatarStateLabel(gt: ReturnType<typeof useGT>, state: BotAvatarVisualState): string {
+  switch (state) {
+    case "idle":
+      return gt`Idle`;
+    case "thinking":
+      return gt`Thinking`;
+    case "working":
+      return gt`Working`;
+    case "alert":
+      return gt`Alert`;
+    case "notify":
+      return gt`Notify`;
+    case "done":
+      return gt`Done`;
+    case "error":
+      return gt`Error`;
+    case "sleep":
+      return gt`Sleep`;
+  }
+}
 
 function winkfoldVariantLabel(gt: ReturnType<typeof useGT>, variant: BotWinkfoldVariant): string {
   switch (variant) {
@@ -237,9 +296,13 @@ export function BotEditorDialog({
   const [saving, setSaving] = useState(false);
 
   const [name, setName] = useState(profile?.name ?? "");
-  const [avatar, setAvatar] = useState<BotWinkfoldAvatar>(() =>
-    toEditableWinkfoldAvatar(profile?.avatar, profile?.name ?? "t3-bot"),
+  const [avatar, setAvatar] = useState<BotLivingAvatar | BotWinkfoldAvatar>(() =>
+    profile?.avatar.kind === "winkfold"
+      ? profile.avatar
+      : toEditableLivingAvatar(profile?.avatar, profile?.name ?? "t3-bot"),
   );
+  const [previewState, setPreviewState] = useState<BotAvatarVisualState>("idle");
+  const avatarStageRef = useRef<HTMLDivElement | null>(null);
   const [modelSelection, setModelSelection] = useState<ModelSelection>(() =>
     pickInitialModelSelection(hostProviders, profile?.defaultModelSelection),
   );
@@ -353,18 +416,39 @@ export function BotEditorDialog({
     onClose();
   };
 
-  const previewState: BotAvatarVisualState = "idle";
-  const activePackAvatars = WINKFOLD_PACK_POOL[avatar.variant];
-  const resolvedPreview = resolveAvatar({
-    variant: avatar.variant,
-    name: avatar.seed,
-    ...(avatar.avatarId ? { avatar: avatar.avatarId } : {}),
-    shape: avatar.shape,
-    ...(avatar.palette ? { colors: avatar.palette } : {}),
-  });
+  const activePackAvatars =
+    avatar.kind === "winkfold" ? WINKFOLD_PACK_POOL[avatar.variant] : BLOOM_AVATARS;
+  const resolvedWinkfoldPreview =
+    avatar.kind === "winkfold"
+      ? resolveAvatar({
+          variant: avatar.variant,
+          name: avatar.seed,
+          ...(avatar.avatarId ? { avatar: avatar.avatarId } : {}),
+          shape: avatar.shape,
+          ...(avatar.palette ? { colors: avatar.palette } : {}),
+        })
+      : null;
 
   const handleShuffleAvatar = () => {
-    const candidates = activePackAvatars.filter((entry) => entry.id !== resolvedPreview.id);
+    if (avatar.kind === "living") {
+      const shapeCandidates = BOT_LIVING_SHAPES.filter((entry) => entry !== avatar.shape);
+      const paletteCandidates = BOT_LIVING_PALETTES.filter((entry) => entry !== avatar.palette);
+      const nextShape =
+        shapeCandidates[Math.floor(Math.random() * shapeCandidates.length)] ?? avatar.shape;
+      const nextPalette =
+        paletteCandidates[Math.floor(Math.random() * paletteCandidates.length)] ?? avatar.palette;
+      const nextSeed = `${name.trim() || "bot"}-${Math.random().toString(36).slice(2, 8)}`;
+      setAvatar({
+        kind: "living",
+        shape: nextShape,
+        palette: nextPalette,
+        seed: nextSeed,
+      });
+      return;
+    }
+    const candidates = activePackAvatars.filter(
+      (entry) => entry.id !== resolvedWinkfoldPreview?.id,
+    );
     const pool = candidates.length > 0 ? candidates : activePackAvatars;
     const picked = pool[Math.floor(Math.random() * pool.length)];
     if (!picked) return;
@@ -461,6 +545,7 @@ export function BotEditorDialog({
                   render={
                     <Button
                       aria-label={gt`Customize bot avatar`}
+                      className="overflow-visible [&_svg]:mx-0 [&_svg]:size-full"
                       size="icon-sm"
                       variant="outline"
                     />
@@ -476,16 +561,27 @@ export function BotEditorDialog({
                 </PopoverTrigger>
                 <PopoverPopup align="start" className="w-80">
                   <div className="space-y-3">
-                    <div className="flex items-center gap-3">
-                      <BotAvatar avatar={avatar} interactive motion="hover" size={48} />
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate text-sm font-medium text-foreground">
-                          {resolvedPreview.name}
-                        </div>
-                        <div className="text-xs text-muted-foreground">
-                          {winkfoldVariantLabel(gt, avatar.variant)}
-                        </div>
-                      </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <ToggleGroup
+                        aria-label={gt`Avatar engine`}
+                        onValueChange={(values) => {
+                          const next = values[0];
+                          if (next === "living" && avatar.kind !== "living") {
+                            setAvatar(toEditableLivingAvatar(avatar, name.trim() || "t3-bot"));
+                          } else if (next === "winkfold" && avatar.kind !== "winkfold") {
+                            setAvatar(toEditableWinkfoldAvatar(avatar, name.trim() || "t3-bot"));
+                          }
+                        }}
+                        size="sm"
+                        value={[avatar.kind]}
+                      >
+                        <Toggle value="living">
+                          <T>Living</T>
+                        </Toggle>
+                        <Toggle value="winkfold">
+                          <T>Classic</T>
+                        </Toggle>
+                      </ToggleGroup>
                       <Button
                         aria-label={gt`Randomize avatar`}
                         onClick={handleShuffleAvatar}
@@ -498,142 +594,272 @@ export function BotEditorDialog({
                       </Button>
                     </div>
 
-                    <div className="space-y-1.5">
-                      <span className="text-xs font-medium text-muted-foreground">
-                        <T>Style</T>
-                      </span>
-                      <div className="grid grid-cols-4 gap-1">
-                        {BOT_WINKFOLD_VARIANTS.map((variant) => {
-                          const selected = avatar.variant === variant;
-                          return (
-                            <button
-                              className={cn(
-                                "rounded-md border px-2 py-1 text-xs font-medium transition-colors",
-                                selected
-                                  ? "border-foreground bg-accent text-foreground"
-                                  : "border-border text-muted-foreground hover:bg-accent/60 hover:text-foreground",
-                              )}
-                              key={variant}
-                              onClick={() => {
-                                const first = WINKFOLD_PACK_POOL[variant][0];
-                                setAvatar({
-                                  ...avatar,
-                                  variant,
-                                  avatarId: first?.id ?? null,
-                                  seed: first?.slug ?? avatar.seed,
-                                });
-                              }}
-                              type="button"
-                            >
-                              {winkfoldVariantLabel(gt, variant)}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <span className="text-xs font-medium text-muted-foreground">
-                        <T>Character</T>
-                      </span>
-                      <div className="grid max-h-36 grid-cols-6 gap-1 overflow-y-auto pr-0.5">
-                        {activePackAvatars.map((entry) => {
-                          const candidate: BotWinkfoldAvatar = {
-                            ...avatar,
-                            avatarId: entry.id,
-                            seed: entry.slug,
-                          };
-                          const selected = resolvedPreview.id === entry.id;
-                          return (
-                            <button
-                              aria-label={entry.name}
-                              className={cn(
-                                "flex items-center justify-center rounded-lg border p-1 transition-colors hover:bg-accent",
-                                selected ? "border-foreground bg-accent" : "border-transparent",
-                              )}
-                              key={entry.id}
-                              onClick={() => setAvatar(candidate)}
-                              type="button"
-                            >
-                              <BotAvatar
-                                avatar={candidate}
-                                interactive={false}
-                                motion="off"
-                                size={28}
-                              />
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <span className="text-xs font-medium text-muted-foreground">
-                        <T>Shape</T>
-                      </span>
-                      <div className="grid grid-cols-4 gap-1">
-                        {BOT_WINKFOLD_SHAPES.map((shape) => {
-                          const selected = avatar.shape === shape;
-                          return (
-                            <button
-                              className={cn(
-                                "rounded-md border px-2 py-1 text-xs font-medium transition-colors",
-                                selected
-                                  ? "border-foreground bg-accent text-foreground"
-                                  : "border-border text-muted-foreground hover:bg-accent/60 hover:text-foreground",
-                              )}
-                              key={shape}
-                              onClick={() => setAvatar({ ...avatar, shape })}
-                              type="button"
-                            >
-                              {winkfoldShapeLabel(gt, shape)}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <span className="text-xs font-medium text-muted-foreground">
-                        <T>Palette</T>
-                      </span>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <button
-                          aria-label={gt`Default palette`}
-                          className={cn(
-                            "rounded-full border px-2 py-0.5 text-2xs font-medium transition-colors",
-                            avatar.palette === null
-                              ? "border-foreground bg-accent text-foreground"
-                              : "border-border text-muted-foreground hover:bg-accent/60 hover:text-foreground",
-                          )}
-                          onClick={() => setAvatar({ ...avatar, palette: null })}
-                          type="button"
+                    {avatar.kind === "living" ? (
+                      <>
+                        <div
+                          className="flex flex-col items-center gap-1.5 rounded-xl border border-border/60 bg-muted/35 py-3"
+                          ref={avatarStageRef}
                         >
-                          <T>Default</T>
-                        </button>
-                        {BOT_WINKFOLD_PALETTES.map((paletteName) => {
-                          const colors = PALETTES[paletteName];
-                          const selected = avatar.palette === paletteName;
-                          return (
+                          <BotAvatar
+                            avatar={avatar}
+                            interactive
+                            motion="always"
+                            pointerContainerRef={avatarStageRef}
+                            showAura
+                            size={76}
+                            state={previewState}
+                          />
+                          <span className="text-2xs text-muted-foreground">
+                            <T>Move cursor or click to poke</T>
+                          </span>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <span className="text-xs font-medium text-muted-foreground">
+                            <T>Preview state</T>
+                          </span>
+                          <div className="grid grid-cols-4 gap-1">
+                            {PREVIEW_STATES.map((stateOption) => {
+                              const selected = previewState === stateOption;
+                              return (
+                                <button
+                                  className={cn(
+                                    "rounded-md border px-1.5 py-1 text-2xs font-medium transition-colors",
+                                    selected
+                                      ? "border-foreground bg-accent text-foreground"
+                                      : "border-border text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+                                  )}
+                                  key={stateOption}
+                                  onClick={() => setPreviewState(stateOption)}
+                                  type="button"
+                                >
+                                  {avatarStateLabel(gt, stateOption)}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <span className="text-xs font-medium text-muted-foreground">
+                            <T>Shape</T>
+                          </span>
+                          <div className="grid grid-cols-4 gap-1">
+                            {BOT_LIVING_SHAPES.map((shape) => {
+                              const selected = avatar.shape === shape;
+                              return (
+                                <button
+                                  className={cn(
+                                    "flex items-center justify-center gap-1 rounded-md border px-1.5 py-1 text-2xs font-medium transition-colors",
+                                    selected
+                                      ? "border-foreground bg-accent text-foreground"
+                                      : "border-border text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+                                  )}
+                                  key={shape}
+                                  onClick={() => setAvatar({ ...avatar, shape })}
+                                  type="button"
+                                >
+                                  <svg
+                                    aria-hidden="true"
+                                    className="size-3.5 shrink-0"
+                                    viewBox="0 0 100 100"
+                                  >
+                                    <path d={getStaticShapePath(shape, 24)} fill="currentColor" />
+                                  </svg>
+                                  <span className="truncate">{livingShapeLabel(gt, shape)}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <span className="text-xs font-medium text-muted-foreground">
+                            <T>Palette</T>
+                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {BOT_LIVING_PALETTES.map((paletteId) => {
+                              const entry = getLivingAvatarPalette(paletteId);
+                              const selected = avatar.palette === paletteId;
+                              return (
+                                <button
+                                  aria-label={paletteId}
+                                  className={cn(
+                                    "relative size-6 overflow-hidden rounded-full border transition-transform hover:scale-105",
+                                    selected
+                                      ? "border-foreground ring-2 ring-ring"
+                                      : "border-border/80",
+                                  )}
+                                  key={paletteId}
+                                  onClick={() => setAvatar({ ...avatar, palette: paletteId })}
+                                  style={{
+                                    background: `radial-gradient(circle at 32% 28%, ${entry.light} 0%, ${entry.base} 58%, ${entry.deep} 100%)`,
+                                  }}
+                                  type="button"
+                                />
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="flex items-center gap-3">
+                          <BotAvatar
+                            avatar={avatar}
+                            interactive
+                            motion="hover"
+                            size={48}
+                            state={previewState}
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-sm font-medium text-foreground">
+                              {resolvedWinkfoldPreview?.name ?? avatar.seed}
+                            </div>
+                            <div className="text-xs text-muted-foreground">
+                              {winkfoldVariantLabel(gt, avatar.variant)}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <span className="text-xs font-medium text-muted-foreground">
+                            <T>Style</T>
+                          </span>
+                          <div className="grid grid-cols-4 gap-1">
+                            {BOT_WINKFOLD_VARIANTS.map((variant) => {
+                              const selected = avatar.variant === variant;
+                              return (
+                                <button
+                                  className={cn(
+                                    "rounded-md border px-2 py-1 text-xs font-medium transition-colors",
+                                    selected
+                                      ? "border-foreground bg-accent text-foreground"
+                                      : "border-border text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+                                  )}
+                                  key={variant}
+                                  onClick={() => {
+                                    const first = WINKFOLD_PACK_POOL[variant][0];
+                                    setAvatar({
+                                      ...avatar,
+                                      variant,
+                                      avatarId: first?.id ?? null,
+                                      seed: first?.slug ?? avatar.seed,
+                                    });
+                                  }}
+                                  type="button"
+                                >
+                                  {winkfoldVariantLabel(gt, variant)}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <span className="text-xs font-medium text-muted-foreground">
+                            <T>Character</T>
+                          </span>
+                          <div className="grid max-h-36 grid-cols-6 gap-1 overflow-y-auto pr-0.5">
+                            {activePackAvatars.map((entry) => {
+                              const candidate: BotWinkfoldAvatar = {
+                                ...avatar,
+                                avatarId: entry.id,
+                                seed: entry.slug,
+                              };
+                              const selected = resolvedWinkfoldPreview?.id === entry.id;
+                              return (
+                                <button
+                                  aria-label={entry.name}
+                                  className={cn(
+                                    "flex items-center justify-center rounded-lg border p-1 transition-colors hover:bg-accent",
+                                    selected ? "border-foreground bg-accent" : "border-transparent",
+                                  )}
+                                  key={entry.id}
+                                  onClick={() => setAvatar(candidate)}
+                                  type="button"
+                                >
+                                  <BotAvatar
+                                    avatar={candidate}
+                                    interactive={false}
+                                    motion="off"
+                                    size={28}
+                                  />
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <span className="text-xs font-medium text-muted-foreground">
+                            <T>Shape</T>
+                          </span>
+                          <div className="grid grid-cols-4 gap-1">
+                            {BOT_WINKFOLD_SHAPES.map((shape) => {
+                              const selected = avatar.shape === shape;
+                              return (
+                                <button
+                                  className={cn(
+                                    "rounded-md border px-2 py-1 text-xs font-medium transition-colors",
+                                    selected
+                                      ? "border-foreground bg-accent text-foreground"
+                                      : "border-border text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+                                  )}
+                                  key={shape}
+                                  onClick={() => setAvatar({ ...avatar, shape })}
+                                  type="button"
+                                >
+                                  {winkfoldShapeLabel(gt, shape)}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <span className="text-xs font-medium text-muted-foreground">
+                            <T>Palette</T>
+                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <button
-                              aria-label={paletteName}
+                              aria-label={gt`Default palette`}
                               className={cn(
-                                "relative size-6 overflow-hidden rounded-full border transition-transform hover:scale-105",
-                                selected
-                                  ? "border-foreground ring-2 ring-ring"
-                                  : "border-border/80",
+                                "rounded-full border px-2 py-0.5 text-2xs font-medium transition-colors",
+                                avatar.palette === null
+                                  ? "border-foreground bg-accent text-foreground"
+                                  : "border-border text-muted-foreground hover:bg-accent/60 hover:text-foreground",
                               )}
-                              key={paletteName}
-                              onClick={() => setAvatar({ ...avatar, palette: paletteName })}
-                              style={{
-                                background: `conic-gradient(${colors[0]} 0deg 120deg, ${colors[1]} 120deg 240deg, ${colors[2]} 240deg 360deg)`,
-                              }}
+                              onClick={() => setAvatar({ ...avatar, palette: null })}
                               type="button"
-                            />
-                          );
-                        })}
-                      </div>
-                    </div>
+                            >
+                              <T>Default</T>
+                            </button>
+                            {BOT_WINKFOLD_PALETTES.map((paletteName) => {
+                              const colors = PALETTES[paletteName];
+                              const selected = avatar.palette === paletteName;
+                              return (
+                                <button
+                                  aria-label={paletteName}
+                                  className={cn(
+                                    "relative size-6 overflow-hidden rounded-full border transition-transform hover:scale-105",
+                                    selected
+                                      ? "border-foreground ring-2 ring-ring"
+                                      : "border-border/80",
+                                  )}
+                                  key={paletteName}
+                                  onClick={() => setAvatar({ ...avatar, palette: paletteName })}
+                                  style={{
+                                    background: `conic-gradient(${colors[0]} 0deg 120deg, ${colors[1]} 120deg 240deg, ${colors[2]} 240deg 360deg)`,
+                                  }}
+                                  type="button"
+                                />
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </>
+                    )}
                   </div>
                 </PopoverPopup>
               </Popover>

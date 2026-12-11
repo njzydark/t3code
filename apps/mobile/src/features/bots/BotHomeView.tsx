@@ -276,8 +276,9 @@ export function BotHomeView(props: { readonly searchQuery?: string; readonly emb
                         <View className="flex-row items-center">
                           {members.slice(0, 2).map((member, mIndex) => {
                             const shell = roomShellByBotId.get(member.id);
-                            const memberState =
-                              shell?.hasPendingApprovals || shell?.hasPendingUserInput
+                            const memberState = !member.enabled
+                              ? "sleep"
+                              : shell?.hasPendingApprovals || shell?.hasPendingUserInput
                                 ? "alert"
                                 : shell?.latestRun?.status === "queued" ||
                                     shell?.latestRun?.status === "preparing" ||
@@ -285,7 +286,9 @@ export function BotHomeView(props: { readonly searchQuery?: string; readonly emb
                                     shell?.latestRun?.status === "running" ||
                                     shell?.latestRun?.status === "waiting"
                                   ? "thinking"
-                                  : "idle";
+                                  : shell?.latestRun?.status === "failed"
+                                    ? "error"
+                                    : "idle";
                             return (
                               <View className={mIndex > 0 ? "-ml-2" : ""} key={member.id}>
                                 <BotAvatar avatar={member.avatar} size={22} state={memberState} />
@@ -387,11 +390,15 @@ export function BotHomeView(props: { readonly searchQuery?: string; readonly emb
                           avatar={item.profile.avatar}
                           size={28}
                           state={
-                            alertCount > 0
-                              ? "alert"
-                              : isBotThreadWorking || runningTasks > 0
-                                ? "thinking"
-                                : "idle"
+                            !item.profile.enabled
+                              ? "sleep"
+                              : alertCount > 0
+                                ? "alert"
+                                : isBotThreadWorking
+                                  ? "thinking"
+                                  : runningTasks > 0
+                                    ? "working"
+                                    : "idle"
                           }
                         />
                       }

@@ -169,5 +169,95 @@ describe("resolveActiveBotContext", () => {
     expect(collabCtx.activeCollaboration?.callerEnvironmentId).toBe(envA);
     expect(collabCtx.matchedBotEntry?.profile.id).toBe(botB.id);
     expect(collabCtx.activeBotSummary?.avatarState).toBe("alert");
+
+    // 3. Bot A with an active dispatched coding task (and no awaiting-input collaboration) resolves "working".
+    const workingAggregated = aggregateBotSnapshots([
+      {
+        environmentId: envA,
+        snapshot: emptySnapshot(
+          [botA],
+          [
+            {
+              childThreadId: remoteTaskThread,
+              botId: botA.id,
+              rootThreadId: ThreadId.make("th:bot-a-home"),
+              targetProjectId: ProjectId.make("proj:repo-b"),
+              targetEnvironmentId: envB,
+              targetEnvironmentLabel: "MacBook Pro",
+              title: "Fix build on MacBook",
+              worktreePath: null,
+              kind: "coding",
+              targetBotId: null,
+              targetBotName: null,
+              callerName: null,
+              callerBotId: null,
+              callerEnvironmentId: null,
+              callerEnvironmentLabel: null,
+              collaborationKind: null,
+              awaitingInput: false,
+              hopDepth: 0,
+              status: "running",
+              createdAt: nowIso,
+              updatedAt: nowIso,
+            },
+          ],
+        ),
+      },
+    ]);
+    const workingCtx = resolveActiveBotContext({
+      aggregatedBots: workingAggregated,
+      visibleBotChildShells: [],
+      activeThread: {
+        id: ThreadId.make("th:bot-a-home"),
+        environmentId: envA,
+        projectId: botA.workspaceProjectId,
+      },
+      activeThreadShell: null,
+      isServerThread: true,
+      hasPendingApprovals: false,
+      hasPendingUserInputs: false,
+      isWorking: false,
+    });
+    expect(workingCtx.activeBotSummary?.avatarState).toBe("working");
+
+    // 4. Disabled bot resolves "sleep", and failed latestRun resolves "error".
+    const pausedBot: BotProfile = { ...botA, enabled: false };
+    const pausedAggregated = aggregateBotSnapshots([
+      { environmentId: envA, snapshot: emptySnapshot([pausedBot], []) },
+    ]);
+    const sleepCtx = resolveActiveBotContext({
+      aggregatedBots: pausedAggregated,
+      visibleBotChildShells: [],
+      activeThread: {
+        id: ThreadId.make("th:bot-a-home"),
+        environmentId: envA,
+        projectId: botA.workspaceProjectId,
+      },
+      activeThreadShell: null,
+      isServerThread: true,
+      hasPendingApprovals: false,
+      hasPendingUserInputs: false,
+      isWorking: false,
+    });
+    expect(sleepCtx.activeBotSummary?.avatarState).toBe("sleep");
+
+    const errorAggregated = aggregateBotSnapshots([
+      { environmentId: envA, snapshot: emptySnapshot([botA], []) },
+    ]);
+    const errorCtx = resolveActiveBotContext({
+      aggregatedBots: errorAggregated,
+      visibleBotChildShells: [],
+      activeThread: {
+        id: ThreadId.make("th:bot-a-home"),
+        environmentId: envA,
+        projectId: botA.workspaceProjectId,
+      },
+      activeThreadShell: { latestRun: { status: "failed" } },
+      isServerThread: true,
+      hasPendingApprovals: false,
+      hasPendingUserInputs: false,
+      isWorking: false,
+    });
+    expect(errorCtx.activeBotSummary?.avatarState).toBe("error");
   });
 });

@@ -1,9 +1,15 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { BotAvatarVisualState } from "@t3tools/client-runtime/bot-avatar";
-import { botScopedKey, type ScopedBotProfile } from "@t3tools/client-runtime/state/bots";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import {
+  botScopedKey,
+  mergeBotWorkspaceFileList,
+  type ScopedBotProfile,
+} from "@t3tools/client-runtime/state/bots";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentId, RuntimeMode, ThreadId } from "@t3tools/contracts";
-import { useGT } from "gt-react-native";
+import type { BotWorkspaceFile, EnvironmentId, RuntimeMode, ThreadId } from "@t3tools/contracts";
+import { useGT, useMessages } from "gt-react-native";
 import { useEffect, useState } from "react";
 import { View } from "react-native";
 
@@ -25,8 +31,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { useSavedEnvironmentLabels } from "../../state/use-remote-environment-registry";
 import { BotAvatar } from "./BotAvatar";
 import { BotEditorSheet } from "./BotEditorSheet";
-
-const BOT_CORE_WORKSPACE_FILES = ["SOUL.md", "MEMORY.md", "IDENTITY.md", "PREFERENCES.md"] as const;
+import { BotWorkspaceFileSheet } from "./BotWorkspaceFileSheet";
 
 function Separated({ children }: { readonly children: React.ReactNode }) {
   return <View className="border-t border-border-subtle">{children}</View>;
@@ -79,7 +84,7 @@ export interface BotThreadDetailsSheetProps {
   readonly hasThreadCwd: boolean;
   readonly onOpenThread: (targetEnvId: EnvironmentId, targetThreadId: ThreadId) => void;
   readonly onSelectConversation: (targetThreadId: ThreadId) => void;
-  readonly onOpenWorkspaceFile: (relativePath: string) => void;
+  readonly onOpenWorkspaceFile?: ((relativePath: string) => void) | undefined;
   readonly onOpenFilesInspector?: (() => void) | undefined;
   readonly onOpenSettings: () => void;
   readonly onClose: () => void;
@@ -95,12 +100,12 @@ export function BotThreadDetailsSheet({
   hasThreadCwd,
   onOpenThread,
   onSelectConversation,
-  onOpenWorkspaceFile,
   onOpenFilesInspector,
   onOpenSettings,
   onClose,
 }: BotThreadDetailsSheetProps) {
   const gt = useGT();
+  const m = useMessages();
   const aggregatedBots = useAtomValue(botClients.aggregated);
   const allShells = useAtomValue(environmentThreadShells.liveNavigationThreadShellsAtom);
   const { environments } = useEnvironments();
@@ -121,7 +126,9 @@ export function BotThreadDetailsSheet({
 
   const [editBotOpen, setEditBotOpen] = useState(false);
   const [creatingConversation, setCreatingConversation] = useState(false);
-  const [topicFiles, setTopicFiles] = useState<ReadonlyArray<string>>([]);
+  const [workspaceFiles, setWorkspaceFiles] = useState<ReadonlyArray<BotWorkspaceFile>>([]);
+  const [workspaceFilesError, setWorkspaceFilesError] = useState<string | null>(null);
+  const [activeWorkspaceFile, setActiveWorkspaceFile] = useState<string | null>(null);
   const [runningScheduleId, setRunningScheduleId] = useState<string | null>(null);
 
   const scheduledTasksQuery = useEnvironmentQuery(
@@ -131,21 +138,32 @@ export function BotThreadDetailsSheet({
     (task) => task.projectId === bot.profile.workspaceProjectId,
   );
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetches dynamic topic files (e.g. memory-archive.md) when the details sheet opens
+  async function refreshWorkspaceFiles() {
+    setWorkspaceFilesError(null);
+    const res = await listWorkspaceFiles({ environmentId, input: { botId: bot.profile.id } });
+    if (res._tag === "Success") {
+      setWorkspaceFiles(res.value.files);
+    } else {
+      setWorkspaceFilesError(errorDisplayMessage(squashAtomCommandFailure(res), m));
+    }
+  }
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetches workspace core and topic files when the details sheet opens
   useEffect(() => {
     let active = true;
     void listWorkspaceFiles({ environmentId, input: { botId: bot.profile.id } }).then((res) => {
       if (!active) return;
       if (res._tag === "Success") {
-        setTopicFiles(
-          res.value.files.filter((file) => file.kind === "topic").map((file) => file.relativePath),
-        );
+        setWorkspaceFiles(res.value.files);
+        setWorkspaceFilesError(null);
+      } else {
+        setWorkspaceFilesError(errorDisplayMessage(squashAtomCommandFailure(res), m));
       }
     });
     return () => {
       active = false;
     };
-  }, [bot.profile.id, environmentId, listWorkspaceFiles]);
+  }, [bot.profile.id, environmentId, listWorkspaceFiles, m]);
 
   const shellByKey = new Map<string, EnvironmentThreadShell>(
     allShells.map((shell) => [`${shell.environmentId}:${shell.id}`, shell] as const),
@@ -190,7 +208,7 @@ export function BotThreadDetailsSheet({
       ? (envLabelById.get(defaultDispatchEnvId) ?? String(defaultDispatchEnvId))
       : null;
 
-  const allWorkspaceFiles = [...BOT_CORE_WORKSPACE_FILES, ...topicFiles];
+  const allWorkspaceFiles = mergeBotWorkspaceFileList(workspaceFiles);
 
   async function handleStartNewConversation() {
     if (creatingConversation) return;
@@ -209,17 +227,19 @@ export function BotThreadDetailsSheet({
   return (
     <>
       <Sheet onClose={onClose} title={gt`Bot details`}>
-        <SheetScrollView className="flex-1" contentContainerClassName="gap-5 px-4 pt-3 pb-8">
-          <View className="items-center gap-2 rounded-2xl bg-grouped-card px-4 py-5">
-            <BotAvatar avatar={bot.profile.avatar} size={52} state={avatarState} />
-            <View className="items-center gap-0.5">
-              <Text textRole="title" className="font-t3-semibold text-foreground">
+        <SheetScrollView className="flex-1" contentContainerClassName="gap-5 px-4 pt-3">
+          <View className="w-full items-center gap-2.5 rounded-2xl bg-grouped-card px-4 py-5">
+            <View className="items-center justify-center overflow-visible p-0.5">
+              <BotAvatar avatar={bot.profile.avatar} size={52} state={avatarState} />
+            </View>
+            <View className="w-full items-center gap-0.5">
+              <Text textRole="title" className="text-center font-t3-semibold text-foreground">
                 {bot.profile.name}
               </Text>
-              <Text textRole="footnote" className="text-foreground-muted">
+              <Text textRole="footnote" className="text-center text-foreground-muted">
                 {statusText}
               </Text>
-              <Text textRole="caption" className="text-foreground-subtle">
+              <Text textRole="caption" className="text-center text-foreground-subtle">
                 {bot.profile.defaultModelSelection.model} ·{" "}
                 {compactRuntimeModeLabel(gt, bot.profile.maxRuntimeMode)}
               </Text>
@@ -495,21 +515,28 @@ export function BotThreadDetailsSheet({
           </ListSection>
 
           <ListSection title={gt`Workspace files`}>
-            {allWorkspaceFiles.map((fileName, index) => {
+            {workspaceFilesError ? (
+              <ListActionRow
+                icon="arrow.clockwise"
+                label={gt`Retry loading workspace files`}
+                description={workspaceFilesError}
+                onPress={() => void refreshWorkspaceFiles()}
+              />
+            ) : null}
+            {allWorkspaceFiles.map((fileEntry, index) => {
               const row = (
                 <ListRow
                   icon="doc.text"
-                  label={fileName}
+                  label={fileEntry.relativePath}
                   onPress={() => {
-                    onClose();
-                    onOpenWorkspaceFile(fileName);
+                    setActiveWorkspaceFile(fileEntry.relativePath);
                   }}
                 />
               );
-              return index > 0 ? (
-                <Separated key={fileName}>{row}</Separated>
+              return index > 0 || workspaceFilesError ? (
+                <Separated key={fileEntry.relativePath}>{row}</Separated>
               ) : (
-                <View key={fileName}>{row}</View>
+                <View key={fileEntry.relativePath}>{row}</View>
               );
             })}
             {hasThreadCwd && onOpenFilesInspector ? (
@@ -590,6 +617,23 @@ export function BotThreadDetailsSheet({
           environmentLabel={hostLabel}
           onClose={() => setEditBotOpen(false)}
           profile={bot.profile}
+        />
+      ) : null}
+
+      {activeWorkspaceFile !== null ? (
+        <BotWorkspaceFileSheet
+          botId={bot.profile.id}
+          botName={bot.profile.name}
+          environmentId={environmentId}
+          onClose={() => setActiveWorkspaceFile(null)}
+          onSaved={(savedFile) => {
+            setWorkspaceFiles((prev) => {
+              const rest = prev.filter((item) => item.relativePath !== savedFile.relativePath);
+              return [...rest, savedFile];
+            });
+            void refreshWorkspaceFiles();
+          }}
+          relativePath={activeWorkspaceFile}
         />
       ) : null}
     </>

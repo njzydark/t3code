@@ -65,9 +65,11 @@ export function ThreadHeader(props: {
     const statusColorClass =
       botHeader.avatarState === "alert"
         ? "text-warning-foreground"
-        : botHeader.avatarState === "thinking"
-          ? "text-primary-text"
-          : "text-foreground-muted";
+        : botHeader.avatarState === "error"
+          ? "text-danger-foreground"
+          : botHeader.avatarState === "thinking" || botHeader.avatarState === "working"
+            ? "text-primary-text"
+            : "text-foreground-muted";
     const botActions: AppBarAction[] = [
       {
         accessibilityLabel: gt`Bot details & actions`,
@@ -84,11 +86,17 @@ export function ThreadHeader(props: {
             accessibilityHint={gt`Open bot details, tasks, files, and settings`}
             accessibilityLabel={`${botHeader.profile.name}, ${botHeader.statusText}`}
             accessibilityRole="button"
-            className="flex-row items-center justify-center gap-2 self-center px-1"
+            className="max-w-full flex-row items-center justify-center gap-2 self-center overflow-visible px-1 py-0.5"
             onPress={botHeader.onOpenDetails}
           >
-            <BotAvatar avatar={botHeader.profile.avatar} size={26} state={botHeader.avatarState} />
-            <View className="items-center">
+            <View className="shrink-0 items-center justify-center overflow-visible">
+              <BotAvatar
+                avatar={botHeader.profile.avatar}
+                size={26}
+                state={botHeader.avatarState}
+              />
+            </View>
+            <View className="min-w-0 shrink items-start">
               <Text
                 className="font-t3-semibold text-foreground"
                 numberOfLines={1}

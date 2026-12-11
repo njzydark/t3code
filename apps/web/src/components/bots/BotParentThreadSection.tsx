@@ -80,12 +80,22 @@ export function BotParentThreadSection({
             }
           >
             {collaboration.callerBotAvatar ? (
-              <BotAvatar
-                avatar={collaboration.callerBotAvatar}
-                className="shrink-0"
-                size={16}
-                state={collaboration.status === "running" ? "thinking" : "idle"}
-              />
+              <span className="inline-flex size-4 shrink-0 items-center justify-center overflow-visible [&_svg]:size-full">
+                <BotAvatar
+                  avatar={collaboration.callerBotAvatar}
+                  className="shrink-0"
+                  size={16}
+                  state={
+                    collaboration.awaitingInput
+                      ? "alert"
+                      : collaboration.status === "running"
+                        ? "working"
+                        : collaboration.status === "failed"
+                          ? "error"
+                          : "idle"
+                  }
+                />
+              </span>
             ) : (
               <BotIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
             )}
@@ -160,12 +170,22 @@ export function BotParentThreadSection({
             />
           }
         >
-          <BotAvatar
-            avatar={bot.profile.avatar}
-            className="shrink-0"
-            size={16}
-            state={task.status === "running" ? "thinking" : "idle"}
-          />
+          <span className="inline-flex size-4 shrink-0 items-center justify-center overflow-visible [&_svg]:size-full">
+            <BotAvatar
+              avatar={bot.profile.avatar}
+              className="shrink-0"
+              size={16}
+              state={
+                task.awaitingInput
+                  ? "alert"
+                  : task.status === "running"
+                    ? "working"
+                    : task.status === "failed"
+                      ? "error"
+                      : "idle"
+              }
+            />
+          </span>
           <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "min-w-0 flex-1 truncate")}>
             {displayName}
           </span>
