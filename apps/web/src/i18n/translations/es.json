@@ -10114,7 +10114,6 @@
   "cef6c171c6d117e9": "Crea uno allí y añádelo a este dispositivo como entorno.",
   "d5604fd43cb6d42a": ["Abre este hilo en ", ["label"], " para ver este elemento visual."],
   "96049c45cbd5f0e5": "No se pudieron cargar los turnos anteriores. Vuelve a intentarlo.",
-  "0014ce0aaf1bd68a": "Solo lectura",
   "10ca916def8211d4": "Introducir código",
   "a446e3bda256c2b3": "Conectar para interactuar",
   "969a58ef2619f301": [
@@ -19958,7 +19957,6 @@
   "0f7bd4a3bc5eb8e5": "El estado de un hilo, como Trabajando o Listo, aparece en lugar de su hora. Si ocultas la hora, el estado queda al final de la línea superior.",
   "53943fffe1a49f5a": "Suelta un elemento aquí para ocultarlo.",
   "a6fdb122dbfc803d": "espacio",
-  "fa7abddc6635a0c7": "Vista previa",
   "25432b92f63341de": "Aleatorio",
   "819b8358f449c6c2": "Altura de fila",
   "c29d5f2a4c4e6870": "Añadir host de Simlock",

@@ -1,13 +1,18 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { BotAvatarVisualState } from "@t3tools/client-runtime/bot-avatar";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   botScopedKey,
+  mergeBotWorkspaceFileList,
   type ScopedBotCollaboration,
   type ScopedBotProfile,
 } from "@t3tools/client-runtime/state/bots";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   resolveEnvironmentMachineKind,
   type BotDispatchedThreadSummary,
+  type BotWorkspaceFile,
   type EnvironmentId,
   type RuntimeMode,
   type ScopedThreadRef,
@@ -18,6 +23,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages, Var } from "gt-react";
 import {
+  AlertTriangleIcon,
   ArrowLeftRightIcon,
   BotIcon,
   CalendarClockIcon,
@@ -30,6 +36,7 @@ import {
   PlayIcon,
   PlusIcon,
   RadioIcon,
+  RefreshCwIcon,
   SettingsIcon,
   ShieldAlertIcon,
 } from "lucide-react";
@@ -38,7 +45,6 @@ import { type ComponentProps, useEffect, useRef, useState } from "react";
 import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
 import { openSideThread } from "../../lib/sideChatPane";
 import { cn } from "../../lib/utils";
-import { useRightPanelStore } from "../../rightPanelStore";
 import { botClients, useSidebarWorkspaceModeStore } from "../../state/bots";
 import { useProjects, useVisibleThreadShells } from "../../state/entities";
 import { useEnvironmentProviders, useEnvironments } from "../../state/environments";
@@ -78,11 +84,10 @@ import { Tooltip, TooltipTrigger } from "../ui/tooltip";
 import { BotAvatar } from "./BotAvatar";
 import { BotParentThreadSection } from "./BotParentThreadSection";
 import { BotEditorDialog } from "./BotProfileDialog";
+import { BotWorkspaceFileDialog } from "./BotWorkspaceFileDialog";
 
 const INITIAL_VISIBLE_TASKS = 6;
 const PAGE_INCREMENT = 12;
-
-const BOT_WORKSPACE_FILES = ["SOUL.md", "MEMORY.md", "IDENTITY.md", "PREFERENCES.md"] as const;
 
 function compactRuntimeModeLabel(gt: ReturnType<typeof useGT>, mode: RuntimeMode): string {
   switch (mode) {
@@ -247,12 +252,14 @@ function BotCollaborationRow({
           {needsAttention ? (
             <ShieldAlertIcon className="size-4 shrink-0 text-warning" />
           ) : counterpartyAvatar ? (
-            <BotAvatar
-              avatar={counterpartyAvatar}
-              className="shrink-0"
-              size={16}
-              state={isRunning ? "thinking" : "idle"}
-            />
+            <span className="inline-flex size-4 shrink-0 items-center justify-center overflow-visible [&_svg]:size-full">
+              <BotAvatar
+                avatar={counterpartyAvatar}
+                className="shrink-0"
+                size={16}
+                state={isRunning ? "working" : effectiveStatus === "failed" ? "error" : "idle"}
+              />
+            </span>
           ) : isRunning ? (
             <Spinner className="size-4 shrink-0" />
           ) : (
@@ -466,7 +473,10 @@ export function BotDetailsPanel({
   const [workspaceExpanded, setWorkspaceExpanded] = useState(false);
   const [schedulesExpanded, setSchedulesExpanded] = useState(false);
   const [editProfileOpen, setEditProfileOpen] = useState(false);
-  const [topicFiles, setTopicFiles] = useState<ReadonlyArray<string>>([]);
+  const [workspaceFiles, setWorkspaceFiles] = useState<ReadonlyArray<BotWorkspaceFile>>([]);
+  const [workspaceFilesLoading, setWorkspaceFilesLoading] = useState(false);
+  const [workspaceFilesError, setWorkspaceFilesError] = useState<string | null>(null);
+  const [activeWorkspaceFile, setActiveWorkspaceFile] = useState<string | null>(null);
   const [runningScheduleId, setRunningScheduleId] = useState<string | null>(null);
   const scheduledTasksQuery = useEnvironmentQuery(
     serverEnvironment.scheduledTasksLive({ environmentId, input: {} }),
@@ -479,22 +489,36 @@ export function BotDetailsPanel({
   const [visibleCollabCount, setVisibleCollabCount] = useState(INITIAL_VISIBLE_TASKS);
   const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE_TASKS);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads dynamic topic files (such as memory-archive.md) when Workspace files is expanded
+  const refreshWorkspaceFiles = async () => {
+    setWorkspaceFilesLoading(true);
+    setWorkspaceFilesError(null);
+    const res = await listWorkspaceFiles({ environmentId, input: { botId: bot.profile.id } });
+    setWorkspaceFilesLoading(false);
+    if (res._tag === "Success") {
+      setWorkspaceFiles(res.value.files);
+    } else {
+      setWorkspaceFilesError(errorDisplayMessage(squashAtomCommandFailure(res), messages));
+    }
+  };
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads workspace core and topic files when Workspace files is expanded
   useEffect(() => {
     if (!workspaceExpanded) return;
     let active = true;
     void listWorkspaceFiles({ environmentId, input: { botId: bot.profile.id } }).then((res) => {
       if (!active) return;
+      setWorkspaceFilesLoading(false);
       if (res._tag === "Success") {
-        setTopicFiles(
-          res.value.files.filter((file) => file.kind === "topic").map((file) => file.relativePath),
-        );
+        setWorkspaceFiles(res.value.files);
+        setWorkspaceFilesError(null);
+      } else {
+        setWorkspaceFilesError(errorDisplayMessage(squashAtomCommandFailure(res), messages));
       }
     });
     return () => {
       active = false;
     };
-  }, [bot.profile.id, environmentId, listWorkspaceFiles, workspaceExpanded]);
+  }, [bot.profile.id, environmentId, listWorkspaceFiles, messages, workspaceExpanded]);
 
   // Synchronize the active route when /new (e.g. from Feishu) rotates this bot's main thread.
   const prevBoundRef = useRef<{
@@ -777,9 +801,19 @@ export function BotDetailsPanel({
   const firstAttentionConv = botConversations.find(
     (conv) => conv.id !== threadId && (conv.hasPendingApprovals || conv.hasPendingUserInput),
   );
-  const botAvatarState =
-    totalAttentionCount > 0 ? "alert" : totalRunningCount > 0 ? "thinking" : "idle";
-  const allWorkspaceFiles = [...BOT_WORKSPACE_FILES, ...topicFiles];
+  const activeThreadShell = shellByKey.get(`${environmentId}:${threadId}`);
+  const botAvatarState: BotAvatarVisualState = !bot.profile.enabled
+    ? "sleep"
+    : totalAttentionCount > 0 || bot.pendingPairings.length > 0 || bot.pendingEscalations.length > 0
+      ? "alert"
+      : conversationsRunningCount > 0
+        ? "thinking"
+        : runningCount > 0 || collabRunningCount > 0
+          ? "working"
+          : activeThreadShell?.latestRun?.status === "failed"
+            ? "error"
+            : "idle";
+  const allWorkspaceFiles = mergeBotWorkspaceFileList(workspaceFiles);
 
   const handleRunScheduleNow = async (
     taskId: (typeof botScheduledTasks)[number]["id"],
@@ -803,7 +837,7 @@ export function BotDetailsPanel({
     <>
       <ThreadDetailsCard
         anchor={anchor}
-        contentKey={`bot:${bot.profile.id}:${hostMachineLabel}:${activeChannelBadge?.binding.id ?? ""}:${collaborations.length}:${collabsExpanded ? 1 : 0}:${tasks.length}:${tasksExpanded ? 1 : 0}:${botConversations.length}:${conversationsRunningCount}:${conversationsWaitingCount}:${conversationsExpanded ? 1 : 0}:${workspaceExpanded ? 1 : 0}:${topicFiles.length}:${schedulesExpanded ? 1 : 0}:${botScheduledTasks.length}`}
+        contentKey={`bot:${bot.profile.id}:${hostMachineLabel}:${activeChannelBadge?.binding.id ?? ""}:${collaborations.length}:${collabsExpanded ? 1 : 0}:${tasks.length}:${tasksExpanded ? 1 : 0}:${botConversations.length}:${conversationsRunningCount}:${conversationsWaitingCount}:${conversationsExpanded ? 1 : 0}:${workspaceExpanded ? 1 : 0}:${allWorkspaceFiles.length}:${workspaceFilesError ? 1 : 0}:${schedulesExpanded ? 1 : 0}:${botScheduledTasks.length}`}
         handle={handle}
         threadRef={activeThreadRef}
       >
@@ -825,16 +859,19 @@ export function BotDetailsPanel({
             >
               <div
                 className={cn(
-                  "flex items-center gap-2.5 py-1.5",
+                  "flex items-center py-2",
                   THREAD_DETAILS_PANEL_ROW_CONTENT_CLASS,
+                  "gap-3",
                 )}
               >
-                <BotAvatar
-                  avatar={bot.profile.avatar}
-                  className="shrink-0"
-                  size={26}
-                  state={botAvatarState}
-                />
+                <div className="flex size-8 shrink-0 items-center justify-center overflow-visible">
+                  <BotAvatar
+                    avatar={bot.profile.avatar}
+                    className="shrink-0"
+                    size={32}
+                    state={botAvatarState}
+                  />
+                </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
                     <span className="truncate text-sm font-medium text-foreground">
@@ -1419,33 +1456,57 @@ export function BotDetailsPanel({
               </ThreadDetailsControl>
 
               {workspaceExpanded ? (
-                <ul
-                  aria-label={gt`Workspace files`}
-                  className="m-0 max-h-[12rem] list-none overflow-y-auto p-0"
-                >
-                  {allWorkspaceFiles.map((fileName) => (
-                    <li key={fileName}>
-                      <ThreadDetailsControl
-                        onClick={() => {
-                          useRightPanelStore.getState().openFile(activeThreadRef, fileName);
-                        }}
+                <div className="space-y-1">
+                  {workspaceFilesError ? (
+                    <div
+                      className={cn(
+                        "flex items-center gap-2 rounded-lg bg-destructive/8 py-1.5 text-2xs text-destructive-foreground",
+                        THREAD_DETAILS_PANEL_ROW_CONTENT_CLASS,
+                      )}
+                    >
+                      <AlertTriangleIcon aria-hidden className="size-3.5 shrink-0" />
+                      <span className="min-w-0 flex-1 truncate">{workspaceFilesError}</span>
+                      <Button
+                        aria-label={gt`Retry loading workspace files`}
+                        onClick={() => void refreshWorkspaceFiles()}
+                        size="icon-xs"
+                        variant="ghost"
                       >
-                        <FileTextIcon
-                          aria-hidden
-                          className="size-3.5 shrink-0 text-muted-foreground/80"
-                        />
-                        <span
-                          className={cn(
-                            THREAD_DETAILS_PANEL_LABEL_CLASS,
-                            "min-w-0 flex-1 truncate font-mono text-xs",
-                          )}
+                        <RefreshCwIcon className="size-3" />
+                      </Button>
+                    </div>
+                  ) : null}
+                  <ul
+                    aria-label={gt`Workspace files`}
+                    className="m-0 max-h-[12rem] list-none overflow-y-auto p-0"
+                  >
+                    {allWorkspaceFiles.map((fileEntry) => (
+                      <li key={fileEntry.relativePath}>
+                        <ThreadDetailsControl
+                          onClick={() => {
+                            setActiveWorkspaceFile(fileEntry.relativePath);
+                          }}
                         >
-                          {fileName}
-                        </span>
-                      </ThreadDetailsControl>
-                    </li>
-                  ))}
-                </ul>
+                          <FileTextIcon
+                            aria-hidden
+                            className="size-3.5 shrink-0 text-muted-foreground/80"
+                          />
+                          <span
+                            className={cn(
+                              THREAD_DETAILS_PANEL_LABEL_CLASS,
+                              "min-w-0 flex-1 truncate font-mono text-xs",
+                            )}
+                          >
+                            {fileEntry.relativePath}
+                          </span>
+                          {workspaceFilesLoading && !fileEntry.exists ? (
+                            <Spinner className="size-3 shrink-0" />
+                          ) : null}
+                        </ThreadDetailsControl>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               ) : null}
             </ThreadDetailsSection>
 
@@ -1574,6 +1635,33 @@ export function BotDetailsPanel({
               environments={environments}
               onClose={() => setEditProfileOpen(false)}
               profile={bot.profile}
+            />
+          ) : null}
+        </DialogPopup>
+      </Dialog>
+
+      <Dialog
+        onOpenChange={(open) => {
+          if (!open) setActiveWorkspaceFile(null);
+        }}
+        open={activeWorkspaceFile !== null}
+      >
+        <DialogPopup className="max-w-3xl">
+          {activeWorkspaceFile !== null ? (
+            <BotWorkspaceFileDialog
+              botId={bot.profile.id}
+              botName={bot.profile.name}
+              environmentId={environmentId}
+              onClose={() => setActiveWorkspaceFile(null)}
+              onSaved={(savedFile) => {
+                setWorkspaceFiles((prev) => {
+                  const rest = prev.filter((item) => item.relativePath !== savedFile.relativePath);
+                  return [...rest, savedFile];
+                });
+                void refreshWorkspaceFiles();
+              }}
+              relativePath={activeWorkspaceFile}
+              threadRef={activeThreadRef}
             />
           ) : null}
         </DialogPopup>

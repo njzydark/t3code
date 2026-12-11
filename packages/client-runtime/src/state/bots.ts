@@ -13,6 +13,8 @@ import {
   type BotRoom,
   type BotSessionBinding,
   type BotSnapshot,
+  type BotWorkspaceFile,
+  type BotWorkspaceFileKind,
   type EnvironmentId,
   type IsoDateTime,
   type ProjectId,
@@ -109,6 +111,108 @@ export interface AggregatedBotState {
   /** Keyed by `botScopedKey(targetEnvironmentId, childThreadId)` for O(1) collaboration context lookup. */
   readonly collaborationsByThreadKey: ReadonlyMap<string, ScopedBotCollaboration>;
   readonly attentionCount: number;
+}
+
+export const BOT_WORKSPACE_CORE_FILES = [
+  "SOUL.md",
+  "IDENTITY.md",
+  "MEMORY.md",
+  "PREFERENCES.md",
+] as const;
+
+export const BOT_WORKSPACE_FILE_PATH_PATTERN =
+  /^(?:SOUL\.md|IDENTITY\.md|MEMORY\.md|PREFERENCES\.md|topics\/[a-z0-9][a-z0-9-_]{0,63}\.md)$/;
+
+const botWorkspaceTextEncoder = new TextEncoder();
+
+export function isPermittedBotWorkspaceFilePath(relativePath: string): boolean {
+  return BOT_WORKSPACE_FILE_PATH_PATTERN.test(relativePath.trim());
+}
+
+export interface BotWorkspaceFileListEntry {
+  readonly relativePath: string;
+  readonly kind: BotWorkspaceFileKind;
+  readonly exists: boolean;
+  readonly updatedAt: IsoDateTime | null;
+  readonly sha256: BotWorkspaceFile["sha256"] | null;
+  readonly byteLength: number;
+}
+
+const BOT_WORKSPACE_CORE_FILE_KIND: Record<
+  (typeof BOT_WORKSPACE_CORE_FILES)[number],
+  Exclude<BotWorkspaceFileKind, "topic">
+> = {
+  "SOUL.md": "soul",
+  "IDENTITY.md": "identity",
+  "MEMORY.md": "memory",
+  "PREFERENCES.md": "preferences",
+};
+
+export function mergeBotWorkspaceFileList(
+  files: ReadonlyArray<BotWorkspaceFile>,
+): ReadonlyArray<BotWorkspaceFileListEntry> {
+  const byPath = new Map<string, BotWorkspaceFile>();
+  for (const file of files) {
+    byPath.set(file.relativePath, file);
+  }
+
+  const coreEntries: Array<BotWorkspaceFileListEntry> = BOT_WORKSPACE_CORE_FILES.map(
+    (relativePath) => {
+      const existing = byPath.get(relativePath);
+      return {
+        relativePath,
+        kind: existing?.kind ?? BOT_WORKSPACE_CORE_FILE_KIND[relativePath],
+        exists: existing !== undefined,
+        updatedAt: existing?.updatedAt ?? null,
+        sha256: existing?.sha256 ?? null,
+        byteLength: existing ? botWorkspaceTextEncoder.encode(existing.content).length : 0,
+      };
+    },
+  );
+
+  const topicEntries: Array<BotWorkspaceFileListEntry> = files
+    .filter((file) => file.kind === "topic")
+    .sort((a, b) => a.relativePath.localeCompare(b.relativePath))
+    .map((file) => ({
+      relativePath: file.relativePath,
+      kind: "topic",
+      exists: true,
+      updatedAt: file.updatedAt,
+      sha256: file.sha256,
+      byteLength: botWorkspaceTextEncoder.encode(file.content).length,
+    }));
+
+  return [...coreEntries, ...topicEntries];
+}
+
+export function isBotWorkspaceConflictError(error: unknown): boolean {
+  const seen = new Set<unknown>();
+  let current: unknown = error;
+  while (current !== null && typeof current === "object" && !seen.has(current)) {
+    seen.add(current);
+    const record = current as {
+      readonly _tag?: unknown;
+      readonly code?: unknown;
+      readonly cause?: unknown;
+      readonly error?: unknown;
+    };
+    if (
+      (record._tag === "BotError" || record._tag === "BotWorkspaceError") &&
+      record.code === "conflict"
+    ) {
+      return true;
+    }
+    current = record.cause ?? record.error ?? null;
+  }
+  return false;
+}
+
+export function formatBotWorkspaceBytes(content: string): string {
+  const bytes = botWorkspaceTextEncoder.encode(content).length;
+  if (bytes < 1024) {
+    return `${bytes} B`;
+  }
+  return `${(bytes / 1024).toFixed(1)} KB`;
 }
 
 export function botScopedKey(environmentId: EnvironmentId, id: string): string {

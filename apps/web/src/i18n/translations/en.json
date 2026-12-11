@@ -9959,7 +9959,6 @@
   "cef6c171c6d117e9": "Create one on it, then add it to this device as an environment.",
   "d5604fd43cb6d42a": ["Open this thread on ", ["label"], " to see this visual."],
   "96049c45cbd5f0e5": "Could not load earlier turns. Try again.",
-  "0014ce0aaf1bd68a": "Read-only",
   "10ca916def8211d4": "Enter code",
   "a446e3bda256c2b3": "Connect to interact",
   "969a58ef2619f301": [
@@ -19737,7 +19736,6 @@
   "0f7bd4a3bc5eb8e5": "A thread's status, such as Working or Done, shows in place of its time. With the time hidden, the status stays at the end of the top line.",
   "53943fffe1a49f5a": "Drop an item here to hide it.",
   "a6fdb122dbfc803d": "space",
-  "fa7abddc6635a0c7": "Preview",
   "25432b92f63341de": "Randomize",
   "819b8358f449c6c2": "Row height",
   "c29d5f2a4c4e6870": "Add Simlock host",
