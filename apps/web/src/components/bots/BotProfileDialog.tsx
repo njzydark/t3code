@@ -545,6 +545,7 @@ export function BotEditorDialog({
                   render={
                     <Button
                       aria-label={gt`Customize bot avatar`}
+                      className="overflow-visible [&_svg]:mx-0 [&_svg]:size-full"
                       size="icon-sm"
                       variant="outline"
                     />

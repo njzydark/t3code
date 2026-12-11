@@ -1,5 +1,7 @@
 import {
+  BotError,
   BotId,
+  BotSha256Hex,
   DEFAULT_BOT_AVATAR,
   DEFAULT_BOT_DISPATCH_POLICY,
   DEFAULT_BOT_QUOTA_POLICY,
@@ -13,10 +15,19 @@ import {
   type BotDispatchedThreadSummary,
   type BotProfile,
   type BotSnapshot,
+  type BotWorkspaceFile,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { aggregateBotSnapshots, botScopedKey } from "./bots.ts";
+import {
+  aggregateBotSnapshots,
+  BOT_WORKSPACE_CORE_FILES,
+  botScopedKey,
+  formatBotWorkspaceBytes,
+  isBotWorkspaceConflictError,
+  isPermittedBotWorkspaceFilePath,
+  mergeBotWorkspaceFileList,
+} from "./bots.ts";
 
 const nowIso = IsoDateTime.make("2026-12-10T12:00:00.000Z");
 
@@ -240,5 +251,106 @@ describe("aggregateBotSnapshots", () => {
 
     const collab = aggregated.bots[0]?.collaborations[0];
     expect(collab?.targetBotName).toBe("T3Code Dev");
+  });
+});
+
+describe("bot workspace file helpers", () => {
+  it("permits only canonical core files and valid topic markdown slugs", () => {
+    for (const coreFile of BOT_WORKSPACE_CORE_FILES) {
+      expect(isPermittedBotWorkspaceFilePath(coreFile)).toBe(true);
+    }
+    expect(isPermittedBotWorkspaceFilePath("topics/memory-archive.md")).toBe(true);
+    expect(isPermittedBotWorkspaceFilePath("topics/oncall_2026.md")).toBe(true);
+
+    expect(isPermittedBotWorkspaceFilePath("../SOUL.md")).toBe(false);
+    expect(isPermittedBotWorkspaceFilePath("topics/../SOUL.md")).toBe(false);
+    expect(isPermittedBotWorkspaceFilePath("/etc/passwd")).toBe(false);
+    expect(isPermittedBotWorkspaceFilePath("README.md")).toBe(false);
+    expect(isPermittedBotWorkspaceFilePath("topics/nested/file.md")).toBe(false);
+    expect(isPermittedBotWorkspaceFilePath("topics/UpperCase.md")).toBe(false);
+    expect(isPermittedBotWorkspaceFilePath("SOUL.txt")).toBe(false);
+  });
+
+  it("merges existing workspace files with canonical core files and sorted topics", () => {
+    const soulSha = BotSha256Hex.make("a".repeat(64));
+    const topicBSha = BotSha256Hex.make("b".repeat(64));
+    const topicASha = BotSha256Hex.make("c".repeat(64));
+    const files: ReadonlyArray<BotWorkspaceFile> = [
+      {
+        relativePath: "SOUL.md",
+        kind: "soul",
+        content: "# Soul\n你好",
+        sha256: soulSha,
+        updatedAt: nowIso,
+      },
+      {
+        relativePath: "topics/zeta.md",
+        kind: "topic",
+        content: "zeta",
+        sha256: topicBSha,
+        updatedAt: nowIso,
+      },
+      {
+        relativePath: "topics/alpha.md",
+        kind: "topic",
+        content: "alpha",
+        sha256: topicASha,
+        updatedAt: nowIso,
+      },
+    ];
+
+    const entries = mergeBotWorkspaceFileList(files);
+    expect(entries.map((entry) => entry.relativePath)).toEqual([
+      "SOUL.md",
+      "IDENTITY.md",
+      "MEMORY.md",
+      "PREFERENCES.md",
+      "topics/alpha.md",
+      "topics/zeta.md",
+    ]);
+    expect(entries[0]).toMatchObject({
+      relativePath: "SOUL.md",
+      kind: "soul",
+      exists: true,
+      sha256: soulSha,
+      byteLength: 13,
+    });
+    expect(entries[1]).toMatchObject({
+      relativePath: "IDENTITY.md",
+      kind: "identity",
+      exists: false,
+      sha256: null,
+      byteLength: 0,
+    });
+    expect(entries[4]).toMatchObject({
+      relativePath: "topics/alpha.md",
+      kind: "topic",
+      exists: true,
+    });
+  });
+
+  it("detects BotError and nested conflict errors without throwing on cyclic objects", () => {
+    expect(
+      isBotWorkspaceConflictError(new BotError({ code: "conflict", message: "stale sha" })),
+    ).toBe(true);
+    expect(
+      isBotWorkspaceConflictError({
+        cause: { _tag: "BotWorkspaceError", code: "conflict" },
+      }),
+    ).toBe(true);
+    expect(
+      isBotWorkspaceConflictError(new BotError({ code: "validation", message: "bad path" })),
+    ).toBe(false);
+    expect(isBotWorkspaceConflictError(null)).toBe(false);
+
+    const cyclic: { cause?: unknown } = {};
+    cyclic.cause = cyclic;
+    expect(isBotWorkspaceConflictError(cyclic)).toBe(false);
+  });
+
+  it("formats UTF-8 byte sizes for workspace files", () => {
+    expect(formatBotWorkspaceBytes("hello")).toBe("5 B");
+    expect(formatBotWorkspaceBytes("你好")).toBe("6 B");
+    expect(formatBotWorkspaceBytes("a".repeat(2048))).toBe("2.0 KB");
   });
 });
