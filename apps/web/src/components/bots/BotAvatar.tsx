@@ -83,9 +83,11 @@ function useEffectiveAvatarState(state: BotAvatarVisualState): BotAvatarVisualSt
 interface LivingSvgDomRefs {
   bodyGroup: SVGGElement | null;
   bodyPath: SVGPathElement | null;
-  rimPath: SVGPathElement | null;
+  clipPath: SVGPathElement | null;
+  innerEdgePath: SVGPathElement | null;
   grad: SVGRadialGradientElement | null;
   gloss: SVGEllipseElement | null;
+  innerGlow: SVGCircleElement | null;
   shadow: SVGEllipseElement | null;
   eyeLPill: SVGRectElement | null;
   eyeLArc: SVGPathElement | null;
@@ -95,10 +97,6 @@ interface LivingSvgDomRefs {
   eyeRShine: SVGCircleElement | null;
   alertRing: SVGCircleElement | null;
   notifyRing: SVGCircleElement | null;
-  orbitGroup: SVGGElement | null;
-  orbit0: SVGCircleElement | null;
-  orbit1: SVGCircleElement | null;
-  orbit2: SVGCircleElement | null;
   doneGroup: SVGGElement | null;
   spark1: SVGPathElement | null;
   spark2: SVGPathElement | null;
@@ -139,7 +137,8 @@ function paintEye(
 
 function applyFrameToDom(dom: LivingSvgDomRefs, frame: LivingAvatarFrame) {
   if (dom.bodyPath) dom.bodyPath.setAttribute("d", frame.bodyPath);
-  if (dom.rimPath) dom.rimPath.setAttribute("d", frame.bodyPath);
+  if (dom.clipPath) dom.clipPath.setAttribute("d", frame.bodyPath);
+  if (dom.innerEdgePath) dom.innerEdgePath.setAttribute("d", frame.bodyPath);
   if (dom.bodyGroup) dom.bodyGroup.setAttribute("transform", frame.bodyTransform);
 
   if (dom.grad) {
@@ -161,6 +160,9 @@ function applyFrameToDom(dom: LivingSvgDomRefs, frame: LivingAvatarFrame) {
   paintEye(dom.eyeRPill, dom.eyeRArc, dom.eyeRShine, frame.eyeR);
 
   const { fx } = frame;
+  if (dom.innerGlow) {
+    dom.innerGlow.setAttribute("opacity", fx.innerGlowOpacity.toFixed(2));
+  }
   if (dom.alertRing) {
     dom.alertRing.setAttribute("r", fx.alertRingRadius.toFixed(1));
     dom.alertRing.setAttribute("opacity", fx.alertRingOpacity.toFixed(2));
@@ -168,17 +170,6 @@ function applyFrameToDom(dom: LivingSvgDomRefs, frame: LivingAvatarFrame) {
   if (dom.notifyRing) {
     dom.notifyRing.setAttribute("r", fx.notifyRingRadius.toFixed(1));
     dom.notifyRing.setAttribute("opacity", fx.notifyRingOpacity.toFixed(2));
-  }
-  if (dom.orbitGroup) {
-    dom.orbitGroup.setAttribute("opacity", fx.orbitOpacity.toFixed(2));
-    if (fx.orbitOpacity > 0.01) {
-      dom.orbit0?.setAttribute("cx", fx.orbitDots[0].x.toFixed(1));
-      dom.orbit0?.setAttribute("cy", fx.orbitDots[0].y.toFixed(1));
-      dom.orbit1?.setAttribute("cx", fx.orbitDots[1].x.toFixed(1));
-      dom.orbit1?.setAttribute("cy", fx.orbitDots[1].y.toFixed(1));
-      dom.orbit2?.setAttribute("cx", fx.orbitDots[2].x.toFixed(1));
-      dom.orbit2?.setAttribute("cy", fx.orbitDots[2].y.toFixed(1));
-    }
   }
   if (dom.doneGroup) {
     dom.doneGroup.setAttribute("opacity", fx.doneSparksOpacity.toFixed(2));
@@ -202,9 +193,11 @@ function collectSvgDomRefs(svg: SVGSVGElement): LivingSvgDomRefs {
   return {
     bodyGroup: svg.querySelector<SVGGElement>('[data-la="body-group"]'),
     bodyPath: svg.querySelector<SVGPathElement>('[data-la="body-path"]'),
-    rimPath: svg.querySelector<SVGPathElement>('[data-la="rim-path"]'),
+    clipPath: svg.querySelector<SVGPathElement>('[data-la="clip-path"]'),
+    innerEdgePath: svg.querySelector<SVGPathElement>('[data-la="inner-edge"]'),
     grad: svg.querySelector<SVGRadialGradientElement>('[data-la="grad"]'),
     gloss: svg.querySelector<SVGEllipseElement>('[data-la="gloss"]'),
+    innerGlow: svg.querySelector<SVGCircleElement>('[data-la="inner-glow"]'),
     shadow: svg.querySelector<SVGEllipseElement>('[data-la="shadow"]'),
     eyeLPill: svg.querySelector<SVGRectElement>('[data-la="eye-l-pill"]'),
     eyeLArc: svg.querySelector<SVGPathElement>('[data-la="eye-l-arc"]'),
@@ -214,10 +207,6 @@ function collectSvgDomRefs(svg: SVGSVGElement): LivingSvgDomRefs {
     eyeRShine: svg.querySelector<SVGCircleElement>('[data-la="eye-r-shine"]'),
     alertRing: svg.querySelector<SVGCircleElement>('[data-la="alert-ring"]'),
     notifyRing: svg.querySelector<SVGCircleElement>('[data-la="notify-ring"]'),
-    orbitGroup: svg.querySelector<SVGGElement>('[data-la="orbit-group"]'),
-    orbit0: svg.querySelector<SVGCircleElement>('[data-la="orbit-0"]'),
-    orbit1: svg.querySelector<SVGCircleElement>('[data-la="orbit-1"]'),
-    orbit2: svg.querySelector<SVGCircleElement>('[data-la="orbit-2"]'),
     doneGroup: svg.querySelector<SVGGElement>('[data-la="done-group"]'),
     spark1: svg.querySelector<SVGPathElement>('[data-la="spark-1"]'),
     spark2: svg.querySelector<SVGPathElement>('[data-la="spark-2"]'),
@@ -252,6 +241,8 @@ function LivingBotAvatar({
   const budgetTier = resolveBudgetTier(size);
   const sampleCount = sampleCountForTier(budgetTier);
   const isMicro = budgetTier === "micro";
+  const isHero = budgetTier === "hero";
+  const isLightPalette = palette.id === "cream";
   const resolvedInteractive = interactive ?? (motion !== "off" && size >= 24);
   const resolvedShowAura = showAura ?? !isMicro;
   const idleBehavior: LivingAvatarIdleBehavior =
@@ -322,7 +313,9 @@ function LivingBotAvatar({
       element,
       tick(dtSec, tickNowSec) {
         const frame = engine.tick(tickNowSec, dtSec);
-        applyFrameToDom(dom, frame);
+        if (domRef.current) {
+          applyFrameToDom(domRef.current, frame);
+        }
         return engine.isAwake(tickNowSec);
       },
       onReducedMotionChange(reduced) {
@@ -363,7 +356,10 @@ function LivingBotAvatar({
     engine.setShowAura(resolvedShowAura);
     engine.setIdleBehavior(idleBehavior);
     engine.setReducedMotion(staticOnly || livingAvatarTicker.isReducedMotion(), nowSec);
-    applyFrameToDom(dom, engine.tick(nowSec, 0));
+    // Re-collect optional palette-dependent refs (e.g. light-palette inner edge) when palette switches.
+    const nextDom = svgRef.current ? collectSvgDomRefs(svgRef.current) : dom;
+    domRef.current = nextDom;
+    applyFrameToDom(nextDom, engine.tick(nowSec, 0));
     if (!staticOnly && clientRef.current) {
       livingAvatarTicker.wake(clientRef.current);
     }
@@ -429,8 +425,10 @@ function LivingBotAvatar({
 
   const gradId = `t3la-g-${uid}`;
   const glossId = `t3la-gl-${uid}`;
-  const eyeArcStrokeWidth = isMicro ? 4.4 : 3.8;
-  const shineRadius = isMicro ? 0 : 2.15;
+  const glowId = `t3la-gw-${uid}`;
+  const clipId = `t3la-cp-${uid}`;
+  const eyeArcStrokeWidth = isMicro ? 5 : 4.2;
+  const shineRadius = isMicro ? 0 : 2.5;
   const ringStroke =
     effectiveState === "error"
       ? LIVING_AVATAR_SVG_COLORS.errorStroke
@@ -453,32 +451,45 @@ function LivingBotAvatar({
         fill="none"
         height={size}
         ref={svgRef}
+        style={{ width: size, height: size, margin: 0 }}
         viewBox="0 0 100 100"
         width={size}
       >
         <defs>
-          <radialGradient cx="50%" cy="50%" data-la="grad" fx="34%" fy="28%" id={gradId} r="60%">
+          <radialGradient cx="50%" cy="50%" data-la="grad" fx="34%" fy="24%" id={gradId} r="68%">
             <stop offset="0%" stopColor={palette.light} />
-            <stop offset="56%" stopColor={palette.base} />
+            <stop offset="54%" stopColor={palette.base} />
             <stop offset="100%" stopColor={palette.deep} />
+          </radialGradient>
+          <clipPath id={clipId}>
+            <path d={initialFrame.bodyPath} data-la="clip-path" />
+          </clipPath>
+          <radialGradient cx="50%" cy="48%" id={glowId} r="50%">
+            <stop offset="0%" stopColor={palette.light} stopOpacity="0.85" />
+            <stop offset="65%" stopColor={palette.light} stopOpacity="0.22" />
+            <stop offset="100%" stopColor={palette.light} stopOpacity="0" />
           </radialGradient>
           {!isMicro ? (
             <linearGradient id={glossId} x1="0%" x2="0%" y1="0%" y2="100%">
-              <stop offset="0%" stopColor={LIVING_AVATAR_SVG_COLORS.gloss} stopOpacity="0.46" />
+              <stop
+                offset="0%"
+                stopColor={LIVING_AVATAR_SVG_COLORS.gloss}
+                stopOpacity={isLightPalette ? "0.24" : "0.34"}
+              />
               <stop offset="100%" stopColor={LIVING_AVATAR_SVG_COLORS.gloss} stopOpacity="0" />
             </linearGradient>
           ) : null}
         </defs>
 
-        {!isMicro ? (
+        {isHero ? (
           <ellipse
             cx="50"
-            cy="87"
+            cy="96.5"
             data-la="shadow"
             fill={LIVING_AVATAR_SVG_COLORS.shadow}
             opacity={initialFrame.shadowOpacity}
             rx={initialFrame.shadowRx}
-            ry="4.5"
+            ry="3"
           />
         ) : null}
 
@@ -505,24 +516,36 @@ function LivingBotAvatar({
 
         <g data-la="body-group" transform={initialFrame.bodyTransform}>
           <path d={initialFrame.bodyPath} data-la="body-path" fill={`url(#${gradId})`} />
-          {!isMicro ? (
-            <ellipse
-              cx={initialFrame.glossCx}
-              cy={initialFrame.glossCy}
-              data-la="gloss"
-              fill={`url(#${glossId})`}
-              rx="22"
-              ry="12"
-              transform="rotate(-18 42 31)"
+          <g clipPath={`url(#${clipId})`}>
+            <circle
+              cx="50"
+              cy="48"
+              data-la="inner-glow"
+              fill={`url(#${glowId})`}
+              opacity={initialFrame.fx.innerGlowOpacity}
+              r="36"
             />
-          ) : null}
-          <path
-            d={initialFrame.bodyPath}
-            data-la="rim-path"
-            fill="none"
-            stroke={palette.rim}
-            strokeWidth={isMicro ? 1.5 : 1.25}
-          />
+            {!isMicro ? (
+              <ellipse
+                cx={initialFrame.glossCx}
+                cy={initialFrame.glossCy}
+                data-la="gloss"
+                fill={`url(#${glossId})`}
+                rx="22"
+                ry="11.5"
+                transform="rotate(-18 38 27)"
+              />
+            ) : null}
+            {isLightPalette ? (
+              <path
+                d={initialFrame.bodyPath}
+                data-la="inner-edge"
+                fill="none"
+                stroke={LIVING_AVATAR_SVG_COLORS.lightPaletteInnerEdge}
+                strokeWidth="2.2"
+              />
+            ) : null}
+          </g>
 
           <rect
             data-la="eye-l-pill"
@@ -583,32 +606,6 @@ function LivingBotAvatar({
               r={shineRadius}
             />
           ) : null}
-        </g>
-
-        <g data-la="orbit-group" opacity={initialFrame.fx.orbitOpacity}>
-          <circle
-            cx={initialFrame.fx.orbitDots[0].x}
-            cy={initialFrame.fx.orbitDots[0].y}
-            data-la="orbit-0"
-            fill={palette.light}
-            r="3.2"
-          />
-          <circle
-            cx={initialFrame.fx.orbitDots[1].x}
-            cy={initialFrame.fx.orbitDots[1].y}
-            data-la="orbit-1"
-            fill={palette.light}
-            opacity="0.72"
-            r="2.4"
-          />
-          <circle
-            cx={initialFrame.fx.orbitDots[2].x}
-            cy={initialFrame.fx.orbitDots[2].y}
-            data-la="orbit-2"
-            fill={palette.light}
-            opacity="0.45"
-            r="1.8"
-          />
         </g>
 
         <g data-la="done-group" opacity={initialFrame.fx.doneSparksOpacity}>
@@ -829,26 +826,33 @@ export function BotAvatarGroup({
 
   return (
     <span aria-hidden="true" className={cn("inline-flex shrink-0 items-center", className)}>
-      {keyedVisible.map(({ member, key }, position) => (
-        <span
-          className="relative inline-flex shrink-0 items-center justify-center rounded-full bg-background"
-          key={key}
-          style={{
-            marginLeft: position > 0 ? -resolvedOverlap : 0,
-            boxShadow: ringWidth > 0 ? `0 0 0 ${ringWidth}px ${ringColor}` : undefined,
-            zIndex: member.state && member.state !== "idle" ? visible.length + 1 : position + 1,
-          }}
-        >
-          <BotAvatar
-            avatar={member.avatar}
-            interactive={interactive}
-            motion={motion}
-            showAura={false}
-            size={size}
-            state={member.state ?? "idle"}
-          />
-        </span>
-      ))}
+      {keyedVisible.map(({ member, key }, position) => {
+        const isLiving = member.avatar.kind === "living" || member.avatar.kind === "bloub";
+        return (
+          <span
+            className={cn(
+              "relative inline-flex shrink-0 items-center justify-center",
+              isLiving ? "overflow-visible" : "rounded-full bg-background",
+            )}
+            key={key}
+            style={{
+              marginLeft: position > 0 ? -resolvedOverlap : 0,
+              boxShadow:
+                !isLiving && ringWidth > 0 ? `0 0 0 ${ringWidth}px ${ringColor}` : undefined,
+              zIndex: member.state && member.state !== "idle" ? visible.length + 1 : position + 1,
+            }}
+          >
+            <BotAvatar
+              avatar={member.avatar}
+              interactive={interactive}
+              motion={motion}
+              showAura={false}
+              size={size}
+              state={member.state ?? "idle"}
+            />
+          </span>
+        );
+      })}
       {overflowCount > 0 ? (
         <span
           className="relative inline-flex shrink-0 items-center justify-center rounded-full bg-muted font-medium text-muted-foreground tabular-nums"

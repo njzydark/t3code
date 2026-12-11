@@ -68,6 +68,7 @@ export interface LivingAvatarFxFrame {
   readonly alertRingOpacity: number;
   readonly notifyRingRadius: number;
   readonly notifyRingOpacity: number;
+  readonly innerGlowOpacity: number;
   readonly orbitOpacity: number;
   readonly orbitDots: readonly [LivingAvatarPoint, LivingAvatarPoint, LivingAvatarPoint];
   readonly doneSparksOpacity: number;

@@ -14,7 +14,7 @@ export const LIVING_AVATAR_SHAPES: ReadonlyArray<LivingAvatarShape> = [
 export const DEFAULT_POLAR_SAMPLE_COUNT = 48;
 
 const TWO_PI = Math.PI * 2;
-const BASE_RADIUS = 37.5;
+const BASE_RADIUS = 46;
 
 export function resolveBudgetTier(size: number): LivingAvatarBudgetTier {
   if (size >= 40) return "hero";
@@ -43,40 +43,40 @@ export function shapeRadius(shape: LivingAvatarShape, theta: number): number {
     case "pebble":
       return (
         BASE_RADIUS *
-        (0.98 +
-          0.07 * Math.sin(theta - 0.3) +
-          0.05 * Math.cos(2 * theta + 0.4) +
-          0.025 * Math.sin(3 * theta))
+        (0.985 +
+          0.042 * Math.sin(theta - 0.3) +
+          0.032 * Math.cos(2 * theta + 0.4) +
+          0.018 * Math.sin(3 * theta))
       );
     case "squircle": {
       const n = 4.2;
       const denom = Math.pow(Math.pow(Math.abs(c), n) + Math.pow(Math.abs(s), n), 1 / n);
-      return (BASE_RADIUS * 0.94) / Math.max(denom, 0.001);
+      return (BASE_RADIUS * 0.965) / Math.max(denom, 0.001);
     }
     case "cloud":
-      return BASE_RADIUS * (0.92 + 0.13 * Math.cos(6 * theta - Math.PI / 2));
+      return BASE_RADIUS * (0.935 + 0.105 * Math.cos(6 * theta - Math.PI / 2));
     case "droplet": {
       const up = Math.max(0, -s);
-      const topPinch = 1 + 0.24 * Math.pow(up, 3.2) - 0.14 * Math.pow(Math.abs(c), 2) * up;
-      const bottomPlump = 1 + 0.06 * Math.max(0, s);
-      return BASE_RADIUS * 0.94 * topPinch * bottomPlump;
+      const topPinch = 1 + 0.135 * Math.pow(up, 3.0) - 0.11 * Math.pow(Math.abs(c), 2) * up;
+      const bottomPlump = 1 + 0.075 * Math.max(0, s);
+      return BASE_RADIUS * 0.925 * topPinch * bottomPlump;
     }
     case "capsule": {
-      const rx = 0.86;
-      const ry = 1.08;
-      const n = 3.2;
+      const rx = 0.88;
+      const ry = 1.04;
+      const n = 3.4;
       const denom = Math.pow(Math.pow(Math.abs(c / rx), n) + Math.pow(Math.abs(s / ry), n), 1 / n);
-      return (BASE_RADIUS * 0.96) / Math.max(denom, 0.001);
+      return (BASE_RADIUS * 0.97) / Math.max(denom, 0.001);
     }
     case "hexagon": {
       const third = Math.PI / 3;
       const sixth = Math.PI / 6;
       const sector = ((((theta + sixth) % third) + third) % third) - sixth;
       const hex = Math.cos(sixth) / Math.cos(sector);
-      return BASE_RADIUS * (0.92 * (0.72 * hex + 0.28));
+      return BASE_RADIUS * (1.02 * (0.72 * hex + 0.28));
     }
     case "star":
-      return BASE_RADIUS * (0.9 + 0.16 * Math.cos(5 * (theta + Math.PI / 2)));
+      return BASE_RADIUS * (0.91 + 0.135 * Math.cos(5 * (theta + Math.PI / 2)));
   }
 }
 

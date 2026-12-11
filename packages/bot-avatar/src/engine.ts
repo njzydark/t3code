@@ -17,7 +17,7 @@ import type {
 
 const MORPH_STIFFNESS = 210;
 const MORPH_DAMPING = 17;
-const EYE_SPHERE_RADIUS = 23.5;
+const EYE_SPHERE_RADIUS = 28.5;
 
 interface TargetPose {
   tYaw: number;
@@ -64,18 +64,18 @@ function computeEyeFrame(
   const angle = baseAngle + yawRad;
   const cosA = Math.cos(angle);
   const cx = 50 + Math.sin(angle) * EYE_SPHERE_RADIUS;
-  const cy = 48.5 + Math.sin(pitchRad) * (EYE_SPHERE_RADIUS * 0.72) + (1 - cosA) * 1.5;
+  const cy = 48.5 + Math.sin(pitchRad) * (EYE_SPHERE_RADIUS * 0.72) + (1 - cosA) * 1.8;
   const depthScale = Math.max(0.68, 0.72 + 0.28 * cosA);
 
   const isArcMode = Math.abs(happyAmt) > 0.35 || winkAmt > 0.45;
-  const width = 8.4 * eyeWide * depthScale;
-  const height = 12.2 * eyeWide * Math.max(0.08, eyeOpen) * (1 - squintAmt * 0.55);
+  const width = 10.2 * eyeWide * depthScale;
+  const height = 14.8 * eyeWide * Math.max(0.08, eyeOpen) * (1 - squintAmt * 0.55);
   const rx = Math.min(width, height) / 2;
 
   const dir = happyAmt < -0.2 ? 1 : -1;
   const arcHalfW = width * 0.65;
-  const arcH = dir * 4.4 * Math.min(1, Math.max(Math.abs(happyAmt), winkAmt));
-  const arcBaseY = cy + (dir < 0 ? 1.5 : -1);
+  const arcH = dir * 5.2 * Math.min(1, Math.max(Math.abs(happyAmt), winkAmt));
+  const arcBaseY = cy + (dir < 0 ? 1.8 : -1.2);
   const arcPath = `M ${(cx - arcHalfW).toFixed(2)} ${arcBaseY.toFixed(2)} Q ${cx.toFixed(2)} ${(cy + arcH * 1.4).toFixed(2)} ${(cx + arcHalfW).toFixed(2)} ${arcBaseY.toFixed(2)}`;
 
   return {
@@ -89,7 +89,7 @@ function computeEyeFrame(
     rx,
     shineX: cx - width * 0.18,
     shineY: cy - height * 0.22,
-    shineOpacity: !isArcMode && height > 5.5 ? 0.26 : 0,
+    shineOpacity: !isArcMode && height > 6.8 ? 0.28 : 0,
     arcPath,
   };
 }
@@ -101,54 +101,52 @@ function computeFxFrame(
   t: number,
   elapsed: number,
 ): LivingAvatarFxFrame {
-  let alertRingRadius = 40;
+  let alertRingRadius = 46;
   let alertRingOpacity = 0;
   if (state === "alert" && showAura) {
     if (reducedMotion) {
-      alertRingRadius = 42.5;
+      alertRingRadius = 48.5;
       alertRingOpacity = 0.45;
     } else {
       const p = (t * 0.85) % 1;
-      alertRingRadius = 37 + p * 11;
+      alertRingRadius = 45 + p * 11;
       alertRingOpacity = (1 - p) * 0.55;
     }
   }
 
-  let notifyRingRadius = 39;
+  let notifyRingRadius = 45;
   let notifyRingOpacity = 0;
   if (state === "notify" && showAura) {
     if (reducedMotion) {
-      notifyRingRadius = 42;
+      notifyRingRadius = 48;
       notifyRingOpacity = 0.42;
     } else {
       const p = (t * 0.65) % 1;
-      notifyRingRadius = 36 + p * 10;
+      notifyRingRadius = 44 + p * 10;
       notifyRingOpacity = Math.sin(p * Math.PI) * 0.5;
     }
   }
 
-  let orbitOpacity = 0;
-  let dot1 = { x: 94, y: 48 };
-  let dot2 = { x: 28, y: 61 };
-  let dot3 = { x: 28, y: 35 };
-  if ((state === "thinking" || state === "working") && showAura) {
-    orbitOpacity = 0.85;
-    const speed = state === "working" ? 3.2 : 1.7;
-    const baseAngle = reducedMotion ? 0.4 : t * speed;
-    const orbitPoint = (phase: number) => ({
-      x: 50 + Math.cos(baseAngle + phase) * 44,
-      y: 50 + Math.sin(baseAngle + phase) * 15 - 2,
-    });
-    dot1 = orbitPoint(0);
-    dot2 = orbitPoint(2.1);
-    dot3 = orbitPoint(4.2);
+  let innerGlowOpacity = 0;
+  if (state === "thinking" || state === "working") {
+    if (reducedMotion) {
+      innerGlowOpacity = state === "working" ? 0.38 : 0.28;
+    } else {
+      const pulse = 0.5 + 0.5 * Math.sin(t * (state === "working" ? 4.2 : 2.3));
+      innerGlowOpacity = state === "working" ? 0.24 + pulse * 0.28 : 0.16 + pulse * 0.22;
+    }
   }
 
+  const orbitOpacity = 0;
+  const dot1 = { x: 94, y: 48 };
+  const dot2 = { x: 28, y: 61 };
+  const dot3 = { x: 28, y: 35 };
+
   let doneSparksOpacity = 0;
-  let spark1Transform = "translate(83, 21) scale(1)";
-  let spark2Transform = "translate(17, 26) scale(0.85)";
-  let spark3Cx = 80;
-  let spark3Cy = 75;
+  let spark1Transform = "translate(89, 13) scale(1)";
+  let spark2Transform = "translate(11, 19) scale(0.85)";
+  let spark3Cx = 88;
+  let spark3Cy = 82;
   if (state === "done" && showAura) {
     if (reducedMotion) {
       doneSparksOpacity = 0.82;
@@ -156,26 +154,26 @@ function computeFxFrame(
       const pulse = Math.sin(Math.min(1, elapsed / 1.1) * Math.PI);
       const keep = 0.55 + 0.35 * Math.sin(t * 3.5);
       doneSparksOpacity = Math.max(pulse, keep) * 0.9;
-      spark1Transform = `translate(83, 21) scale(${(0.85 + 0.25 * Math.sin(t * 4.5)).toFixed(2)})`;
-      spark2Transform = `translate(17, 26) scale(${(0.75 + 0.25 * Math.cos(t * 4.2)).toFixed(2)})`;
-      spark3Cx = 80;
-      spark3Cy = 75 - 3 * Math.sin(t * 3.8);
+      spark1Transform = `translate(89, 13) scale(${(0.85 + 0.25 * Math.sin(t * 4.5)).toFixed(2)})`;
+      spark2Transform = `translate(11, 19) scale(${(0.75 + 0.25 * Math.cos(t * 4.2)).toFixed(2)})`;
+      spark3Cx = 88;
+      spark3Cy = 82 - 3 * Math.sin(t * 3.8);
     }
   }
 
   let zzzOpacity = 0;
-  let zzzX = 74;
-  let zzzY = 24;
+  let zzzX = 81;
+  let zzzY = 16;
   if (state === "sleep" && showAura) {
     if (reducedMotion) {
       zzzOpacity = 0.72;
-      zzzX = 76;
-      zzzY = 22;
+      zzzX = 81;
+      zzzY = 16;
     } else {
       const p = (t * 0.45) % 1;
       zzzOpacity = Math.sin(p * Math.PI) * 0.8;
-      zzzX = 72 + p * 8;
-      zzzY = 28 - p * 14;
+      zzzX = 78 + p * 9;
+      zzzY = 22 - p * 14;
     }
   }
 
@@ -184,6 +182,7 @@ function computeFxFrame(
     alertRingOpacity,
     notifyRingRadius,
     notifyRingOpacity,
+    innerGlowOpacity,
     orbitOpacity,
     orbitDots: [dot1, dot2, dot3],
     doneSparksOpacity,
@@ -437,9 +436,9 @@ export class LivingAvatarEngine {
           tPitch = 0.12;
           tTilt = 4.2 * scan;
           const hop = Math.abs(Math.sin(t * 5.2 + this.seedPhase));
-          tOffY = -3.8 * hop;
-          tScaleY = 1 + 0.06 * (hop - 0.4);
-          wobbleAmp = 0.55;
+          tOffY = -4.2 * hop;
+          tScaleY = 1 + 0.068 * (hop - 0.4);
+          wobbleAmp = 0.65;
           wobbleSpeed = 4.5;
         } else {
           tEyeYaw = 0.34;
@@ -677,11 +676,11 @@ export class LivingAvatarEngine {
     const gradCx = gradFx + 3;
     const gradCy = gradFy + 4;
     const glossCx = 38 - this.yaw.x * 5;
-    const glossCy = 31 - this.pitch.x * 4;
+    const glossCy = 27 - this.pitch.x * 4;
 
     const lift = Math.max(0, -this.offsetY.x);
-    const shadowRx = Math.max(10, 26 * scaleX - lift * 0.7);
-    const shadowOpacity = Math.max(0.28, 0.9 - lift * 0.05);
+    const shadowRx = Math.max(12, 30 * scaleX - lift * 0.8);
+    const shadowOpacity = Math.max(0.2, 0.72 - lift * 0.05);
 
     const yawRad = this.eyeYaw.x * 0.44;
     const pitchRad = this.eyePitch.x * 0.38;

@@ -429,7 +429,7 @@ export function BotRoomRouteScreen(
                         {msg.senderLabel}
                       </Text>
                       {msg.hopDepth > 0 ? (
-                        <Text textRole="caption" className="text-foreground-subtle">
+                        <Text textRole="caption" className="text-foreground-muted">
                           <T>
                             Relay #<Var>{msg.hopDepth}</Var>
                           </T>

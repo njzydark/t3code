@@ -10,8 +10,8 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { BotWorkspaceFile, EnvironmentId, RuntimeMode, ThreadId } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
-import { useEffect, useState } from "react";
-import { View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
@@ -60,8 +60,21 @@ function isRunActive(status: string | undefined): boolean {
   );
 }
 
-function StatusDot({ tone }: { readonly tone: "info" | "warning" | "danger" }) {
-  const color = tone === "warning" ? "#f59e0b" : tone === "danger" ? "#ef4444" : "#3b82f6";
+function StatusDot({
+  tone,
+}: {
+  readonly tone: "info" | "warning" | "danger" | "success" | "muted";
+}) {
+  const color =
+    tone === "warning"
+      ? "#f59e0b"
+      : tone === "danger"
+        ? "#ef4444"
+        : tone === "success"
+          ? "#10b981"
+          : tone === "muted"
+            ? "#94a3b8"
+            : "#3b82f6";
   return (
     <View
       style={{
@@ -124,12 +137,36 @@ export function BotThreadDetailsSheet({
     reportFailure: false,
   });
 
+  const [sheetOpen, setSheetOpen] = useState(true);
+  const [showScrolledTitle, setShowScrolledTitle] = useState(false);
+  const pendingAfterCloseRef = useRef<(() => void) | null>(null);
   const [editBotOpen, setEditBotOpen] = useState(false);
   const [creatingConversation, setCreatingConversation] = useState(false);
   const [workspaceFiles, setWorkspaceFiles] = useState<ReadonlyArray<BotWorkspaceFile>>([]);
   const [workspaceFilesError, setWorkspaceFilesError] = useState<string | null>(null);
   const [activeWorkspaceFile, setActiveWorkspaceFile] = useState<string | null>(null);
   const [runningScheduleId, setRunningScheduleId] = useState<string | null>(null);
+
+  const closeThen = (action?: () => void) => {
+    pendingAfterCloseRef.current = action ?? null;
+    setSheetOpen(false);
+  };
+
+  const handleSheetDismissed = () => {
+    const afterClose = pendingAfterCloseRef.current;
+    pendingAfterCloseRef.current = null;
+    onClose();
+    afterClose?.();
+  };
+
+  const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { contentOffset, contentInset } = event.nativeEvent;
+    const scrolledY = contentOffset.y + (contentInset?.top ?? 0);
+    const shouldShow = scrolledY > 96;
+    if (shouldShow !== showScrolledTitle) {
+      setShowScrolledTitle(shouldShow);
+    }
+  };
 
   const scheduledTasksQuery = useEnvironmentQuery(
     serverEnvironment.scheduledTasksLive({ environmentId, input: {} }),
@@ -209,6 +246,22 @@ export function BotThreadDetailsSheet({
       : null;
 
   const allWorkspaceFiles = mergeBotWorkspaceFileList(workspaceFiles);
+  const heroStatusTone: "info" | "warning" | "danger" | "success" | "muted" =
+    avatarState === "alert"
+      ? "warning"
+      : avatarState === "error"
+        ? "danger"
+        : avatarState === "thinking" || avatarState === "working"
+          ? "info"
+          : avatarState === "sleep"
+            ? "muted"
+            : "success";
+  const heroStatusLabel =
+    statusText.trim().length > 0 && statusText !== bot.profile.defaultModelSelection.model
+      ? statusText
+      : !bot.profile.enabled
+        ? gt`Paused`
+        : gt`Ready`;
 
   async function handleStartNewConversation() {
     if (creatingConversation) return;
@@ -219,38 +272,59 @@ export function BotThreadDetailsSheet({
     });
     setCreatingConversation(false);
     if (res._tag === "Success") {
-      onClose();
-      onSelectConversation(res.value.threadId);
+      closeThen(() => onSelectConversation(res.value.threadId));
     }
   }
 
   return (
     <>
-      <Sheet onClose={onClose} title={gt`Bot details`}>
-        <SheetScrollView className="flex-1" contentContainerClassName="gap-5 px-4 pt-3">
-          <View className="w-full items-center gap-2.5 rounded-2xl bg-grouped-card px-4 py-5">
-            <View className="items-center justify-center overflow-visible p-0.5">
-              <BotAvatar avatar={bot.profile.avatar} size={52} state={avatarState} />
+      <Sheet
+        headerActions={[
+          {
+            accessibilityLabel: gt`Edit bot`,
+            icon: "gearshape",
+            onPress: () => setEditBotOpen(true),
+          },
+        ]}
+        isOpen={sheetOpen}
+        onClose={handleSheetDismissed}
+        title={showScrolledTitle ? bot.profile.name : ""}
+      >
+        <SheetScrollView
+          className="flex-1"
+          contentContainerClassName="gap-5 px-4 pt-2"
+          onScroll={handleScroll}
+          scrollEventThrottle={16}
+        >
+          <View className="w-full items-center gap-3 px-2 pt-1 pb-2">
+            <View className="items-center justify-center overflow-visible">
+              <BotAvatar avatar={bot.profile.avatar} interactive size={74} state={avatarState} />
             </View>
-            <View className="w-full items-center gap-0.5">
-              <Text textRole="title" className="text-center font-t3-semibold text-foreground">
+            <View className="w-full items-center gap-1">
+              <Text
+                className="text-center text-[22px] leading-7 font-t3-bold text-foreground"
+                numberOfLines={2}
+              >
                 {bot.profile.name}
               </Text>
-              <Text textRole="footnote" className="text-center text-foreground-muted">
-                {statusText}
-              </Text>
-              <Text textRole="caption" className="text-center text-foreground-subtle">
-                {bot.profile.defaultModelSelection.model} ·{" "}
-                {compactRuntimeModeLabel(gt, bot.profile.maxRuntimeMode)}
-              </Text>
+              <View className="flex-row items-center justify-center gap-1.5">
+                <StatusDot tone={heroStatusTone} />
+                <Text textRole="footnote" className="text-center text-foreground-muted">
+                  {heroStatusLabel}
+                </Text>
+              </View>
             </View>
-            <View className="mt-1">
-              <Button
-                label={gt`Edit bot`}
-                onPress={() => setEditBotOpen(true)}
-                size="compact"
-                tone="secondary"
-              />
+            <View className="flex-row flex-wrap items-center justify-center gap-1.5">
+              <View className="rounded-full border border-border-subtle bg-grouped-card px-2.5 py-1">
+                <Text textRole="caption" className="font-t3-medium text-foreground-muted">
+                  {bot.profile.defaultModelSelection.model}
+                </Text>
+              </View>
+              <View className="rounded-full border border-border-subtle bg-grouped-card px-2.5 py-1">
+                <Text textRole="caption" className="font-t3-medium text-foreground-muted">
+                  {compactRuntimeModeLabel(gt, bot.profile.maxRuntimeMode)}
+                </Text>
+              </View>
             </View>
           </View>
 
@@ -275,8 +349,7 @@ export function BotThreadDetailsSheet({
                     : gt`${{ online: connectedChannels }}/${{ total: bot.channels.length }} online`
                 }
                 onPress={() => {
-                  onClose();
-                  onOpenSettings();
+                  closeThen(onOpenSettings);
                 }}
               />
             </Separated>
@@ -355,8 +428,9 @@ export function BotThreadDetailsSheet({
                             : undefined
                     }
                     onPress={() => {
-                      onClose();
-                      onOpenThread(collab.targetEnvironmentId, collab.childThreadId);
+                      closeThen(() =>
+                        onOpenThread(collab.targetEnvironmentId, collab.childThreadId),
+                      );
                     }}
                   />
                 );
@@ -424,8 +498,7 @@ export function BotThreadDetailsSheet({
                             : undefined
                     }
                     onPress={() => {
-                      onClose();
-                      onOpenThread(targetEnv, task.childThreadId);
+                      closeThen(() => onOpenThread(targetEnv, task.childThreadId));
                     }}
                   />
                 );
@@ -482,10 +555,7 @@ export function BotThreadDetailsSheet({
                   }
                   selected={isCurrent}
                   onPress={() => {
-                    onClose();
-                    if (!isCurrent) {
-                      onSelectConversation(conv.id);
-                    }
+                    closeThen(!isCurrent ? () => onSelectConversation(conv.id) : undefined);
                   }}
                 />
               );
@@ -545,8 +615,7 @@ export function BotThreadDetailsSheet({
                   icon="folder"
                   label={gt`Browse all files`}
                   onPress={() => {
-                    onClose();
-                    onOpenFilesInspector();
+                    closeThen(onOpenFilesInspector);
                   }}
                 />
               </Separated>
@@ -599,8 +668,7 @@ export function BotThreadDetailsSheet({
               icon="gearshape"
               label={gt`Manage bots & channels`}
               onPress={() => {
-                onClose();
-                onOpenSettings();
+                closeThen(onOpenSettings);
               }}
             />
           </ListSection>
