@@ -230,6 +230,9 @@ export function BotRoomView({
   );
   const memberStateById = new Map<string, BotAvatarVisualState>(
     scopedRoom.members.map((member) => {
+      if (!member.enabled) {
+        return [member.id, "sleep"] as const;
+      }
       const shell = roomShellByBotId.get(member.id);
       if (shell?.hasPendingApprovals || shell?.hasPendingUserInput) {
         return [member.id, "alert"] as const;
@@ -244,13 +247,17 @@ export function BotRoomView({
       if (runningMessageBotIds.has(member.id) || shellActive) {
         return [member.id, "thinking"] as const;
       }
+      if (runStatus === "failed") {
+        return [member.id, "error"] as const;
+      }
       return [member.id, "idle"] as const;
     }),
   );
   const alertMembers = scopedRoom.members.filter((m) => memberStateById.get(m.id) === "alert");
-  const thinkingMembers = scopedRoom.members.filter(
-    (m) => memberStateById.get(m.id) === "thinking",
-  );
+  const thinkingMembers = scopedRoom.members.filter((m) => {
+    const memberState = memberStateById.get(m.id);
+    return memberState === "thinking" || memberState === "working";
+  });
 
   return (
     <SidebarInset
@@ -391,7 +398,13 @@ export function BotRoomView({
                         avatar={botProfile.avatar}
                         className="mt-0.5 shrink-0"
                         size={24}
-                        state={msg.status === "running" ? "thinking" : "idle"}
+                        state={
+                          msg.status === "running"
+                            ? "thinking"
+                            : msg.status === "failed"
+                              ? "error"
+                              : "idle"
+                        }
                       />
                     ) : (
                       <div className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium">

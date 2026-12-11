@@ -146,6 +146,9 @@ export function BotRoomRouteScreen(
   const members = scopedRoom?.members ?? [];
   const memberStateById = new Map<string, BotAvatarVisualState>(
     members.map((member) => {
+      if (!member.enabled) {
+        return [member.id, "sleep"] as const;
+      }
       const shell = roomShellByBotId.get(member.id);
       if (shell?.hasPendingApprovals || shell?.hasPendingUserInput) {
         return [member.id, "alert"] as const;
@@ -153,11 +156,17 @@ export function BotRoomRouteScreen(
       if (runningMessageBotIds.has(member.id) || isRunActive(shell?.latestRun?.status)) {
         return [member.id, "thinking"] as const;
       }
+      if (shell?.latestRun?.status === "failed") {
+        return [member.id, "error"] as const;
+      }
       return [member.id, "idle"] as const;
     }),
   );
   const alertMembers = members.filter((m) => memberStateById.get(m.id) === "alert");
-  const thinkingMembers = members.filter((m) => memberStateById.get(m.id) === "thinking");
+  const thinkingMembers = members.filter((m) => {
+    const memberState = memberStateById.get(m.id);
+    return memberState === "thinking" || memberState === "working";
+  });
 
   const headerStatusText =
     alertMembers.length > 0
@@ -404,7 +413,13 @@ export function BotRoomRouteScreen(
                       <BotAvatar
                         avatar={botProfile.avatar}
                         size={24}
-                        state={msg.status === "running" ? "thinking" : "idle"}
+                        state={
+                          msg.status === "running"
+                            ? "thinking"
+                            : msg.status === "failed"
+                              ? "error"
+                              : "idle"
+                        }
                       />
                     </View>
                   ) : null}

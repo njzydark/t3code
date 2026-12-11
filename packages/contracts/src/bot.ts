@@ -37,6 +37,40 @@ export type BotRoomId = typeof BotRoomId.Type;
 export const BotRoomMessageId = TrimmedNonEmptyString.pipe(Schema.brand("BotRoomMessageId"));
 export type BotRoomMessageId = typeof BotRoomMessageId.Type;
 
+export const BotLivingShape = Schema.Literals([
+  "pebble",
+  "squircle",
+  "circle",
+  "cloud",
+  "droplet",
+  "capsule",
+  "hexagon",
+  "star",
+]);
+export type BotLivingShape = typeof BotLivingShape.Type;
+
+export const BotLivingPalette = Schema.Literals([
+  "cobalt",
+  "coral",
+  "emerald",
+  "violet",
+  "rose",
+  "amber",
+  "teal",
+  "indigo",
+  "ink",
+  "cream",
+]);
+export type BotLivingPalette = typeof BotLivingPalette.Type;
+
+export const BotLivingAvatar = Schema.Struct({
+  kind: Schema.Literal("living"),
+  shape: BotLivingShape.pipe(Schema.withDecodingDefault(Effect.succeed("pebble" as const))),
+  palette: BotLivingPalette.pipe(Schema.withDecodingDefault(Effect.succeed("cobalt" as const))),
+  seed: TrimmedNonEmptyString.pipe(Schema.withDecodingDefault(Effect.succeed("t3-bot"))),
+});
+export type BotLivingAvatar = typeof BotLivingAvatar.Type;
+
 export const BotWinkfoldVariant = Schema.Literals(["blocks", "doodles", "bloom", "profiles"]);
 export type BotWinkfoldVariant = typeof BotWinkfoldVariant.Type;
 
@@ -91,16 +125,19 @@ export const BotAssetAvatar = Schema.Struct({
 });
 export type BotAssetAvatar = typeof BotAssetAvatar.Type;
 
-export const BotAvatar = Schema.Union([BotWinkfoldAvatar, BotBloubAvatar, BotAssetAvatar]);
+export const BotAvatar = Schema.Union([
+  BotLivingAvatar,
+  BotWinkfoldAvatar,
+  BotBloubAvatar,
+  BotAssetAvatar,
+]);
 export type BotAvatar = typeof BotAvatar.Type;
 
 export const DEFAULT_BOT_AVATAR: BotAvatar = {
-  kind: "winkfold",
-  variant: "bloom",
+  kind: "living",
+  shape: "pebble",
+  palette: "cobalt",
   seed: "t3-bot",
-  avatarId: "bloom/peeking",
-  shape: "circle",
-  palette: null,
 };
 
 export const BotToolBinding = Schema.Struct({

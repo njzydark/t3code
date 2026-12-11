@@ -1,11 +1,18 @@
 import { useAtomValue } from "@effect/atom-react";
+import { getLivingAvatarPalette, getStaticShapePath } from "@t3tools/bot-avatar";
 import {
+  BOT_LIVING_PALETTES,
+  BOT_LIVING_SHAPES,
   BOT_WINKFOLD_PALETTES,
   BOT_WINKFOLD_SHAPES,
   BOT_WINKFOLD_VARIANTS,
+  toEditableLivingAvatar,
   toEditableWinkfoldAvatar,
+  type BotAvatarVisualState,
 } from "@t3tools/client-runtime/bot-avatar";
 import {
+  type BotLivingAvatar,
+  type BotLivingShape,
   type BotProfile,
   type BotWinkfoldAvatar,
   type BotWinkfoldShape,
@@ -21,6 +28,7 @@ import { PALETTES } from "@winkfold/avatars/core";
 import { useGT } from "gt-react-native";
 import { type ComponentProps, useState } from "react";
 import { Alert, Pressable, View } from "react-native";
+import Svg, { Path } from "react-native-svg";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
@@ -72,6 +80,59 @@ function formatModelLabel(
   const providerName = provider?.displayName ?? selection.instanceId;
   const modelName = model?.name ?? selection.model;
   return `${providerName} · ${modelName}`;
+}
+
+const PREVIEW_STATES: ReadonlyArray<BotAvatarVisualState> = [
+  "idle",
+  "thinking",
+  "working",
+  "alert",
+  "notify",
+  "done",
+  "error",
+  "sleep",
+];
+
+function livingShapeLabel(gt: ReturnType<typeof useGT>, shape: BotLivingShape): string {
+  switch (shape) {
+    case "pebble":
+      return gt`Pebble`;
+    case "squircle":
+      return gt`Squircle`;
+    case "circle":
+      return gt`Circle`;
+    case "cloud":
+      return gt`Cloud`;
+    case "droplet":
+      return gt`Droplet`;
+    case "capsule":
+      return gt`Capsule`;
+    case "hexagon":
+      return gt`Hexagon`;
+    case "star":
+      return gt`Star`;
+  }
+}
+
+function avatarStateLabel(gt: ReturnType<typeof useGT>, state: BotAvatarVisualState): string {
+  switch (state) {
+    case "idle":
+      return gt`Idle`;
+    case "thinking":
+      return gt`Thinking`;
+    case "working":
+      return gt`Working`;
+    case "alert":
+      return gt`Alert`;
+    case "notify":
+      return gt`Notify`;
+    case "done":
+      return gt`Done`;
+    case "error":
+      return gt`Error`;
+    case "sleep":
+      return gt`Sleep`;
+  }
 }
 
 function variantLabel(gt: ReturnType<typeof useGT>, variant: BotWinkfoldVariant): string {
@@ -147,9 +208,12 @@ export function BotEditorSheet({
 
   const [saving, setSaving] = useState(false);
   const [name, setName] = useState(profile?.name ?? "");
-  const [avatar, setAvatar] = useState<BotWinkfoldAvatar>(() =>
-    toEditableWinkfoldAvatar(profile?.avatar, profile?.name ?? "t3-bot"),
+  const [avatar, setAvatar] = useState<BotLivingAvatar | BotWinkfoldAvatar>(() =>
+    profile?.avatar.kind === "winkfold"
+      ? profile.avatar
+      : toEditableLivingAvatar(profile?.avatar, profile?.name ?? "t3-bot"),
   );
+  const [previewState, setPreviewState] = useState<BotAvatarVisualState>("idle");
   const [avatarExpanded, setAvatarExpanded] = useState(false);
   const [customModelSelection, setCustomModelSelection] = useState<{
     readonly environmentId: EnvironmentId;
@@ -292,6 +356,29 @@ export function BotEditorSheet({
     );
   }
 
+  function handleRandomizeAvatar() {
+    if (avatar.kind === "living") {
+      const shapeCandidates = BOT_LIVING_SHAPES.filter((entry) => entry !== avatar.shape);
+      const paletteCandidates = BOT_LIVING_PALETTES.filter((entry) => entry !== avatar.palette);
+      const nextShape =
+        shapeCandidates[Math.floor(Math.random() * shapeCandidates.length)] ?? avatar.shape;
+      const nextPalette =
+        paletteCandidates[Math.floor(Math.random() * paletteCandidates.length)] ?? avatar.palette;
+      setAvatar({
+        kind: "living",
+        shape: nextShape,
+        palette: nextPalette,
+        seed: `${name.trim() || "bot"}-${Math.random().toString(36).slice(2, 8)}`,
+      });
+      return;
+    }
+    setAvatar({
+      ...avatar,
+      avatarId: null,
+      seed: `${name.trim() || "bot"}-${Math.random().toString(36).slice(2, 8)}`,
+    });
+  }
+
   return (
     <Sheet dismissDisabled={saving} onClose={onClose} title={profile ? gt`Edit bot` : gt`New bot`}>
       <SheetScrollView className="flex-1" contentContainerClassName="gap-5 px-4 pt-4">
@@ -307,7 +394,7 @@ export function BotEditorSheet({
           title={selectedHostLabel ? `${gt`Identity`} · ${selectedHostLabel}` : gt`Identity`}
         >
           <View className="flex-row items-center gap-3 px-4 py-3">
-            <BotAvatar avatar={avatar} size={46} />
+            <BotAvatar avatar={avatar} interactive size={50} state={previewState} />
             <AppTextInput
               className="min-w-0 flex-1"
               editable={!saving}
@@ -319,13 +406,7 @@ export function BotEditorSheet({
               accessibilityLabel={gt`Randomize avatar`}
               className="size-10 items-center justify-center rounded-full bg-subtle active:opacity-70"
               disabled={saving}
-              onPress={() =>
-                setAvatar({
-                  ...avatar,
-                  avatarId: null,
-                  seed: `${name.trim() || "bot"}-${Math.random().toString(36).slice(2, 8)}`,
-                })
-              }
+              onPress={handleRandomizeAvatar}
             >
               <SymbolView
                 name="arrow.clockwise"
@@ -339,7 +420,11 @@ export function BotEditorSheet({
           <Separated>
             <ListRow
               label={gt`Customize avatar`}
-              detail={`${variantLabel(gt, avatar.variant)} · ${shapeLabel(gt, avatar.shape)}`}
+              detail={
+                avatar.kind === "living"
+                  ? `${gt`Living`} · ${livingShapeLabel(gt, avatar.shape)}`
+                  : `${variantLabel(gt, avatar.variant)} · ${shapeLabel(gt, avatar.shape)}`
+              }
               onPress={() => setAvatarExpanded((prev) => !prev)}
             />
           </Separated>
@@ -347,56 +432,189 @@ export function BotEditorSheet({
           {avatarExpanded ? (
             <Separated>
               <View className="gap-3.5 px-4 py-3.5">
-                <SegmentedControl
-                  onSelect={(variant) => setAvatar({ ...avatar, variant, avatarId: null })}
-                  options={BOT_WINKFOLD_VARIANTS.map((variant) => ({
-                    value: variant,
-                    label: variantLabel(gt, variant),
-                  }))}
-                  selected={avatar.variant}
+                <SegmentedControl<"living" | "winkfold">
+                  onSelect={(nextKind) => {
+                    if (nextKind === "living" && avatar.kind !== "living") {
+                      setAvatar(toEditableLivingAvatar(avatar, name.trim() || "t3-bot"));
+                    } else if (nextKind === "winkfold" && avatar.kind !== "winkfold") {
+                      setAvatar(toEditableWinkfoldAvatar(avatar, name.trim() || "t3-bot"));
+                    }
+                  }}
+                  options={[
+                    { value: "living", label: gt`Living` },
+                    { value: "winkfold", label: gt`Classic` },
+                  ]}
+                  selected={avatar.kind}
                   size="compact"
                   variant="card"
                 />
 
-                <SegmentedControl
-                  onSelect={(shape) => setAvatar({ ...avatar, shape })}
-                  options={BOT_WINKFOLD_SHAPES.map((shape) => ({
-                    value: shape,
-                    label: shapeLabel(gt, shape),
-                  }))}
-                  selected={avatar.shape}
-                  size="compact"
-                  variant="card"
-                />
+                {avatar.kind === "living" ? (
+                  <>
+                    <View className="items-center gap-1.5 rounded-2xl bg-subtle/60 py-3">
+                      <BotAvatar
+                        avatar={avatar}
+                        interactive
+                        showAura
+                        size={72}
+                        state={previewState}
+                      />
+                      <Text textRole="caption" className="text-foreground-muted">
+                        {gt`Tap avatar to poke`}
+                      </Text>
+                    </View>
 
-                <View className="flex-row flex-wrap items-center gap-2">
-                  <Pressable
-                    className={`rounded-full px-3 py-1 ${
-                      avatar.palette === null ? "bg-primary" : "bg-subtle"
-                    }`}
-                    onPress={() => setAvatar({ ...avatar, palette: null })}
-                  >
-                    <Text
-                      textRole="footnote"
-                      className={
-                        avatar.palette === null ? "text-primary-foreground" : "text-foreground"
-                      }
-                    >
-                      {gt`Default`}
-                    </Text>
-                  </Pressable>
-                  {BOT_WINKFOLD_PALETTES.map((paletteName) => (
-                    <Pressable
-                      accessibilityLabel={paletteName}
-                      className={`size-6 rounded-full border-2 ${
-                        avatar.palette === paletteName ? "border-foreground" : "border-transparent"
-                      }`}
-                      key={paletteName}
-                      onPress={() => setAvatar({ ...avatar, palette: paletteName })}
-                      style={{ backgroundColor: PALETTES[paletteName][0] }}
+                    <View className="gap-1.5">
+                      <Text textRole="caption" className="text-foreground-muted">
+                        {gt`Preview state`}
+                      </Text>
+                      <View className="flex-row flex-wrap gap-1.5">
+                        {PREVIEW_STATES.map((stateOption) => {
+                          const selected = previewState === stateOption;
+                          return (
+                            <Pressable
+                              className={`rounded-full px-2.5 py-1 ${
+                                selected ? "bg-primary" : "bg-subtle"
+                              }`}
+                              key={stateOption}
+                              onPress={() => setPreviewState(stateOption)}
+                            >
+                              <Text
+                                textRole="caption"
+                                className={selected ? "text-primary-foreground" : "text-foreground"}
+                              >
+                                {avatarStateLabel(gt, stateOption)}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    </View>
+
+                    <View className="gap-1.5">
+                      <Text textRole="caption" className="text-foreground-muted">
+                        {gt`Shape`}
+                      </Text>
+                      <View className="flex-row flex-wrap gap-1.5">
+                        {BOT_LIVING_SHAPES.map((shape) => {
+                          const selected = avatar.shape === shape;
+                          const tintColor = getLivingAvatarPalette(avatar.palette).base;
+                          return (
+                            <Pressable
+                              className={`flex-row items-center gap-1.5 rounded-full px-2.5 py-1.5 ${
+                                selected ? "bg-primary" : "bg-subtle"
+                              }`}
+                              key={shape}
+                              onPress={() => setAvatar({ ...avatar, shape })}
+                            >
+                              <Svg height={14} viewBox="0 0 100 100" width={14}>
+                                <Path
+                                  d={getStaticShapePath(shape, 24)}
+                                  fill={selected ? "#ffffff" : tintColor}
+                                />
+                              </Svg>
+                              <Text
+                                textRole="caption"
+                                className={selected ? "text-primary-foreground" : "text-foreground"}
+                              >
+                                {livingShapeLabel(gt, shape)}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    </View>
+
+                    <View className="gap-1.5">
+                      <Text textRole="caption" className="text-foreground-muted">
+                        {gt`Palette`}
+                      </Text>
+                      <View className="flex-row flex-wrap items-center gap-2">
+                        {BOT_LIVING_PALETTES.map((paletteId) => {
+                          const entry = getLivingAvatarPalette(paletteId);
+                          const selected = avatar.palette === paletteId;
+                          return (
+                            <Pressable
+                              accessibilityLabel={paletteId}
+                              className={`size-7 items-center justify-center rounded-full border-2 ${
+                                selected ? "border-foreground" : "border-transparent"
+                              }`}
+                              key={paletteId}
+                              onPress={() => setAvatar({ ...avatar, palette: paletteId })}
+                              style={{ backgroundColor: entry.base }}
+                            >
+                              <View
+                                style={{
+                                  width: 8,
+                                  height: 8,
+                                  borderRadius: 4,
+                                  backgroundColor: entry.light,
+                                  opacity: 0.75,
+                                  transform: [{ translateX: -3 }, { translateY: -3 }],
+                                }}
+                              />
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    </View>
+                  </>
+                ) : (
+                  <>
+                    <SegmentedControl
+                      onSelect={(variant) => setAvatar({ ...avatar, variant, avatarId: null })}
+                      options={BOT_WINKFOLD_VARIANTS.map((variant) => ({
+                        value: variant,
+                        label: variantLabel(gt, variant),
+                      }))}
+                      selected={avatar.variant}
+                      size="compact"
+                      variant="card"
                     />
-                  ))}
-                </View>
+
+                    <SegmentedControl
+                      onSelect={(shape) => setAvatar({ ...avatar, shape })}
+                      options={BOT_WINKFOLD_SHAPES.map((shape) => ({
+                        value: shape,
+                        label: shapeLabel(gt, shape),
+                      }))}
+                      selected={avatar.shape}
+                      size="compact"
+                      variant="card"
+                    />
+
+                    <View className="flex-row flex-wrap items-center gap-2">
+                      <Pressable
+                        className={`rounded-full px-3 py-1 ${
+                          avatar.palette === null ? "bg-primary" : "bg-subtle"
+                        }`}
+                        onPress={() => setAvatar({ ...avatar, palette: null })}
+                      >
+                        <Text
+                          textRole="footnote"
+                          className={
+                            avatar.palette === null ? "text-primary-foreground" : "text-foreground"
+                          }
+                        >
+                          {gt`Default`}
+                        </Text>
+                      </Pressable>
+                      {BOT_WINKFOLD_PALETTES.map((paletteName) => (
+                        <Pressable
+                          accessibilityLabel={paletteName}
+                          className={`size-6 rounded-full border-2 ${
+                            avatar.palette === paletteName
+                              ? "border-foreground"
+                              : "border-transparent"
+                          }`}
+                          key={paletteName}
+                          onPress={() => setAvatar({ ...avatar, palette: paletteName })}
+                          style={{ backgroundColor: PALETTES[paletteName][0] }}
+                        />
+                      ))}
+                    </View>
+                  </>
+                )}
               </View>
             </Separated>
           ) : null}
