@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { View } from "react-native";
 import { FormSheet } from "react-native-screens";
 import { useResolveClassNames } from "uniwind";
@@ -8,20 +8,27 @@ import { RoutedFormSheetContext } from "./RoutedFormSheetContext";
 import { ScreenContent } from "./ScreenContent";
 import { SheetOpenContext } from "./SheetOpenContext";
 import type { SheetProps } from "./Sheet.types";
-export type { SheetProps } from "./Sheet.types";
+export type { SheetHeaderAction, SheetProps } from "./Sheet.types";
 
 export function Sheet(props: SheetProps) {
   const containerStyle = useResolveClassNames("bg-header");
-  const [isOpen, setIsOpen] = useState(true);
+  const [internalOpen, setInternalOpen] = useState(true);
+  const dismissedRef = useRef(false);
+  const effectiveOpen = props.isOpen !== undefined ? props.isOpen && internalOpen : internalOpen;
+  const handleDismiss = () => {
+    if (dismissedRef.current) return;
+    dismissedRef.current = true;
+    props.onClose();
+  };
   return (
     <FormSheet
-      isOpen={isOpen}
+      isOpen={effectiveOpen}
       detents={[0.5, 0.9]}
       prefersGrabberVisible={false}
       preventNativeDismiss={props.dismissDisabled}
       nativeContainerStyle={containerStyle}
-      onDismiss={props.onClose}
-      onNativeDismiss={props.onClose}
+      onDismiss={handleDismiss}
+      onNativeDismiss={handleDismiss}
     >
       <BottomSheetContext value>
         <RoutedFormSheetContext value={false}>
@@ -30,7 +37,8 @@ export function Sheet(props: SheetProps) {
             <AppBar
               sheet
               title={props.title}
-              onBack={props.dismissDisabled ? undefined : () => setIsOpen(false)}
+              actions={props.headerActions}
+              onBack={props.dismissDisabled ? undefined : () => setInternalOpen(false)}
               hideBottomBorder
             />
             <ScreenContent>
