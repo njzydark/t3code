@@ -1,4 +1,4 @@
-import { useAtom } from "@effect/atom-react";
+import { useAtomValue } from "@effect/atom-react";
 import { useGT } from "gt-react-native";
 import { Pressable } from "react-native";
 
@@ -6,7 +6,7 @@ import { CompactBrandTitle } from "../../components/CompactBrandTitle";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { Menu } from "../../components/ui/Menu";
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
-import { mobileWorkspaceModeAtom } from "../../state/bots";
+import { mobileWorkspaceModeAtom, useSetMobileWorkspaceMode } from "../../state/bots";
 
 /**
  * Brand header with a PC-style dropdown menu to switch between T3 Code and T3 Bot.
@@ -17,7 +17,8 @@ export function WorkspaceBrandModeSwitcher(props: {
   readonly fit?: boolean;
 }) {
   const gt = useGT();
-  const [mode, setMode] = useAtom(mobileWorkspaceModeAtom);
+  const mode = useAtomValue(mobileWorkspaceModeAtom);
+  const setMode = useSetMobileWorkspaceMode();
   const { scale } = useAndroidControlSizing();
 
   return (
