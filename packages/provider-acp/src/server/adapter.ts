@@ -144,6 +144,7 @@ import {
 } from "./sessionConfig.ts";
 import * as AcpSessionRuntime from "./AcpSessionRuntime.ts";
 import {
+  isBotWorkspaceProjectId,
   t3AcpPromptWithInstructions,
   type T3AcpInstructionState,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
@@ -199,7 +200,8 @@ type AcpAppContextEntry = NonNullable<
 
 function formatAcpAppContextEntry(entry: AcpAppContextEntry): string {
   const updatedAt = entry.updatedAt === undefined ? "" : ` updated_at="${entry.updatedAt}"`;
-  return `<external_${entry.key}${updatedAt}>${entry.text}</external_${entry.key}>`;
+  const tag = entry.trust === "application" ? entry.key : `external_${entry.key}`;
+  return `<${tag}${updatedAt}>${entry.text}</${tag}>`;
 }
 
 function unsentAcpAppContext(
@@ -11022,6 +11024,9 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             hasT3Mcp: mcpSession !== undefined,
             hasDeviceTools: mcpSession?.capabilities?.has("device") === true,
             ...(toolExposure === undefined ? {} : { toolExposure }),
+            ...(isBotWorkspaceProjectId(turnInput.appThread.projectId)
+              ? { isBotThread: true }
+              : {}),
           } satisfies T3AcpInstructionState;
           const userText =
             flavor.rewriteUserText === undefined

@@ -121,6 +121,7 @@ interface MutableMergedCollaboration {
   childThreadId: ThreadId;
   targetProjectId: ProjectId;
   targetBotId: BotId | null;
+  targetBotName: string | null;
   callerEnvironmentId: EnvironmentId | null;
   callerEnvironmentLabel: string | null;
   callerThreadId: ThreadId;
@@ -253,6 +254,7 @@ export function aggregateBotSnapshots(
           childThreadId: d.childThreadId,
           targetProjectId: d.targetProjectId,
           targetBotId: d.targetBotId,
+          targetBotName: d.targetBotName ?? null,
           callerEnvironmentId: inferredCallerEnvId,
           callerEnvironmentLabel: inferredCallerLabel,
           callerThreadId: d.rootThreadId,
@@ -271,6 +273,7 @@ export function aggregateBotSnapshots(
       } else {
         existing.targetEnvironmentLabel = existing.targetEnvironmentLabel ?? inferredTargetLabel;
         existing.targetBotId = existing.targetBotId ?? d.targetBotId;
+        existing.targetBotName = existing.targetBotName ?? d.targetBotName ?? null;
         existing.callerEnvironmentId = existing.callerEnvironmentId ?? inferredCallerEnvId;
         existing.callerEnvironmentLabel = existing.callerEnvironmentLabel ?? inferredCallerLabel;
         existing.callerBotId = existing.callerBotId ?? inferredCallerBotId;
@@ -330,7 +333,7 @@ export function aggregateBotSnapshots(
       childThreadId: item.childThreadId,
       targetProjectId: item.targetProjectId,
       targetBotId: item.targetBotId,
-      targetBotName: targetProfile?.name ?? null,
+      targetBotName: targetProfile?.name ?? item.targetBotName ?? null,
       targetBotAvatar: targetProfile?.avatar ?? null,
       callerEnvironmentId: item.callerEnvironmentId,
       callerEnvironmentLabel: resolvedCallerEnvLabel,
@@ -350,6 +353,7 @@ export function aggregateBotSnapshots(
         targetEnvironmentId: item.targetEnvironmentId,
         targetEnvironmentLabel: resolvedTargetEnvLabel,
         targetBotId: item.targetBotId,
+        targetBotName: targetProfile?.name ?? item.targetBotName ?? null,
         callerName: callerProfile?.name ?? item.callerName,
         callerBotId: item.callerBotId,
         callerEnvironmentId: item.callerEnvironmentId,

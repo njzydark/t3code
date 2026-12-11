@@ -611,6 +611,11 @@ export interface ProviderAdapterV2TurnInput {
     readonly text: string;
     /** ISO time the note was last set, so a resent note reads as earlier state, not news. */
     readonly updatedAt?: string;
+    /**
+     * Trust tier for providers that distinguish application instructions from external MCP data.
+     * Defaults to `"untrusted"` so external MCP app context never escalates to developer instructions.
+     */
+    readonly trust?: "application" | "untrusted";
   }>;
 }
 

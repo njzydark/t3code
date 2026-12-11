@@ -508,6 +508,7 @@ const buildHandlers = Effect.gen(function* () {
               : null,
             callerBindingId: Option.isSome(ctx.callerBinding) ? ctx.callerBinding.value.id : null,
             targetBotId: peerRes.targetBotId,
+            targetBotName: peerRes.targetBotName,
             targetProjectId: peerRes.targetProjectId,
             targetEnvironmentId: targetRemoteEnvId,
             targetEnvironmentLabel: remoteEnvLabel,

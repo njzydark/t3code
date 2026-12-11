@@ -1,9 +1,11 @@
 import { assert, describe, it } from "@effect/vitest";
 
 import {
+  isBotWorkspaceProjectId,
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS,
   T3_CODE_ORCHESTRATION_INSTRUCTIONS,
   t3AcpPromptWithInstructions,
+  t3CodeOrchestrationSections,
   t3OrchestrationPrompt,
   t3OrchestrationSystemPrompt,
 } from "./orchestrationInstructions.ts";
@@ -73,5 +75,47 @@ describe("T3 device instructions", () => {
     assert.include(withProxy, "including `delegate_task`");
     assert.include(withProxy, "tool_call({ name, arguments })");
     assert.notInclude(t3AcpPromptWithInstructions({ prompt: "Hi.", state }), "tool_call(");
+  });
+
+  it("exempts bot threads from the top-level t3_thread_launch restriction across providers", () => {
+    assert.isTrue(isBotWorkspaceProjectId("bot:123"));
+    assert.isTrue(isBotWorkspaceProjectId("project:bot:123"));
+    assert.isFalse(isBotWorkspaceProjectId("project:regular"));
+
+    const regularSections = t3CodeOrchestrationSections({ isBotThread: false }).join("\n");
+    assert.include(regularSections, "only when the user asks for a new thread");
+
+    const botSections = t3CodeOrchestrationSections({ isBotThread: true }).join("\n");
+    assert.notInclude(botSections, "only when the user asks for a new thread");
+    assert.include(botSections, "Dispatch & Execution Policy");
+    assert.include(botSections, "scratch:true");
+
+    const acpBot = t3AcpPromptWithInstructions({
+      prompt: "Check remote CI.",
+      state: {
+        interactionMode: "default",
+        hasT3Mcp: true,
+        hasDeviceTools: false,
+        isBotThread: true,
+      },
+    });
+    assert.notInclude(acpBot, "only when the user asks for a new thread");
+    assert.include(acpBot, "Dispatch & Execution Policy");
+
+    const promptBot = t3OrchestrationPrompt({
+      prompt: "Check remote CI.",
+      hasT3Mcp: true,
+      hasDeviceTools: false,
+      orchestrationDelivered: false,
+      deviceInstructionsDelivered: false,
+      isBotThread: true,
+    });
+    assert.notInclude(promptBot, "only when the user asks for a new thread");
+    assert.include(promptBot, "Dispatch & Execution Policy");
+
+    const systemBot = t3OrchestrationSystemPrompt(true, false, true);
+    assert.isDefined(systemBot);
+    assert.notInclude(systemBot!, "only when the user asks for a new thread");
+    assert.include(systemBot!, "Dispatch & Execution Policy");
   });
 });
