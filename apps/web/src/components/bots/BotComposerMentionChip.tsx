@@ -34,6 +34,8 @@ const EMPTY_BOT_MENTION_TARGETS: ReadonlyArray<InlineBotMentionTarget> = [];
 
 function avatarKey(avatar: BotAvatarConfig): string {
   switch (avatar.kind) {
+    case "living":
+      return `l:${avatar.shape}:${avatar.palette}:${avatar.seed}`;
     case "winkfold":
       return `w:${avatar.variant}:${avatar.seed}:${avatar.avatarId ?? ""}:${avatar.shape}:${avatar.palette ?? ""}`;
     case "bloub":

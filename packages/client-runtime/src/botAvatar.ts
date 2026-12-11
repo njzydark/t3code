@@ -1,12 +1,27 @@
+import {
+  getLivingAvatarPalette,
+  hashSeedToUint32,
+  LIVING_AVATAR_PALETTE_IDS,
+  LIVING_AVATAR_SHAPES,
+  type LivingAvatarState,
+} from "@t3tools/bot-avatar";
 import type {
   BotAvatar,
+  BotBloubAvatar,
+  BotLivingAvatar,
+  BotLivingPalette,
+  BotLivingShape,
   BotWinkfoldAvatar,
   BotWinkfoldPalette,
   BotWinkfoldShape,
   BotWinkfoldVariant,
 } from "@t3tools/contracts";
 
-export type BotAvatarVisualState = "idle" | "thinking" | "alert" | "notify" | "done";
+export type BotAvatarVisualState = LivingAvatarState;
+
+export const BOT_LIVING_SHAPES: ReadonlyArray<BotLivingShape> = LIVING_AVATAR_SHAPES;
+
+export const BOT_LIVING_PALETTES: ReadonlyArray<BotLivingPalette> = LIVING_AVATAR_PALETTE_IDS;
 
 export const BOT_WINKFOLD_VARIANTS: ReadonlyArray<BotWinkfoldVariant> = [
   "bloom",
@@ -34,6 +49,12 @@ export const BOT_WINKFOLD_PALETTES: ReadonlyArray<BotWinkfoldPalette> = [
   "boring",
 ];
 
+export interface ResolvedLivingAvatarInput {
+  readonly shape: BotLivingShape;
+  readonly palette: BotLivingPalette;
+  readonly seed: string;
+}
+
 export interface ResolvedWinkfoldAvatarInput {
   readonly variant: BotWinkfoldVariant;
   readonly name: string;
@@ -43,8 +64,134 @@ export interface ResolvedWinkfoldAvatarInput {
   readonly src?: string;
 }
 
+function parseHexRgb(hex: string): readonly [number, number, number] | null {
+  const cleaned = hex.trim().replace(/^#/, "");
+  if (cleaned.length === 3) {
+    const r = Number.parseInt(cleaned[0]! + cleaned[0]!, 16);
+    const g = Number.parseInt(cleaned[1]! + cleaned[1]!, 16);
+    const b = Number.parseInt(cleaned[2]! + cleaned[2]!, 16);
+    return Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b) ? null : [r, g, b];
+  }
+  if (cleaned.length === 6) {
+    const r = Number.parseInt(cleaned.slice(0, 2), 16);
+    const g = Number.parseInt(cleaned.slice(2, 4), 16);
+    const b = Number.parseInt(cleaned.slice(4, 6), 16);
+    return Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b) ? null : [r, g, b];
+  }
+  return null;
+}
+
+function closestLivingPaletteForHex(hex: string, fallbackSeed: string): BotLivingPalette {
+  const target = parseHexRgb(hex);
+  if (!target) {
+    const index = hashSeedToUint32(fallbackSeed) % BOT_LIVING_PALETTES.length;
+    return BOT_LIVING_PALETTES[index] ?? "cobalt";
+  }
+  let bestId: BotLivingPalette = "cobalt";
+  let bestDist = Number.POSITIVE_INFINITY;
+  for (const id of BOT_LIVING_PALETTES) {
+    const rgb = parseHexRgb(getLivingAvatarPalette(id).base);
+    if (!rgb) continue;
+    const dr = target[0] - rgb[0];
+    const dg = target[1] - rgb[1];
+    const db = target[2] - rgb[2];
+    const dist = dr * dr + dg * dg + db * db;
+    if (dist < bestDist) {
+      bestDist = dist;
+      bestId = id;
+    }
+  }
+  return bestId;
+}
+
+function mapLegacyBloubShape(shape: BotBloubAvatar["shape"]): BotLivingShape {
+  switch (shape) {
+    case "circle":
+      return "circle";
+    case "squircle":
+      return "squircle";
+    case "cloud":
+      return "cloud";
+    case "capsule":
+      return "capsule";
+    case "hexagon":
+      return "hexagon";
+    case "teardrop":
+      return "droplet";
+    case "diamond":
+      return "star";
+    case "triangle":
+      return "pebble";
+  }
+}
+
+export function resolveLivingAvatarInput(
+  avatar: BotAvatar,
+  fallbackSeed?: string,
+): ResolvedLivingAvatarInput {
+  if (avatar.kind === "living") {
+    return {
+      shape: avatar.shape,
+      palette: avatar.palette,
+      seed: avatar.seed || fallbackSeed || "t3-bot",
+    };
+  }
+  if (avatar.kind === "bloub") {
+    const seed = `${avatar.shape}:${avatar.expression}:${avatar.color}`;
+    return {
+      shape: mapLegacyBloubShape(avatar.shape),
+      palette: closestLivingPaletteForHex(avatar.color, seed),
+      seed,
+    };
+  }
+  if (avatar.kind === "winkfold") {
+    const seed = avatar.seed || fallbackSeed || "t3-bot";
+    const shape: BotLivingShape =
+      avatar.shape === "circle"
+        ? "circle"
+        : avatar.shape === "squircle" || avatar.shape === "square"
+          ? "squircle"
+          : "pebble";
+    const paletteIndex = hashSeedToUint32(seed) % BOT_LIVING_PALETTES.length;
+    return {
+      shape,
+      palette: BOT_LIVING_PALETTES[paletteIndex] ?? "cobalt",
+      seed,
+    };
+  }
+  const seed = fallbackSeed || avatar.assetPath || "t3-bot";
+  const paletteIndex = hashSeedToUint32(seed) % BOT_LIVING_PALETTES.length;
+  return {
+    shape: "pebble",
+    palette: BOT_LIVING_PALETTES[paletteIndex] ?? "cobalt",
+    seed,
+  };
+}
+
+export function toEditableLivingAvatar(
+  avatar: BotAvatar | undefined,
+  fallbackSeed = "t3-bot",
+): BotLivingAvatar {
+  if (avatar?.kind === "living") return avatar;
+  if (avatar) {
+    const resolved = resolveLivingAvatarInput(avatar, fallbackSeed);
+    return {
+      kind: "living",
+      shape: resolved.shape,
+      palette: resolved.palette,
+      seed: resolved.seed,
+    };
+  }
+  return {
+    kind: "living",
+    shape: "pebble",
+    palette: "cobalt",
+    seed: fallbackSeed,
+  };
+}
+
 /**
- * Normalizes any BotAvatar union variant (winkfold, legacy bloub, or custom asset) into
+ * Normalizes any BotAvatar union variant (living, winkfold, legacy bloub, or custom asset) into
  * consistent @winkfold/avatars options shared across Web, Desktop, and Mobile.
  */
 export function resolveWinkfoldAvatarInput(
@@ -58,6 +205,14 @@ export function resolveWinkfoldAvatarInput(
       ...(avatar.avatarId ? { avatar: avatar.avatarId } : {}),
       shape: avatar.shape,
       ...(avatar.palette ? { colors: avatar.palette } : {}),
+    };
+  }
+  if (avatar.kind === "living") {
+    return {
+      variant: "bloom",
+      name: avatar.seed || fallbackName || "t3-bot",
+      shape: avatar.shape === "squircle" ? "squircle" : "circle",
+      colors: [getLivingAvatarPalette(avatar.palette).base],
     };
   }
   if (avatar.kind === "asset") {
@@ -82,6 +237,16 @@ export function toEditableWinkfoldAvatar(
   fallbackSeed = "t3-bot",
 ): BotWinkfoldAvatar {
   if (avatar?.kind === "winkfold") return avatar;
+  if (avatar?.kind === "living") {
+    return {
+      kind: "winkfold",
+      variant: "bloom",
+      seed: avatar.seed || fallbackSeed,
+      avatarId: "bloom/peeking",
+      shape: avatar.shape === "squircle" ? "squircle" : "circle",
+      palette: null,
+    };
+  }
   if (avatar?.kind === "bloub") {
     return {
       kind: "winkfold",

@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { BotAvatarVisualState } from "@t3tools/client-runtime/bot-avatar";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { type BotProfile, type EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { useLocation, useNavigate } from "@tanstack/react-router";
@@ -408,6 +409,26 @@ export function BotSidebarList({ searchQuery = "" }: { readonly searchQuery?: st
               const status = shell.latestRun?.status;
               return status === "queued" || status === "running";
             });
+            const roomMembersWithState = members.map((member) => {
+              const shell = shellByKey.get(
+                `${environmentId}:${ThreadId.make(`bot-room:${room.id}:${member.id}`)}`,
+              );
+              const status = shell?.latestRun?.status;
+              const state: BotAvatarVisualState = !member.enabled
+                ? "sleep"
+                : shell?.hasPendingApprovals || shell?.hasPendingUserInput
+                  ? "alert"
+                  : status === "queued" ||
+                      status === "preparing" ||
+                      status === "starting" ||
+                      status === "running" ||
+                      status === "waiting"
+                    ? "thinking"
+                    : status === "failed"
+                      ? "error"
+                      : "idle";
+              return { name: member.name, avatar: member.avatar, state };
+            });
             return (
               <button
                 className={cn(
@@ -427,8 +448,8 @@ export function BotSidebarList({ searchQuery = "" }: { readonly searchQuery?: st
                 <div className="flex min-w-[30px] shrink-0 items-center">
                   <BotAvatarGroup
                     max={3}
-                    members={members}
-                    motion={isRoomWorking ? "always" : "off"}
+                    members={roomMembersWithState}
+                    motion={isRoomWorking || roomApprovalCount > 0 ? "always" : "off"}
                     overlap={8}
                     ringColor="var(--sidebar)"
                     ringWidth={2}
@@ -564,12 +585,15 @@ export function BotSidebarList({ searchQuery = "" }: { readonly searchQuery?: st
               item.profile.workspaceProjectId !== null &&
               decodedPathname.includes(item.profile.workspaceProjectId);
 
-            const avatarState =
-              totalAlertCount > 0
+            const avatarState: BotAvatarVisualState = !item.profile.enabled
+              ? "sleep"
+              : totalAlertCount > 0
                 ? "alert"
-                : isBotThreadWorking || runningTasks > 0
+                : isBotThreadWorking
                   ? "thinking"
-                  : "idle";
+                  : runningTasks > 0
+                    ? "working"
+                    : "idle";
 
             const envProviders = providersByEnv.get(item.environmentId) ?? [];
             const selection = item.profile.defaultModelSelection;

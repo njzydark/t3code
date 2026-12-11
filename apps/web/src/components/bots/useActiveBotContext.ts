@@ -28,6 +28,7 @@ export interface ActiveBotContextInput {
   readonly activeThreadShell: {
     readonly hasPendingApprovals?: boolean | undefined;
     readonly hasPendingUserInput?: boolean | undefined;
+    readonly latestRun?: { readonly status?: string | undefined } | null | undefined;
   } | null;
   readonly isServerThread: boolean;
   readonly hasPendingApprovals: boolean;
@@ -101,6 +102,8 @@ export function resolveActiveBotContext({
 
   const activeBotAvatarState: BotAvatarVisualState = matchedBotEntry
     ? (() => {
+        if (!matchedBotEntry.profile.enabled) return "sleep";
+
         const hasAlert =
           hasPendingApprovals ||
           hasPendingUserInputs ||
@@ -126,6 +129,8 @@ export function resolveActiveBotContext({
           });
         if (hasAlert) return "alert";
 
+        if (isWorking) return "thinking";
+
         const hasRunningTask =
           matchedBotEntry.codingTasks.some((task) => {
             if (task.status !== "running") return false;
@@ -139,7 +144,11 @@ export function resolveActiveBotContext({
             }
             return true;
           }) || matchedBotEntry.collaborations.some((collab) => collab.status === "running");
-        return isWorking || hasRunningTask ? "thinking" : "idle";
+        if (hasRunningTask) return "working";
+
+        if (activeThreadShell?.latestRun?.status === "failed") return "error";
+
+        return "idle";
       })()
     : "idle";
 

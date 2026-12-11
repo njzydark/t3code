@@ -84,7 +84,15 @@ export function BotParentThreadSection({
                 avatar={collaboration.callerBotAvatar}
                 className="shrink-0"
                 size={16}
-                state={collaboration.status === "running" ? "thinking" : "idle"}
+                state={
+                  collaboration.awaitingInput
+                    ? "alert"
+                    : collaboration.status === "running"
+                      ? "working"
+                      : collaboration.status === "failed"
+                        ? "error"
+                        : "idle"
+                }
               />
             ) : (
               <BotIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
@@ -164,7 +172,15 @@ export function BotParentThreadSection({
             avatar={bot.profile.avatar}
             className="shrink-0"
             size={16}
-            state={task.status === "running" ? "thinking" : "idle"}
+            state={
+              task.awaitingInput
+                ? "alert"
+                : task.status === "running"
+                  ? "working"
+                  : task.status === "failed"
+                    ? "error"
+                    : "idle"
+            }
           />
           <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "min-w-0 flex-1 truncate")}>
             {displayName}
