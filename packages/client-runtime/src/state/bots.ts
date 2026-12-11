@@ -120,7 +120,7 @@ export const BOT_WORKSPACE_CORE_FILES = [
   "PREFERENCES.md",
 ] as const;
 
-export const BOT_WORKSPACE_FILE_PATH_PATTERN =
+const BOT_WORKSPACE_FILE_PATH_PATTERN =
   /^(?:SOUL\.md|IDENTITY\.md|MEMORY\.md|PREFERENCES\.md|topics\/[a-z0-9][a-z0-9-_]{0,63}\.md)$/;
 
 const botWorkspaceTextEncoder = new TextEncoder();

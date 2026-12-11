@@ -47,7 +47,7 @@ export const BotListTool = Tool.make("t3_bot_list", {
   .annotate(Tool.Idempotent, true)
   .annotate(Tool.OpenWorld, false);
 
-export const BotAskTool = Tool.make("t3_bot_ask", {
+const BotAskTool = Tool.make("t3_bot_ask", {
   description:
     "Ask or hand off to another persistent bot (local or linked environment, by `botId` or name; pass `environmentId` when remote or ambiguous). Async: end your turn without polling; reply wakes you. Pass `followUpThreadId` to continue.",
   parameters: Schema.Struct({
@@ -86,7 +86,7 @@ export const BotPeerAskTool = Tool.make("t3_bot_peer_ask", {
   .annotate(Tool.OpenWorld, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.linkedCallersOnly);
 
-export const BotMemoryReadTool = Tool.make("t3_bot_memory_read", {
+const BotMemoryReadTool = Tool.make("t3_bot_memory_read", {
   description:
     "Read a persistent bot workspace file (SOUL.md, IDENTITY.md, MEMORY.md, PREFERENCES.md, or topics/<slug>.md). Omit `botId` to read the current bot's workspace.",
   parameters: Schema.Struct({
@@ -107,7 +107,7 @@ export const BotMemoryReadTool = Tool.make("t3_bot_memory_read", {
   .annotate(Tool.OpenWorld, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
-export const BotMemoryWriteTool = Tool.make("t3_bot_memory_write", {
+const BotMemoryWriteTool = Tool.make("t3_bot_memory_write", {
   description:
     "Write MEMORY.md, PREFERENCES.md, or topics/<slug>.md for a bot. Pass `expectedSha256` from `t3_bot_memory_read` for optimistic concurrency. Omit `botId` to update the current bot.",
   parameters: Schema.Struct({
@@ -130,7 +130,7 @@ export const BotMemoryWriteTool = Tool.make("t3_bot_memory_write", {
   .annotate(Tool.OpenWorld, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
-export const BotCreateTool = Tool.make("t3_bot_create", {
+const BotCreateTool = Tool.make("t3_bot_create", {
   description:
     "Create a new persistent T3 Bot after explicit user approval. Cannot exceed the calling thread's runtime mode or run inside scheduled tasks / guest messages.",
   parameters: Schema.Struct({
@@ -151,7 +151,7 @@ export const BotCreateTool = Tool.make("t3_bot_create", {
   .annotate(Tool.OpenWorld, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
-export const BotUpdateTool = Tool.make("t3_bot_update", {
+const BotUpdateTool = Tool.make("t3_bot_update", {
   description:
     "Update a bot's name, role instructions (`systemPromptPrefix`), or enabled state from an interactive user turn. Cannot escalate permissions or run in scheduled tasks.",
   parameters: Schema.Struct({
