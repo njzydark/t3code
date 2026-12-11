@@ -1,6 +1,7 @@
 import {
   getLivingAvatarPalette,
   hashSeedToPhase,
+  LIVING_AVATAR_SVG_COLORS,
   resolveBudgetTier,
   sampleCountForTier,
   sampleStaticLivingFrame,
@@ -27,6 +28,7 @@ import Animated, {
 } from "react-native-reanimated";
 import Svg, {
   Circle,
+  ClipPath,
   Defs,
   Ellipse,
   G,
@@ -99,6 +101,8 @@ function LivingBotAvatarNative({
   const palette = getLivingAvatarPalette(resolved.palette);
   const budgetTier = resolveBudgetTier(size);
   const isMicro = budgetTier === "micro";
+  const isHero = budgetTier === "hero";
+  const isLightPalette = palette.id === "cream";
   const resolvedShowAura = showAura ?? !isMicro;
   const sampleCount = sampleCountForTier(budgetTier);
 
@@ -439,11 +443,16 @@ function LivingBotAvatarNative({
 
   const gradId = `t3la-g-${uid}`;
   const glossId = `t3la-gl-${uid}`;
-  const eyeArcStrokeWidth = isMicro ? 4.4 : 3.8;
-  const ringStroke = effectiveState === "error" ? "#EF4444" : "#F59E0B";
+  const glowId = `t3la-gw-${uid}`;
+  const clipId = `t3la-cp-${uid}`;
+  const eyeArcStrokeWidth = isMicro ? 5 : 4.2;
+  const ringStroke =
+    effectiveState === "error"
+      ? LIVING_AVATAR_SVG_COLORS.errorStroke
+      : LIVING_AVATAR_SVG_COLORS.alertStroke;
 
   const svgContent = (
-    <Animated.View style={[{ width: size, height: size }, animatedStyle]}>
+    <Animated.View style={[{ width: size, height: size, overflow: "visible" }, animatedStyle]}>
       <Svg height={size} viewBox="0 0 100 100" width={size}>
         <Defs>
           <RadialGradient
@@ -452,28 +461,42 @@ function LivingBotAvatarNative({
             fx={`${frame.gradFx.toFixed(1)}%`}
             fy={`${frame.gradFy.toFixed(1)}%`}
             id={gradId}
-            r="60%"
+            r="68%"
           >
             <Stop offset="0%" stopColor={palette.light} />
-            <Stop offset="56%" stopColor={palette.base} />
+            <Stop offset="54%" stopColor={palette.base} />
             <Stop offset="100%" stopColor={palette.deep} />
           </RadialGradient>
+          <ClipPath id={clipId}>
+            <Path d={frame.bodyPath} />
+          </ClipPath>
+          {frame.fx.innerGlowOpacity > 0.01 ? (
+            <RadialGradient cx="50%" cy="48%" id={glowId} r="50%">
+              <Stop offset="0%" stopColor={palette.light} stopOpacity={0.85} />
+              <Stop offset="65%" stopColor={palette.light} stopOpacity={0.22} />
+              <Stop offset="100%" stopColor={palette.light} stopOpacity={0} />
+            </RadialGradient>
+          ) : null}
           {!isMicro ? (
             <LinearGradient id={glossId} x1="0%" x2="0%" y1="0%" y2="100%">
-              <Stop offset="0%" stopColor="#FFFFFF" stopOpacity={0.46} />
-              <Stop offset="100%" stopColor="#FFFFFF" stopOpacity={0} />
+              <Stop
+                offset="0%"
+                stopColor={LIVING_AVATAR_SVG_COLORS.gloss}
+                stopOpacity={isLightPalette ? 0.24 : 0.34}
+              />
+              <Stop offset="100%" stopColor={LIVING_AVATAR_SVG_COLORS.gloss} stopOpacity={0} />
             </LinearGradient>
           ) : null}
         </Defs>
 
-        {!isMicro ? (
+        {isHero ? (
           <Ellipse
             cx={50}
-            cy={87}
-            fill="rgba(0,0,0,0.22)"
+            cy={96.5}
+            fill={LIVING_AVATAR_SVG_COLORS.shadow}
             opacity={frame.shadowOpacity}
             rx={frame.shadowRx}
-            ry={4.5}
+            ry={3}
           />
         ) : null}
 
@@ -503,23 +526,36 @@ function LivingBotAvatarNative({
 
         <G>
           <Path d={frame.bodyPath} fill={`url(#${gradId})`} />
-          {!isMicro ? (
-            <Ellipse
-              cx={frame.glossCx}
-              cy={frame.glossCy}
-              fill={`url(#${glossId})`}
-              origin="42, 31"
-              rotation={-18}
-              rx={22}
-              ry={12}
-            />
-          ) : null}
-          <Path
-            d={frame.bodyPath}
-            fill="none"
-            stroke={palette.rim}
-            strokeWidth={isMicro ? 1.5 : 1.25}
-          />
+          <G clipPath={`url(#${clipId})`}>
+            {frame.fx.innerGlowOpacity > 0.01 ? (
+              <Circle
+                cx={50}
+                cy={48}
+                fill={`url(#${glowId})`}
+                opacity={frame.fx.innerGlowOpacity}
+                r={36}
+              />
+            ) : null}
+            {!isMicro ? (
+              <Ellipse
+                cx={frame.glossCx}
+                cy={frame.glossCy}
+                fill={`url(#${glossId})`}
+                origin="38, 27"
+                rotation={-18}
+                rx={22}
+                ry={11.5}
+              />
+            ) : null}
+            {isLightPalette ? (
+              <Path
+                d={frame.bodyPath}
+                fill="none"
+                stroke={LIVING_AVATAR_SVG_COLORS.lightPaletteInnerEdge}
+                strokeWidth={2.2}
+              />
+            ) : null}
+          </G>
 
           {frame.eyeL.mode === "arc" ? (
             <Path
@@ -543,9 +579,9 @@ function LivingBotAvatarNative({
                 <Circle
                   cx={frame.eyeL.shineX}
                   cy={frame.eyeL.shineY}
-                  fill="#FFFFFF"
+                  fill={LIVING_AVATAR_SVG_COLORS.shine}
                   opacity={frame.eyeL.shineOpacity}
-                  r={2.15}
+                  r={2.5}
                 />
               ) : null}
             </>
@@ -573,55 +609,35 @@ function LivingBotAvatarNative({
                 <Circle
                   cx={frame.eyeR.shineX}
                   cy={frame.eyeR.shineY}
-                  fill="#FFFFFF"
+                  fill={LIVING_AVATAR_SVG_COLORS.shine}
                   opacity={frame.eyeR.shineOpacity}
-                  r={2.15}
+                  r={2.5}
                 />
               ) : null}
             </>
           )}
         </G>
 
-        {frame.fx.orbitOpacity > 0.01 ? (
-          <G opacity={frame.fx.orbitOpacity}>
-            <Circle
-              cx={frame.fx.orbitDots[0].x}
-              cy={frame.fx.orbitDots[0].y}
-              fill={palette.light}
-              r={3.2}
-            />
-            <Circle
-              cx={frame.fx.orbitDots[1].x}
-              cy={frame.fx.orbitDots[1].y}
-              fill={palette.light}
-              opacity={0.72}
-              r={2.4}
-            />
-            <Circle
-              cx={frame.fx.orbitDots[2].x}
-              cy={frame.fx.orbitDots[2].y}
-              fill={palette.light}
-              opacity={0.45}
-              r={1.8}
-            />
-          </G>
-        ) : null}
-
         {frame.fx.doneSparksOpacity > 0.01 ? (
           <G opacity={frame.fx.doneSparksOpacity}>
-            <G translateX={83} translateY={21}>
+            <G translateX={89} translateY={13}>
               <Path
                 d="M0,-6 L1.5,-1.5 L6,0 L1.5,1.5 L0,6 L-1.5,1.5 L-6,0 L-1.5,-1.5 Z"
-                fill="#FBBF24"
+                fill={LIVING_AVATAR_SVG_COLORS.sparkGold}
               />
             </G>
-            <G scale={0.85} translateX={17} translateY={26}>
+            <G scale={0.85} translateX={11} translateY={19}>
               <Path
                 d="M0,-5 L1.2,-1.2 L5,0 L1.2,1.2 L0,5 L-1.2,1.2 L-5,0 L-1.2,-1.2 Z"
                 fill={palette.light}
               />
             </G>
-            <Circle cx={frame.fx.spark3Cx} cy={frame.fx.spark3Cy} fill="#FFFFFF" r={2} />
+            <Circle
+              cx={frame.fx.spark3Cx}
+              cy={frame.fx.spark3Cy}
+              fill={LIVING_AVATAR_SVG_COLORS.sparkWhite}
+              r={2}
+            />
           </G>
         ) : null}
 
@@ -646,14 +662,18 @@ function LivingBotAvatarNative({
       <Pressable
         accessibilityRole="button"
         onPress={handleBoop}
-        style={{ width: size, height: size, position: "relative" }}
+        style={{ width: size, height: size, position: "relative", overflow: "visible" }}
       >
         {svgContent}
       </Pressable>
     );
   }
 
-  return <View style={{ width: size, height: size, position: "relative" }}>{svgContent}</View>;
+  return (
+    <View style={{ width: size, height: size, position: "relative", overflow: "visible" }}>
+      {svgContent}
+    </View>
+  );
 }
 
 function WinkfoldBotAvatarNative({

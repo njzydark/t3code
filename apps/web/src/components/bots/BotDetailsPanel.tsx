@@ -32,19 +32,20 @@ import {
   FileTextIcon,
   Link2OffIcon,
   MessageSquareIcon,
-  PencilIcon,
   PlayIcon,
   PlusIcon,
   RadioIcon,
   RefreshCwIcon,
   SettingsIcon,
   ShieldAlertIcon,
+  XIcon,
 } from "lucide-react";
 import { type ComponentProps, useEffect, useRef, useState } from "react";
 
 import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
 import { openSideThread } from "../../lib/sideChatPane";
 import { cn } from "../../lib/utils";
+import { useRightPanelStore } from "../../rightPanelStore";
 import { botClients, useSidebarWorkspaceModeStore } from "../../state/bots";
 import { useProjects, useVisibleThreadShells } from "../../state/entities";
 import { useEnvironmentProviders, useEnvironments } from "../../state/environments";
@@ -73,7 +74,6 @@ import {
   THREAD_DETAILS_PANEL_LOCKED_ROW_CLASS,
   THREAD_DETAILS_PANEL_ROW_CONTENT_CLASS,
 } from "../chat/threadDetailsPanelStyles";
-import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { SectionHeaderStatus } from "../ui/collapsible-section-header";
 import { Dialog, DialogPopup } from "../ui/dialog";
@@ -833,6 +833,31 @@ export function BotDetailsPanel({
     }
   };
 
+  const handleCloseDetailsPanel = () => {
+    const rightPanel = useRightPanelStore.getState();
+    rightPanel.setThreadPanelOpen(activeThreadRef, "inline", false);
+    rightPanel.setThreadPanelOpen(activeThreadRef, "popover", false);
+  };
+  const statusDotClass =
+    botAvatarState === "alert"
+      ? "bg-warning"
+      : botAvatarState === "error"
+        ? "bg-destructive"
+        : botAvatarState === "thinking" || botAvatarState === "working"
+          ? "bg-info"
+          : botAvatarState === "sleep"
+            ? "bg-muted-foreground/50"
+            : "bg-success";
+  const statusSummaryLabel = !bot.profile.enabled
+    ? gt`Paused`
+    : totalAttentionCount > 0
+      ? gt`Needs attention`
+      : totalRunningCount > 0
+        ? gt`${{ count: totalRunningCount }} running`
+        : botAvatarState === "error"
+          ? gt`Failed`
+          : gt`Ready`;
+
   return (
     <>
       <ThreadDetailsCard
@@ -855,69 +880,93 @@ export function BotDetailsPanel({
               headingId="bot-details-config-heading"
               separated={hasParentCollaboration}
               showHeading={false}
-              title={gt`Bot configuration`}
+              title={bot.profile.name}
             >
               <div
                 className={cn(
-                  "flex items-center py-2",
+                  "flex items-start py-2.5",
                   THREAD_DETAILS_PANEL_ROW_CONTENT_CLASS,
                   "gap-3",
                 )}
               >
-                <div className="flex size-8 shrink-0 items-center justify-center overflow-visible">
+                <div className="mt-0.5 flex size-11 shrink-0 items-center justify-center overflow-visible">
                   <BotAvatar
                     avatar={bot.profile.avatar}
                     className="shrink-0"
-                    size={32}
+                    interactive
+                    size={44}
                     state={botAvatarState}
                   />
                 </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
-                    <span className="truncate text-sm font-medium text-foreground">
-                      {bot.profile.name}
-                    </span>
-                    {totalAttentionCount > 0 ? (
-                      <Badge size="sm" variant="warning">
-                        {totalAttentionCount}
-                      </Badge>
-                    ) : totalRunningCount > 0 ? (
-                      <Badge size="sm" variant="info">
-                        {totalRunningCount}
-                      </Badge>
-                    ) : null}
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex items-start justify-between gap-1.5">
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-sm font-semibold tracking-tight text-foreground">
+                        {bot.profile.name}
+                      </div>
+                      <div className="mt-0.5 flex items-center gap-1.5 text-2xs text-muted-foreground">
+                        <span
+                          aria-hidden="true"
+                          className={cn("size-1.5 shrink-0 rounded-full", statusDotClass)}
+                        />
+                        <span className="truncate">{statusSummaryLabel}</span>
+                      </div>
+                    </div>
+                    <div className="-mr-1 -mt-0.5 flex shrink-0 items-center gap-0.5">
+                      <Tooltip>
+                        <TooltipTrigger
+                          delay={250}
+                          render={
+                            <Button
+                              aria-label={gt`Edit bot`}
+                              onClick={() => setEditProfileOpen(true)}
+                              size="icon-xs"
+                              variant="ghost"
+                            />
+                          }
+                        >
+                          <SettingsIcon className="size-3.5 text-muted-foreground" />
+                        </TooltipTrigger>
+                        <ThreadHoverCardPopup>
+                          <span className="block font-medium">
+                            <T>Edit bot</T>
+                          </span>
+                          <span className="block text-muted-foreground">
+                            <T>Update model, role instructions, or dispatch policy</T>
+                          </span>
+                        </ThreadHoverCardPopup>
+                      </Tooltip>
+                      <Tooltip>
+                        <TooltipTrigger
+                          delay={250}
+                          render={
+                            <Button
+                              aria-label={gt`Close`}
+                              onClick={handleCloseDetailsPanel}
+                              size="icon-xs"
+                              variant="ghost"
+                            />
+                          }
+                        >
+                          <XIcon className="size-3.5 text-muted-foreground" />
+                        </TooltipTrigger>
+                        <ThreadHoverCardPopup>
+                          <span className="block font-medium">
+                            <T>Close</T>
+                          </span>
+                        </ThreadHoverCardPopup>
+                      </Tooltip>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-1.5 text-2xs text-muted-foreground">
-                    <span className="truncate">{modelLabel}</span>
-                    <span>·</span>
-                    <span className="shrink-0">
+                  <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                    <span className="inline-flex max-w-full items-center truncate rounded-full border border-border/70 bg-muted/55 px-2 py-0.5 text-2xs font-medium text-muted-foreground">
+                      {modelLabel}
+                    </span>
+                    <span className="inline-flex shrink-0 items-center rounded-full border border-border/70 bg-muted/55 px-2 py-0.5 text-2xs font-medium text-muted-foreground">
                       {compactRuntimeModeLabel(gt, bot.profile.maxRuntimeMode)}
                     </span>
                   </div>
                 </div>
-                <Tooltip>
-                  <TooltipTrigger
-                    delay={250}
-                    render={
-                      <Button
-                        aria-label={gt`Edit bot`}
-                        onClick={() => setEditProfileOpen(true)}
-                        size="icon-xs"
-                        variant="ghost"
-                      />
-                    }
-                  >
-                    <PencilIcon className="size-3.5 text-muted-foreground" />
-                  </TooltipTrigger>
-                  <ThreadHoverCardPopup>
-                    <span className="block font-medium">
-                      <T>Edit bot</T>
-                    </span>
-                    <span className="block text-muted-foreground">
-                      <T>Update model, role instructions, or dispatch policy</T>
-                    </span>
-                  </ThreadHoverCardPopup>
-                </Tooltip>
               </div>
 
               {totalAttentionCount > 0 &&

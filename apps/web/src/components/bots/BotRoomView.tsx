@@ -271,6 +271,7 @@ export function BotRoomView({
             <div className="flex shrink-0 items-center">
               {scopedRoom.members.slice(0, 5).map((member, index) => {
                 const state = memberStateById.get(member.id) ?? "idle";
+                const isLiving = member.avatar.kind === "living" || member.avatar.kind === "bloub";
                 return (
                   <SharedTooltipTrigger
                     key={member.id}
@@ -278,7 +279,8 @@ export function BotRoomView({
                     render={
                       <span
                         className={cn(
-                          "relative inline-flex rounded-full ring-2 ring-background",
+                          "relative inline-flex",
+                          isLiving ? "overflow-visible" : "rounded-full ring-2 ring-background",
                           index > 0 && "-ml-1.5",
                           state !== "idle" && "z-10",
                         )}
