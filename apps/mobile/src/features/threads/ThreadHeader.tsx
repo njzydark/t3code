@@ -62,6 +62,7 @@ export function ThreadHeader(props: {
 
   const botHeader = props.botHeader ?? null;
   if (botHeader !== null) {
+    const titleWidth = Math.max(120, Math.min(320, panes.contentPaneWidth - 160));
     const statusColorClass =
       botHeader.avatarState === "alert"
         ? "text-warning-foreground"
@@ -86,7 +87,8 @@ export function ThreadHeader(props: {
             accessibilityHint={gt`Open bot details, tasks, files, and settings`}
             accessibilityLabel={`${botHeader.profile.name}, ${botHeader.statusText}`}
             accessibilityRole="button"
-            className="max-w-full flex-row items-center justify-center gap-2 self-center overflow-visible px-1 py-0.5"
+            className="min-h-[44px] flex-row items-center justify-center gap-2 self-center overflow-visible px-1"
+            style={{ maxWidth: titleWidth }}
             onPress={botHeader.onOpenDetails}
           >
             <View className="shrink-0 items-center justify-center overflow-visible">
@@ -98,7 +100,7 @@ export function ThreadHeader(props: {
             </View>
             <View className="min-w-0 shrink items-start">
               <Text
-                className="font-t3-semibold text-foreground"
+                className="font-t3-bold text-foreground"
                 numberOfLines={1}
                 style={{ fontSize: 15, lineHeight: 18 }}
               >
@@ -114,7 +116,7 @@ export function ThreadHeader(props: {
             </View>
           </Pressable>
         }
-        optionsVersion={`bot:${botHeader.profile.id}:${botHeader.profile.name}:${botHeader.avatarState}:${botHeader.statusText}`}
+        optionsVersion={`bot:${titleWidth}:${botHeader.profile.id}:${botHeader.profile.name}:${botHeader.avatarState}:${botHeader.statusText}`}
         onBackToList={goBack}
         backInSplitView={
           props.onReturnToThread

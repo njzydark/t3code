@@ -1,14 +1,14 @@
 import { useAtomValue } from "@effect/atom-react";
+import { botReasoningControls } from "@t3tools/client-runtime/model-traits";
 import type { ScopedBotProfile } from "@t3tools/client-runtime/state/bots";
 import type {
   BotChannel,
   BotChannelStatus,
   BotProfile,
   EnvironmentId,
-  RuntimeMode,
   ServerProvider,
 } from "@t3tools/contracts";
-import { T, useGT, Var } from "gt-react-native";
+import { T, useGT, useMessages, Var } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -20,6 +20,7 @@ import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListRow } from "../../components/ui/ListRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
+import { resolveProviderOptionDescriptors } from "../../lib/providerOptions";
 import { botClients } from "../../state/bots";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -29,25 +30,13 @@ import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { useSettingsEnvironmentFilter } from "../settings/settings-environment-filter";
 import { BotAvatar } from "./BotAvatar";
 import { BotEditorSheet } from "./BotEditorSheet";
+import { botRuntimeModeLabel } from "./useBotModel";
 import { ChannelEditorSheet } from "./ChannelEditorSheet";
 
 const EMPTY_PROVIDERS: ReadonlyArray<ServerProvider> = [];
 
 function Separated({ children }: { readonly children: React.ReactNode }) {
   return <View className="border-t border-border-subtle">{children}</View>;
-}
-
-function runtimeModeCompactLabel(gt: ReturnType<typeof useGT>, mode: RuntimeMode): string {
-  switch (mode) {
-    case "approval-required":
-      return gt`Approval`;
-    case "auto-accept-edits":
-      return gt`Auto-accept`;
-    case "full-access":
-      return gt`Full access`;
-    default:
-      return mode;
-  }
 }
 
 function channelStatusLabel(
@@ -71,6 +60,7 @@ function channelStatusLabel(
 function formatBotModelSummary(
   profile: BotProfile,
   providers: ReadonlyArray<ServerProvider>,
+  m: ReturnType<typeof useMessages>,
 ): string {
   const provider = providers.find(
     (entry) => entry.instanceId === profile.defaultModelSelection.instanceId,
@@ -80,7 +70,15 @@ function formatBotModelSummary(
   );
   const providerName = provider?.displayName ?? profile.defaultModelSelection.instanceId;
   const modelName = model?.name ?? profile.defaultModelSelection.model;
-  return `${providerName} · ${modelName}`;
+  const controls = botReasoningControls(
+    resolveProviderOptionDescriptors({
+      capabilities: model?.capabilities,
+      selections: profile.defaultModelSelection.options,
+    }),
+    profile.defaultModelSelection,
+    m,
+  );
+  return [providerName, modelName, ...controls.map((control) => control.value)].join(" · ");
 }
 
 function BotProfileSettingsRow({
@@ -100,7 +98,7 @@ function BotProfileSettingsRow({
     entry.channels.length === 0
       ? gt`App only`
       : gt`${{ online: onlineCount }}/${{ total: entry.channels.length }} online`;
-  const modelAndMode = `${formatBotModelSummary(entry.profile, providers)} · ${runtimeModeCompactLabel(gt, entry.profile.maxRuntimeMode)}`;
+  const modelAndMode = `${formatBotModelSummary(entry.profile, providers, useMessages())} · ${botRuntimeModeLabel(gt, entry.profile.maxRuntimeMode)}`;
   const description = hostLabel ? `${hostLabel} · ${modelAndMode}` : modelAndMode;
 
   return (

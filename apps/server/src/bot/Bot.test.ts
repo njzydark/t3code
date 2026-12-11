@@ -321,6 +321,7 @@ describe("BotStore & BotRouter", () => {
           defaultModelSelection: {
             instanceId: ProviderInstanceId.make("claude"),
             model: "claude-sonnet",
+            options: [{ id: "effort", value: "high" }],
           },
           maxRuntimeMode: "full-access",
           systemPromptPrefix: null,
@@ -376,6 +377,7 @@ describe("BotStore & BotRouter", () => {
 
         const sentTexts: Array<string> = [];
         const executedPrompts: Array<string> = [];
+        const executedModels: Array<typeof profile.defaultModelSelection> = [];
         const adapter = makeNoopAdapter(channelId, sentTexts);
         const scope = yield* Scope.make();
 
@@ -388,6 +390,7 @@ describe("BotStore & BotRouter", () => {
             executeTurn: (exec) =>
               Effect.sync(() => {
                 executedPrompts.push(exec.promptText);
+                executedModels.push(exec.profile.defaultModelSelection);
               }),
             handleSlashCommand: () => Effect.void,
             handleAction: () => Effect.succeed({ accepted: true, message: "ok" }),
@@ -447,6 +450,7 @@ describe("BotStore & BotRouter", () => {
         assert.strictEqual(executedPrompts.length, 0);
         yield* TestClock.adjust("1600 millis");
         assert.strictEqual(executedPrompts.length, 1);
+        assert.deepStrictEqual(executedModels[0]?.options, [{ id: "effort", value: "high" }]);
         assert.isTrue(executedPrompts[0]!.includes("第一句\n第二句补充"));
 
         // 4) Streaming deliveries query supports startup crash recovery.

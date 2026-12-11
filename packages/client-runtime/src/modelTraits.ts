@@ -1,6 +1,12 @@
-import type { ModelSelection, ProviderOptionDescriptor } from "@t3tools/contracts";
+import type {
+  ModelCapabilities,
+  ModelSelection,
+  ProviderOptionDescriptor,
+} from "@t3tools/contracts";
 import {
   buildProviderOptionSelectionsFromDescriptors,
+  createModelSelection,
+  DEFAULT_VARIANT_CHOICE_ID,
   getProviderOptionCurrentLabel,
   getProviderOptionCurrentValue,
   isClaudeUltrathinkPrompt,
@@ -193,4 +199,72 @@ export function buildTraitsTriggerDisplay(
     }
   }
   return { label: labels.join(" · "), speedLabel, ultracode };
+}
+
+export function changeModelOption(
+  selection: ModelSelection,
+  id: string,
+  value: string | boolean | undefined,
+): ModelSelection {
+  const options = (selection.options ?? []).filter((option) => option.id !== id);
+  if (value !== undefined && !(id === "variant" && value === DEFAULT_VARIANT_CHOICE_ID)) {
+    options.push({ id, value });
+  }
+  return createModelSelection(selection.instanceId, selection.model, options);
+}
+
+export function switchBotModel(
+  selection: ModelSelection,
+  next: ModelSelection,
+  capabilities: ModelCapabilities | null,
+): ModelSelection {
+  if (selection.instanceId !== next.instanceId) return next;
+  if (selection.model === next.model) return selection;
+  const options = selection.options?.filter(({ id, value }) => {
+    const descriptor = capabilities?.optionDescriptors?.find((item) => item.id === id);
+    if (!descriptor) return false;
+    return descriptor.type === "boolean"
+      ? typeof value === "boolean"
+      : selectableProviderOptionChoices(descriptor).some((choice) => choice.id === value);
+  });
+  return createModelSelection(next.instanceId, next.model, options);
+}
+
+export function botReasoningControls(
+  descriptors: ReadonlyArray<ProviderOptionDescriptor>,
+  model: ModelSelection | null,
+  resolve: M = mFallback,
+) {
+  return descriptors.filter(isReasoningControl).flatMap((descriptor) => {
+    const choices =
+      descriptor.type === "boolean"
+        ? [
+            { id: true, label: resolve(msg("On")) },
+            { id: false, label: resolve(msg("Off")) },
+          ]
+        : selectableProviderOptionChoices(descriptor).filter(
+            ({ id }) => id !== DEFAULT_VARIANT_CHOICE_ID,
+          );
+    if (!choices.length) return [];
+    const value = model?.options?.find(({ id }) => id === descriptor.id)?.value;
+    const selected = choices.find((choice) => choice.id === value);
+    const defaultLabel = !selected
+      ? choices.find((choice) => choice.id === getProviderOptionCurrentValue(descriptor, model))
+          ?.label
+      : undefined;
+    const defaultTitle = resolve(msg("Default"));
+    const fallback = defaultLabel ? `${defaultTitle} · ${defaultLabel}` : defaultTitle;
+    return [
+      {
+        id: descriptor.id,
+        title:
+          descriptor.type === "boolean"
+            ? resolve(msg("Thinking"))
+            : resolve(msg("Reasoning effort")),
+        value: selected?.label ?? fallback,
+        choices: [{ id: undefined, label: fallback }, ...choices],
+        selected: selected?.id,
+      },
+    ];
+  });
 }

@@ -8,11 +8,13 @@ import {
 } from "@t3tools/client-runtime/state/bots";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import type { BotWorkspaceFile, EnvironmentId, RuntimeMode, ThreadId } from "@t3tools/contracts";
+import type { BotWorkspaceFile, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
 import { View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 
+import { SymbolView } from "../../components/ui/AppSymbol";
+import { RowPressable } from "../../components/ui/RowPressable";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { ListActionRow } from "../../components/ui/ListActionRow";
@@ -29,35 +31,14 @@ import { serverEnvironment } from "../../state/server";
 import { environmentThreadShells } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useSavedEnvironmentLabels } from "../../state/use-remote-environment-registry";
+import { BotActivitySection, type ActivityRow } from "./BotActivitySection";
 import { BotAvatar } from "./BotAvatar";
 import { BotEditorSheet } from "./BotEditorSheet";
 import { BotWorkspaceFileSheet } from "./BotWorkspaceFileSheet";
+import { botRuntimeModeLabel, useBotModel } from "./useBotModel";
 
 function Separated({ children }: { readonly children: React.ReactNode }) {
   return <View className="border-t border-border-subtle">{children}</View>;
-}
-
-function compactRuntimeModeLabel(gt: ReturnType<typeof useGT>, mode: RuntimeMode): string {
-  switch (mode) {
-    case "approval-required":
-      return gt`Approval`;
-    case "auto-accept-edits":
-      return gt`Auto-accept`;
-    case "full-access":
-      return gt`Full access`;
-    default:
-      return mode;
-  }
-}
-
-function isRunActive(status: string | undefined): boolean {
-  return (
-    status === "queued" ||
-    status === "preparing" ||
-    status === "starting" ||
-    status === "running" ||
-    status === "waiting"
-  );
 }
 
 function StatusDot({
@@ -119,6 +100,11 @@ export function BotThreadDetailsSheet({
 }: BotThreadDetailsSheetProps) {
   const gt = useGT();
   const m = useMessages();
+  const model = useBotModel(
+    environmentId,
+    bot.profile.workspaceProjectId,
+    bot.profile.defaultModelSelection,
+  );
   const aggregatedBots = useAtomValue(botClients.aggregated);
   const allShells = useAtomValue(environmentThreadShells.liveNavigationThreadShellsAtom);
   const { environments } = useEnvironments();
@@ -230,11 +216,36 @@ export function BotThreadDetailsSheet({
   )[0];
   const homeThreadId = activeDirectBinding?.threadId ?? oldestNativeHome?.id ?? null;
   const botConversations = [...rawConversations].sort((a, b) => {
+    if (a.id === b.id) return 0;
+    if (a.id === threadId) return -1;
+    if (b.id === threadId) return 1;
     if (a.id === homeThreadId && b.id !== homeThreadId) return -1;
     if (b.id === homeThreadId && a.id !== homeThreadId) return 1;
     return Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
   });
 
+  function activityForTask(
+    task: ScopedBotProfile["codingTasks"][number] | ScopedBotProfile["collaborations"][number],
+    target: EnvironmentId,
+    context: string | null,
+    fallback?: string,
+  ): ActivityRow {
+    const id = `${target}:${task.childThreadId}`;
+    const shell = shellByKey.get(id);
+    const latest = shell?.latestRun?.status;
+    return {
+      id,
+      title: shell?.title.trim() || task.title?.trim() || fallback || task.targetProjectId,
+      context,
+      updatedAt: shell?.updatedAt ?? task.updatedAt,
+      approval: shell?.hasPendingApprovals === true,
+      needsInput: task.awaitingInput || shell?.hasPendingUserInput === true,
+      status: latest === "failed" || (task.status === "running" && latest) ? latest : task.status,
+      onPress: () => closeThen(() => onOpenThread(target, task.childThreadId)),
+    };
+  }
+
+  const modelSummary = [model.label, ...model.controls.map((control) => control.value)].join(" · ");
   const connectedChannels = bot.channels.filter(
     (entry) => entry.status?.state === "connected",
   ).length;
@@ -296,9 +307,9 @@ export function BotThreadDetailsSheet({
           onScroll={handleScroll}
           scrollEventThrottle={16}
         >
-          <View className="w-full items-center gap-3 px-2 pt-1 pb-2">
+          <View className="w-full items-center gap-1 px-3 pt-1">
             <View className="items-center justify-center overflow-visible">
-              <BotAvatar avatar={bot.profile.avatar} interactive size={74} state={avatarState} />
+              <BotAvatar avatar={bot.profile.avatar} interactive size={68} state={avatarState} />
             </View>
             <View className="w-full items-center gap-1">
               <Text
@@ -309,36 +320,109 @@ export function BotThreadDetailsSheet({
               </Text>
               <View className="flex-row items-center justify-center gap-1.5">
                 <StatusDot tone={heroStatusTone} />
-                <Text textRole="footnote" className="text-center text-foreground-muted">
+                <Text
+                  textRole="footnote"
+                  numberOfLines={2}
+                  className="shrink text-center text-foreground-muted"
+                >
                   {heroStatusLabel}
                 </Text>
               </View>
             </View>
-            <View className="flex-row flex-wrap items-center justify-center gap-1.5">
-              <View className="rounded-full border border-border-subtle bg-grouped-card px-2.5 py-1">
-                <Text textRole="caption" className="font-t3-medium text-foreground-muted">
-                  {bot.profile.defaultModelSelection.model}
-                </Text>
-              </View>
-              <View className="rounded-full border border-border-subtle bg-grouped-card px-2.5 py-1">
-                <Text textRole="caption" className="font-t3-medium text-foreground-muted">
-                  {compactRuntimeModeLabel(gt, bot.profile.maxRuntimeMode)}
-                </Text>
-              </View>
-            </View>
+            <RowPressable
+              accessibilityRole="button"
+              accessibilityLabel={`${gt`Model and reasoning settings`}, ${modelSummary}`}
+              onPress={() => setEditBotOpen(true)}
+              className="min-h-[44px] max-w-full flex-row items-center gap-1.5 px-2"
+            >
+              <Text
+                textRole="footnote"
+                className="shrink text-center font-t3-medium text-foreground"
+                numberOfLines={2}
+              >
+                {modelSummary}
+              </Text>
+              <SymbolView
+                name="chevron.down"
+                size={12}
+                tintColorClassName="accent-icon"
+                weight="semibold"
+              />
+            </RowPressable>
           </View>
 
+          <BotActivitySection
+            title={gt`Conversations`}
+            creating={creatingConversation}
+            onCreate={() => void handleStartNewConversation()}
+            rows={botConversations.map((conv) => ({
+              id: conv.id,
+              title:
+                conv.title.trim() && conv.title !== bot.profile.name
+                  ? conv.title
+                  : conv.id === homeThreadId
+                    ? gt`Home`
+                    : gt`New topic`,
+              context:
+                conv.id === homeThreadId && conv.title.trim() && conv.title !== bot.profile.name
+                  ? gt`Home`
+                  : null,
+              updatedAt: conv.updatedAt,
+              current: conv.id === threadId,
+              approval: conv.hasPendingApprovals,
+              needsInput: conv.hasPendingUserInput,
+              status: conv.latestRun?.status,
+              onPress: () =>
+                closeThen(conv.id === threadId ? undefined : () => onSelectConversation(conv.id)),
+            }))}
+          />
+          <BotActivitySection
+            title={gt`Dispatched tasks`}
+            rows={bot.codingTasks.map((task) => {
+              const target = task.targetEnvironmentId ?? environmentId;
+              return activityForTask(
+                task,
+                target,
+                target === environmentId
+                  ? null
+                  : (task.targetEnvironmentLabel ?? envLabelById.get(target) ?? null),
+              );
+            })}
+          />
+          <BotActivitySection
+            title={gt`Collaborations`}
+            rows={bot.collaborations.map((collab) => {
+              const outbound = collab.direction === "outbound";
+              const peer = outbound
+                ? (collab.targetBotName ?? collab.targetBotId ?? gt`Bot`)
+                : (collab.callerName ?? collab.callerBotId ?? gt`Caller`);
+              return activityForTask(
+                collab,
+                collab.targetEnvironmentId,
+                outbound ? `→ ${peer}` : `← ${peer}`,
+                peer,
+              );
+            })}
+          />
+
           <ListSection title={gt`Host & channels`}>
-            <ListRowLayout
-              icon="desktopcomputer"
-              label={gt`Host machine`}
-              description={
-                dispatchTargetLabel
-                  ? gt`Dispatches coding tasks to ${{ machine: dispatchTargetLabel }}`
-                  : undefined
-              }
-              detail={hostLabel}
+            <ListRow
+              label={gt`Permission ceiling`}
+              detail={botRuntimeModeLabel(gt, bot.profile.maxRuntimeMode)}
+              onPress={() => setEditBotOpen(true)}
             />
+            <Separated>
+              <ListRowLayout
+                icon="desktopcomputer"
+                label={gt`Host machine`}
+                description={
+                  dispatchTargetLabel
+                    ? gt`Dispatches coding tasks to ${{ machine: dispatchTargetLabel }}`
+                    : undefined
+                }
+                detail={hostLabel}
+              />
+            </Separated>
             <Separated>
               <ListRow
                 icon="wifi"
@@ -385,203 +469,6 @@ export function BotThreadDetailsSheet({
                 </Separated>
               </>
             ) : null}
-          </ListSection>
-
-          {bot.collaborations.length > 0 ? (
-            <ListSection title={gt`Collaborations`}>
-              {bot.collaborations.slice(0, 8).map((collab, index) => {
-                const shell = shellByKey.get(
-                  `${collab.targetEnvironmentId}:${collab.childThreadId}`,
-                );
-                const needsAttention =
-                  collab.awaitingInput ||
-                  shell?.hasPendingApprovals === true ||
-                  shell?.hasPendingUserInput === true;
-                const isRunning = !needsAttention && collab.status === "running";
-                const isFailed = !needsAttention && !isRunning && collab.status === "failed";
-                const peerName =
-                  collab.direction === "outbound"
-                    ? (collab.targetBotName ?? collab.targetBotId ?? gt`Bot`)
-                    : (collab.callerName ?? collab.callerBotId ?? gt`Caller`);
-                const row = (
-                  <ListRow
-                    leading={
-                      needsAttention ? (
-                        <StatusDot tone="warning" />
-                      ) : isRunning ? (
-                        <StatusDot tone="info" />
-                      ) : isFailed ? (
-                        <StatusDot tone="danger" />
-                      ) : undefined
-                    }
-                    label={shell?.title ?? collab.title ?? peerName}
-                    description={
-                      collab.direction === "outbound" ? `→ ${peerName}` : `← ${peerName}`
-                    }
-                    detail={
-                      needsAttention
-                        ? gt`Approval`
-                        : isRunning
-                          ? gt`Running`
-                          : isFailed
-                            ? gt`Failed`
-                            : undefined
-                    }
-                    onPress={() => {
-                      closeThen(() =>
-                        onOpenThread(collab.targetEnvironmentId, collab.childThreadId),
-                      );
-                    }}
-                  />
-                );
-                return index > 0 ? (
-                  <Separated
-                    key={`${collab.direction}:${collab.targetEnvironmentId}:${collab.childThreadId}`}
-                  >
-                    {row}
-                  </Separated>
-                ) : (
-                  <View
-                    key={`${collab.direction}:${collab.targetEnvironmentId}:${collab.childThreadId}`}
-                  >
-                    {row}
-                  </View>
-                );
-              })}
-            </ListSection>
-          ) : null}
-
-          {bot.codingTasks.length > 0 ? (
-            <ListSection title={gt`Dispatched tasks`}>
-              {bot.codingTasks.slice(0, 8).map((task, index) => {
-                const targetEnv = task.targetEnvironmentId ?? environmentId;
-                const shell = shellByKey.get(`${targetEnv}:${task.childThreadId}`);
-                const needsAttention =
-                  task.awaitingInput ||
-                  shell?.hasPendingApprovals === true ||
-                  shell?.hasPendingUserInput === true;
-                const effectiveRunning =
-                  !needsAttention &&
-                  task.status === "running" &&
-                  shell?.latestRun?.status !== "completed" &&
-                  shell?.latestRun?.status !== "failed" &&
-                  shell?.latestRun?.status !== "cancelled" &&
-                  shell?.latestRun?.status !== "interrupted";
-                const effectiveFailed =
-                  !needsAttention &&
-                  !effectiveRunning &&
-                  (task.status === "failed" || shell?.latestRun?.status === "failed");
-                const remoteLabel =
-                  targetEnv !== environmentId
-                    ? (task.targetEnvironmentLabel ?? envLabelById.get(targetEnv) ?? null)
-                    : null;
-                const row = (
-                  <ListRow
-                    leading={
-                      needsAttention ? (
-                        <StatusDot tone="warning" />
-                      ) : effectiveRunning ? (
-                        <StatusDot tone="info" />
-                      ) : effectiveFailed ? (
-                        <StatusDot tone="danger" />
-                      ) : undefined
-                    }
-                    label={shell?.title ?? task.title ?? task.targetProjectId}
-                    description={remoteLabel ?? undefined}
-                    detail={
-                      needsAttention
-                        ? gt`Approval`
-                        : effectiveRunning
-                          ? gt`Running`
-                          : effectiveFailed
-                            ? gt`Failed`
-                            : undefined
-                    }
-                    onPress={() => {
-                      closeThen(() => onOpenThread(targetEnv, task.childThreadId));
-                    }}
-                  />
-                );
-                return index > 0 ? (
-                  <Separated key={task.childThreadId}>{row}</Separated>
-                ) : (
-                  <View key={task.childThreadId}>{row}</View>
-                );
-              })}
-            </ListSection>
-          ) : null}
-
-          <ListSection title={gt`Conversations`}>
-            {botConversations.map((conv, index) => {
-              const isCurrent = conv.id === threadId;
-              const isHome = conv.id === homeThreadId;
-              const convWaiting = conv.hasPendingApprovals || conv.hasPendingUserInput;
-              const convRunning = !convWaiting && isRunActive(conv.latestRun?.status);
-              const convFailed =
-                !convWaiting && !convRunning && conv.latestRun?.status === "failed";
-              const label =
-                conv.title.trim().length > 0 && conv.title !== bot.profile.name
-                  ? conv.title
-                  : conv.latestRun !== null
-                    ? bot.profile.name
-                    : gt`New topic`;
-              const row = (
-                <ListRow
-                  icon={
-                    convWaiting || convRunning || convFailed
-                      ? undefined
-                      : isHome
-                        ? "bubble.left.and.bubble.right"
-                        : "bubble.left"
-                  }
-                  leading={
-                    convWaiting ? (
-                      <StatusDot tone="warning" />
-                    ) : convRunning ? (
-                      <StatusDot tone="info" />
-                    ) : convFailed ? (
-                      <StatusDot tone="danger" />
-                    ) : undefined
-                  }
-                  label={label}
-                  detail={
-                    convWaiting
-                      ? gt`Approval`
-                      : convRunning
-                        ? gt`Running`
-                        : isHome
-                          ? gt`Home`
-                          : undefined
-                  }
-                  selected={isCurrent}
-                  onPress={() => {
-                    closeThen(!isCurrent ? () => onSelectConversation(conv.id) : undefined);
-                  }}
-                />
-              );
-              return index > 0 ? (
-                <Separated key={conv.id}>{row}</Separated>
-              ) : (
-                <View key={conv.id}>{row}</View>
-              );
-            })}
-            {botConversations.length > 0 ? (
-              <Separated>
-                <ListActionRow
-                  disabled={creatingConversation}
-                  icon="plus.bubble"
-                  label={gt`New topic`}
-                  onPress={() => void handleStartNewConversation()}
-                />
-              </Separated>
-            ) : (
-              <ListActionRow
-                disabled={creatingConversation}
-                icon="plus.bubble"
-                label={gt`New topic`}
-                onPress={() => void handleStartNewConversation()}
-              />
-            )}
           </ListSection>
 
           <ListSection title={gt`Workspace files`}>
