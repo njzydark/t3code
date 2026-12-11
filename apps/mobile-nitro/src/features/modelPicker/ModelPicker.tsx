@@ -1,4 +1,9 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import {
+  botReasoningControls,
+  changeModelOption,
+  switchBotModel,
+} from "@t3tools/client-runtime/model-traits";
 import { rankModelPickerSearch } from "@t3tools/client-runtime/model-search";
 import { isReasoningSelect } from "@t3tools/client-runtime/model-traits";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -84,6 +89,7 @@ import { ProviderIcon } from "./ProviderIcon.tsx";
 type ThreadRef = { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
 export type DraftModelPickerTarget = {
   readonly kind: "draft";
+  readonly bot?: boolean;
   readonly environmentId: EnvironmentId;
   readonly projectId: ProjectId | null;
   readonly selection: ModelSelection | null;
@@ -209,11 +215,12 @@ type PickerActions = {
   readonly selectModel: (key: string) => void;
   readonly toggleLegacy: (providerKey: string) => void;
   readonly toggleFavorite: (option: ModelOption) => void;
-  readonly setOption: (id: string, value: string | boolean) => void;
+  readonly setOption: (id: string, value: string | boolean | undefined) => void;
   readonly setRuntimeMode: (mode: RuntimeMode) => void;
 };
 
 type OptionsState = {
+  readonly bot: boolean;
   readonly descriptors: ReadonlyArray<ProviderOptionDescriptor>;
   readonly selection: ModelSelection | null;
   readonly runtimeMode: RuntimeMode;
@@ -511,7 +518,28 @@ function OptionsCardView(props: { readonly state: OptionsState; readonly bottomI
   const runtimeTitle = m(msg({ context: "agent permission mode setting" })`Runtime`);
 
   const rows: Array<{ readonly key: string; readonly node: ReactNode }> = [];
-  for (const item of state.descriptors) {
+  if (state.bot) {
+    for (const control of botReasoningControls(state.descriptors, state.selection, m)) {
+      rows.push({
+        key: control.id,
+        node: (
+          <OptionMenuRow
+            label={control.title}
+            value={control.value}
+            items={control.choices.map((choice, index) => ({
+              id: String(index),
+              title: choice.label,
+              on: choice.id === control.selected,
+            }))}
+            onSelect={(id) =>
+              actions?.current.setOption(control.id, control.choices[Number(id)]?.id)
+            }
+          />
+        ),
+      });
+    }
+  }
+  for (const item of state.bot ? [] : state.descriptors) {
     if (item.type === "select" && item.options.length > 0) {
       const selectedValue = getProviderOptionCurrentValue(item, state.selection) as
         | string
@@ -830,6 +858,7 @@ function ModelPickerContent() {
   const currentInVisibleRail =
     current !== null && visible.some((option) => option.key === current.key);
   const optionsSignature = [
+    draftTarget?.bot ? JSON.stringify(selection?.options ?? []) : "",
     current?.key ?? "",
     currentInVisibleRail ? "1" : "0",
     runtimeMode,
@@ -842,6 +871,7 @@ function ModelPickerContent() {
     !searching && sheetSize.height - insets.top - bottomInset >= PINNED_OPTIONS_MIN_HEIGHT;
 
   const optionsState: OptionsState = {
+    bot: draftTarget?.bot ?? false,
     descriptors,
     selection,
     runtimeMode,
