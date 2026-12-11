@@ -75,6 +75,7 @@ describe("aggregateBotSnapshots", () => {
       worktreePath: null,
       kind: "bot_collaboration",
       targetBotId: botB.id,
+      targetBotName: botB.name,
       callerName: "Commander",
       callerBotId: botA.id,
       callerEnvironmentId: envStudio,
@@ -99,6 +100,7 @@ describe("aggregateBotSnapshots", () => {
       worktreePath: null,
       kind: "bot_collaboration",
       targetBotId: botB.id,
+      targetBotName: botB.name,
       callerName: "Commander",
       callerBotId: botA.id,
       callerEnvironmentId: envStudio,
@@ -162,6 +164,7 @@ describe("aggregateBotSnapshots", () => {
       worktreePath: null,
       kind: "coding",
       targetBotId: null,
+      targetBotName: null,
       callerName: null,
       callerBotId: null,
       callerEnvironmentId: null,
@@ -195,5 +198,47 @@ describe("aggregateBotSnapshots", () => {
       crossProjectCodingTask.childThreadId,
     ]);
     expect(scoped.collaborations).toHaveLength(0);
+  });
+
+  it("preserves stored targetBotName for cross-machine collaborations even when target snapshot is absent", () => {
+    const envStudio = EnvironmentId.make("env:studio");
+    const envMacbook = EnvironmentId.make("env:macbook");
+    const botA = makeProfile("bot:commander", "Commander", "proj:bot-commander");
+    const remoteBotId = BotId.make("bot:b193316d-0f3b-4876-80ac-024730e8a52c");
+
+    const studioRecord: BotDispatchedThreadSummary = {
+      childThreadId: ThreadId.make("bot-collab:remote-only"),
+      botId: botA.id,
+      rootThreadId: ThreadId.make("th:studio-home"),
+      targetProjectId: ProjectId.make("bot:remote"),
+      targetEnvironmentId: envMacbook,
+      targetEnvironmentLabel: "MacBook Pro",
+      title: "Custom task title without arrow",
+      worktreePath: null,
+      kind: "bot_collaboration",
+      targetBotId: remoteBotId,
+      targetBotName: "T3Code Dev",
+      callerName: "Commander",
+      callerBotId: botA.id,
+      callerEnvironmentId: envStudio,
+      callerEnvironmentLabel: "M4 Mac Studio",
+      collaborationKind: "handoff",
+      awaitingInput: false,
+      hopDepth: 1,
+      status: "running",
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    const aggregated = aggregateBotSnapshots([
+      {
+        environmentId: envStudio,
+        environmentLabel: "M4 Mac Studio",
+        snapshot: emptySnapshot([botA], [studioRecord]),
+      },
+    ]);
+
+    const collab = aggregated.bots[0]?.collaborations[0];
+    expect(collab?.targetBotName).toBe("T3Code Dev");
   });
 });

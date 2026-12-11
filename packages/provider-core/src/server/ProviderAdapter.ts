@@ -669,6 +669,11 @@ export interface ProviderAdapterTurnInput {
     readonly text: string;
     /** ISO time the note was last set, so a resent note reads as earlier state, not news. */
     readonly updatedAt?: string;
+    /**
+     * Trust tier for providers that distinguish application instructions from external MCP data.
+     * Defaults to `"untrusted"` so external MCP app context never escalates to developer instructions.
+     */
+    readonly trust?: "application" | "untrusted";
   }>;
   /** The highest stored turn ordinal of a provider thread in an app thread, or 0. */
   readonly readLatestProviderTurnOrdinal?: (input: {
