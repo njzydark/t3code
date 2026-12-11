@@ -13,6 +13,7 @@ import {
 } from "@t3tools/client-runtime/bot-avatar";
 import type { BotAvatar as BotAvatarConfig } from "@t3tools/contracts";
 import { renderAvatarSvg } from "@winkfold/avatars/core";
+import { useGT } from "gt-react-native";
 import { useEffect, useId, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import Animated, {
@@ -95,6 +96,7 @@ function LivingBotAvatarNative({
   readonly interactive: boolean;
   readonly showAura: boolean | undefined;
 }) {
+  const gt = useGT();
   const reactId = useId();
   const uid = reactId.replace(/:/g, "");
   const resolved = resolveLivingAvatarInput(avatar);
@@ -661,6 +663,7 @@ function LivingBotAvatarNative({
     return (
       <Pressable
         accessibilityRole="button"
+        accessibilityLabel={gt`Tap avatar to poke`}
         onPress={handleBoop}
         style={{ width: size, height: size, position: "relative", overflow: "visible" }}
       >

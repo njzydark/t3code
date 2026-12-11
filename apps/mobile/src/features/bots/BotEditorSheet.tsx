@@ -1,4 +1,3 @@
-import { useAtomValue } from "@effect/atom-react";
 import { getLivingAvatarPalette, getStaticShapePath } from "@t3tools/bot-avatar";
 import {
   BOT_LIVING_PALETTES,
@@ -10,6 +9,7 @@ import {
   toEditableWinkfoldAvatar,
   type BotAvatarVisualState,
 } from "@t3tools/client-runtime/bot-avatar";
+import { changeModelOption, switchBotModel } from "@t3tools/client-runtime/model-traits";
 import {
   type BotLivingAvatar,
   type BotLivingShape,
@@ -19,11 +19,8 @@ import {
   type BotWinkfoldVariant,
   type EnvironmentId,
   type ModelSelection,
-  ProviderInstanceId,
   type RuntimeMode,
-  type ServerProvider,
 } from "@t3tools/contracts";
-import { createModelSelection } from "@t3tools/shared/model";
 import { PALETTES } from "@winkfold/avatars/core";
 import { useGT } from "gt-react-native";
 import { type ComponentProps, useState } from "react";
@@ -40,46 +37,19 @@ import { Menu } from "../../components/ui/Menu";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { Sheet } from "../../components/ui/Sheet";
 import { SheetScrollView } from "../../components/ui/SheetScrollView";
+import { groupByProvider } from "../../lib/modelOptions";
 import { botClients } from "../../state/bots";
 import { useEnvironments } from "../../state/environments";
 import { useLinkedEnvironments } from "../../state/peerLinks";
-import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { RUNTIME_MODE_CHOICES } from "../threads/thread-settings-options";
 import { BotAvatar } from "./BotAvatar";
+import { botRuntimeModeLabel, useBotModel } from "./useBotModel";
 
 const LOCAL_MACHINE_SENTINEL = "__local__";
-const EMPTY_PROVIDERS: ReadonlyArray<ServerProvider> = [];
 
 function Separated({ children }: { readonly children: React.ReactNode }) {
   return <View className="border-t border-border-subtle">{children}</View>;
-}
-
-function pickInitialModel(
-  providers: ReadonlyArray<ServerProvider>,
-  existing?: ModelSelection | null,
-): ModelSelection {
-  if (existing) return existing;
-  const preferred =
-    providers.find(
-      (entry) => entry.enabled && entry.instanceId !== "devReplay" && entry.models[0],
-    ) ??
-    providers.find((entry) => entry.enabled && entry.models[0]) ??
-    providers.find((entry) => entry.models[0]);
-  if (preferred?.models[0]) {
-    return createModelSelection(preferred.instanceId, preferred.models[0].slug);
-  }
-  return createModelSelection(ProviderInstanceId.make("codex"), "gpt-5.4");
-}
-
-function formatModelLabel(
-  selection: ModelSelection,
-  providers: ReadonlyArray<ServerProvider>,
-): string {
-  const provider = providers.find((entry) => entry.instanceId === selection.instanceId);
-  const model = provider?.models.find((entry) => entry.slug === selection.model);
-  const providerName = provider?.displayName ?? selection.instanceId;
-  const modelName = model?.name ?? selection.model;
-  return `${providerName} · ${modelName}`;
 }
 
 const PREVIEW_STATES: ReadonlyArray<BotAvatarVisualState> = [
@@ -199,33 +169,41 @@ export function BotEditorSheet({
   })();
 
   const [hostEnvironmentId, setHostEnvironmentId] = useState<EnvironmentId>(environmentId);
-  const providers =
-    useAtomValue(serverEnvironment.providersValueAtom(hostEnvironmentId)) ?? EMPTY_PROVIDERS;
   const linkedEnvironments = useLinkedEnvironments(hostEnvironmentId);
 
   const upsertProfile = useAtomCommand(botClients.upsertProfile, { reportFailure: false });
   const deleteProfile = useAtomCommand(botClients.deleteProfile, { reportFailure: false });
 
+  const [open, setOpen] = useState(true);
   const [saving, setSaving] = useState(false);
   const [name, setName] = useState(profile?.name ?? "");
-  const [avatar, setAvatar] = useState<BotLivingAvatar | BotWinkfoldAvatar>(() =>
+  const [initialAvatar] = useState<BotLivingAvatar | BotWinkfoldAvatar>(() =>
     profile?.avatar.kind === "winkfold"
       ? profile.avatar
       : toEditableLivingAvatar(profile?.avatar, profile?.name ?? "t3-bot"),
   );
+  const [avatar, setAvatar] = useState(initialAvatar);
   const [previewState, setPreviewState] = useState<BotAvatarVisualState>("idle");
   const [avatarExpanded, setAvatarExpanded] = useState(false);
   const [customModelSelection, setCustomModelSelection] = useState<{
     readonly environmentId: EnvironmentId;
     readonly selection: ModelSelection;
   } | null>(null);
-  const modelSelection =
-    customModelSelection !== null && customModelSelection.environmentId === hostEnvironmentId
+  const {
+    model: modelSelection,
+    current,
+    available,
+    label,
+    controls,
+  } = useBotModel(
+    hostEnvironmentId,
+    profile?.workspaceProjectId ?? null,
+    customModelSelection?.environmentId === hostEnvironmentId
       ? customModelSelection.selection
-      : pickInitialModel(
-          providers,
-          profile && hostEnvironmentId === environmentId ? profile.defaultModelSelection : null,
-        );
+      : (profile?.defaultModelSelection ?? null),
+  );
+  const selectModel = (selection: ModelSelection) =>
+    setCustomModelSelection({ environmentId: hostEnvironmentId, selection });
   const [maxRuntimeMode, setMaxRuntimeMode] = useState<RuntimeMode>(
     profile?.maxRuntimeMode ?? "full-access",
   );
@@ -239,33 +217,19 @@ export function BotEditorSheet({
     hostCandidates.find((entry) => entry.environmentId === hostEnvironmentId)?.label ??
     environmentLabel;
 
-  const enabledProviders = providers.filter((entry) => entry.enabled && entry.models.length > 0);
-  const modelMenuActions: ComponentProps<typeof Menu>["actions"] =
-    enabledProviders.length > 1
-      ? enabledProviders.map((provider) => ({
-          id: `provider:${provider.instanceId}`,
-          title: provider.displayName ?? provider.instanceId,
-          subactions: provider.models.map((model) => ({
-            id: `model:${provider.instanceId}::${model.slug}`,
-            title: model.name,
-            state:
-              modelSelection.instanceId === provider.instanceId &&
-              modelSelection.model === model.slug
-                ? ("on" as const)
-                : ("off" as const),
-          })),
-        }))
-      : enabledProviders.flatMap((provider) =>
-          provider.models.map((model) => ({
-            id: `model:${provider.instanceId}::${model.slug}`,
-            title: model.name,
-            state:
-              modelSelection.instanceId === provider.instanceId &&
-              modelSelection.model === model.slug
-                ? ("on" as const)
-                : ("off" as const),
-          })),
-        );
+  const groups = groupByProvider(available);
+  const modelMenuActions: ComponentProps<typeof Menu>["actions"] = groups.flatMap(
+    (group): ComponentProps<typeof Menu>["actions"] => {
+      const subactions = group.models.map((model) => ({
+        id: model.key,
+        title: model.subtitle ? `${model.label} · ${model.subtitle}` : model.label,
+        state: model === current ? ("on" as const) : ("off" as const),
+      }));
+      return groups.length === 1
+        ? subactions
+        : [{ id: group.providerKey, title: group.providerLabel, subactions }];
+    },
+  );
 
   const remoteMachines = (() => {
     const byId = new Map<EnvironmentId, string>();
@@ -303,7 +267,7 @@ export function BotEditorSheet({
 
   async function handleSave() {
     const trimmedName = name.trim();
-    if (!trimmedName || saving) return;
+    if (!trimmedName || saving || !modelSelection) return;
     setSaving(true);
     setErrorText(null);
     const res = await upsertProfile({
@@ -311,7 +275,7 @@ export function BotEditorSheet({
       input: {
         ...(profile ? { id: profile.id } : {}),
         name: trimmedName,
-        avatar,
+        ...(!profile || avatar !== initialAvatar ? { avatar } : {}),
         defaultModelSelection: modelSelection,
         maxRuntimeMode,
         dispatchPolicy: {
@@ -327,7 +291,7 @@ export function BotEditorSheet({
     });
     setSaving(false);
     if (res._tag === "Success") {
-      onClose();
+      setOpen(false);
     } else {
       setErrorText(gt`Failed to save bot configuration.`);
     }
@@ -379,9 +343,31 @@ export function BotEditorSheet({
     });
   }
 
+  const saveLabel = profile ? gt`Save changes` : gt`Create bot`;
+  const saveDisabled = !name.trim() || saving || !modelSelection;
+
   return (
-    <Sheet dismissDisabled={saving} onClose={onClose} title={profile ? gt`Edit bot` : gt`New bot`}>
-      <SheetScrollView className="flex-1" contentContainerClassName="gap-5 px-4 pt-4">
+    <Sheet
+      isOpen={open}
+      dismissDisabled={saving}
+      onClose={onClose}
+      title={profile ? gt`Edit bot` : gt`New bot`}
+      headerActions={[
+        {
+          accessibilityLabel: saveLabel,
+          icon: "checkmark",
+          disabled: saveDisabled,
+          onPress: () => void handleSave(),
+        },
+      ]}
+    >
+      <SheetScrollView
+        automaticallyAdjustKeyboardInsets
+        keyboardDismissMode="on-drag"
+        keyboardShouldPersistTaps="handled"
+        className="flex-1"
+        contentContainerClassName="gap-5 px-4 pt-4"
+      >
         {errorText ? (
           <View className="rounded-2xl bg-danger/12 px-4 py-3">
             <Text textRole="footnote" className="text-danger-foreground">
@@ -406,7 +392,7 @@ export function BotEditorSheet({
             />
             <Pressable
               accessibilityLabel={gt`Randomize avatar`}
-              className="size-10 items-center justify-center rounded-full bg-subtle active:opacity-70"
+              className="size-11 items-center justify-center rounded-full bg-subtle active:opacity-70"
               disabled={saving}
               onPress={handleRandomizeAvatar}
             >
@@ -660,34 +646,35 @@ export function BotEditorSheet({
               <Menu
                 actions={modelMenuActions}
                 onPressAction={({ nativeEvent }) => {
-                  const raw = nativeEvent.event;
-                  if (!raw.startsWith("model:")) return;
-                  const payload = raw.slice("model:".length);
-                  const sep = payload.indexOf("::");
-                  if (sep <= 0) return;
-                  const instanceId = ProviderInstanceId.make(payload.slice(0, sep));
-                  const model = payload.slice(sep + 2);
-                  setCustomModelSelection({
-                    environmentId: hostEnvironmentId,
-                    selection: createModelSelection(instanceId, model),
-                  });
+                  const next = available.find((entry) => entry.key === nativeEvent.event);
+                  if (next && modelSelection)
+                    selectModel(switchBotModel(modelSelection, next.selection, next.capabilities));
                 }}
               >
-                <ListRow
-                  label={gt`Model`}
-                  detail={formatModelLabel(modelSelection, providers)}
-                  onPress={() => {}}
-                />
+                <ListRow label={gt`Model`} description={label} onPress={() => {}} />
               </Menu>
             ) : (
-              <ListRow
-                label={gt`Model`}
-                detail={formatModelLabel(modelSelection, providers)}
-                disabled
-                onPress={() => {}}
-              />
+              <ListRow label={gt`Model`} description={label} disabled onPress={() => {}} />
             )}
           </View>
+          {controls.map((control) => (
+            <Separated key={control.id}>
+              <Menu
+                actions={control.choices.map((choice, index) => ({
+                  id: String(index),
+                  title: choice.label,
+                  state: choice.id === control.selected ? "on" : "off",
+                }))}
+                onPressAction={({ nativeEvent }) => {
+                  const choice = control.choices[Number(nativeEvent.event)];
+                  if (choice && modelSelection)
+                    selectModel(changeModelOption(modelSelection, control.id, choice.id));
+                }}
+              >
+                <ListRow label={control.title} detail={control.value} onPress={() => {}} />
+              </Menu>
+            </Separated>
+          ))}
 
           {remoteMachines.length > 0 ? (
             <Separated>
@@ -707,22 +694,23 @@ export function BotEditorSheet({
           ) : null}
 
           <Separated>
-            <View className="gap-2 px-4 py-3">
-              <Text textRole="footnote" className="text-foreground-muted">
-                {gt`Permission ceiling`}
-              </Text>
-              <SegmentedControl<RuntimeMode>
-                onSelect={setMaxRuntimeMode}
-                options={[
-                  { value: "approval-required", label: gt`Approval` },
-                  { value: "auto-accept-edits", label: gt`Auto` },
-                  { value: "full-access", label: gt`Full` },
-                ]}
-                selected={maxRuntimeMode}
-                size="compact"
-                variant="card"
+            <Menu
+              actions={RUNTIME_MODE_CHOICES.map(({ mode }) => ({
+                id: mode,
+                title: botRuntimeModeLabel(gt, mode),
+                state: mode === maxRuntimeMode ? "on" : "off",
+              }))}
+              onPressAction={({ nativeEvent }) => {
+                const choice = RUNTIME_MODE_CHOICES.find(({ mode }) => mode === nativeEvent.event);
+                if (choice) setMaxRuntimeMode(choice.mode);
+              }}
+            >
+              <ListRow
+                label={gt`Permission ceiling`}
+                detail={botRuntimeModeLabel(gt, maxRuntimeMode)}
+                onPress={() => {}}
               />
-            </View>
+            </Menu>
           </Separated>
         </ListSection>
 
@@ -742,14 +730,6 @@ export function BotEditorSheet({
             />
           </View>
         </ListSection>
-
-        <Button
-          disabled={!name.trim() || saving}
-          label={profile ? gt`Save changes` : gt`Create bot`}
-          loading={saving}
-          onPress={() => void handleSave()}
-          tone="primary"
-        />
 
         {profile ? (
           <ListSection>
@@ -781,7 +761,15 @@ export function BotEditorSheet({
               />
             )}
           </ListSection>
-        ) : null}
+        ) : (
+          <Button
+            disabled={saveDisabled}
+            label={saveLabel}
+            loading={saving}
+            onPress={() => void handleSave()}
+            tone="primary"
+          />
+        )}
       </SheetScrollView>
     </Sheet>
   );

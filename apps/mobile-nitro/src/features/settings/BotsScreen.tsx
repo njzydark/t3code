@@ -16,9 +16,10 @@ import {
   type BotProfile,
   type BotWinkfoldAvatar,
   type EnvironmentId,
-  ProviderInstanceId,
+  type ModelSelection,
   type RuntimeMode,
 } from "@t3tools/contracts";
+import { botReasoningControls } from "@t3tools/client-runtime/model-traits";
 import { AsyncResult } from "effect/reactivity";
 import { msg } from "gt-i18n";
 import { useState } from "react";
@@ -28,6 +29,13 @@ import { useMessages } from "../../i18n/messages.ts";
 import { openAppLink } from "../../navigation/rootNavigation.ts";
 import { botClients } from "../../state/bots.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
+import { serverEnvironment } from "../../state/server.ts";
+import { openModelPickerForDraft } from "../modelPicker/ModelPicker.tsx";
+import {
+  buildModelOptions,
+  findModelOption,
+  optionDescriptors,
+} from "../modelPicker/modelOptions.ts";
 import { Button } from "../../ui/Button.tsx";
 import { GroupedSection } from "../../ui/Grouped.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
@@ -72,11 +80,25 @@ function EnvironmentBots(props: { readonly target: SettingsTarget }) {
 
   const [editingBotId, setEditingBotId] = useState<BotId | null>(null);
   const [botName, setBotName] = useState("");
-  const [avatar, setAvatar] = useState<BotWinkfoldAvatar>(() =>
-    toEditableWinkfoldAvatar(undefined, "t3-bot"),
+  const [avatarDraft, setAvatar] = useState<BotWinkfoldAvatar | null>(null);
+  const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const editing = profiles.find((profile) => profile.id === editingBotId);
+  const avatar =
+    avatarDraft ?? toEditableWinkfoldAvatar(editing?.avatar, editing?.name ?? "t3-bot");
+  const projectId = editing?.workspaceProjectId ?? null;
+  const [selection, setSelection] = useState<ModelSelection | null>(null);
+  const models = buildModelOptions(config, selection, projectId);
+  const model =
+    selection ??
+    models.find((option) => option.selection.instanceId !== "devReplay" && !option.isLegacy)
+      ?.selection ??
+    models[0]?.selection;
+  const current = findModelOption(config, models, model ?? null);
+  const controls = botReasoningControls(
+    optionDescriptors(current, model ?? null),
+    model ?? null,
+    m,
   );
-  const [providerInstanceId, setProviderInstanceId] = useState("claude");
-  const [modelSlug, setModelSlug] = useState("claude-sonnet-4-5");
   const [maxRuntimeMode, setMaxRuntimeMode] = useState<RuntimeMode>("auto-accept-edits");
   const [systemPromptPrefix, setSystemPromptPrefix] = useState("");
   const [skillPolicy, setSkillPolicy] = useState<"inherit" | "allowlist">("inherit");
@@ -95,9 +117,8 @@ function EnvironmentBots(props: { readonly target: SettingsTarget }) {
   function loadBotIntoForm(profile: BotProfile) {
     setEditingBotId(profile.id);
     setBotName(profile.name);
-    setAvatar(toEditableWinkfoldAvatar(profile.avatar, profile.name));
-    setProviderInstanceId(profile.defaultModelSelection.instanceId);
-    setModelSlug(profile.defaultModelSelection.model);
+    setAvatar(null);
+    setSelection(profile.defaultModelSelection);
     setMaxRuntimeMode(profile.maxRuntimeMode);
     setSystemPromptPrefix(profile.systemPromptPrefix ?? "");
     setSkillPolicy(profile.tools.skillPolicy);
@@ -107,8 +128,10 @@ function EnvironmentBots(props: { readonly target: SettingsTarget }) {
 
   function resetBotForm() {
     setEditingBotId(null);
+    setSelection(null);
+    setMaxRuntimeMode("auto-accept-edits");
     setBotName("");
-    setAvatar(toEditableWinkfoldAvatar(undefined, "t3-bot"));
+    setAvatar(null);
     setSystemPromptPrefix("");
     setSkillPolicy("inherit");
     setAllowedSkillsText("");
@@ -130,7 +153,7 @@ function EnvironmentBots(props: { readonly target: SettingsTarget }) {
   }
 
   async function handleSaveBot() {
-    if (!botName.trim()) return;
+    if (!botName.trim() || !model) return;
     const allowedSkills = allowedSkillsText
       .split(",")
       .map((s) => s.trim())
@@ -143,17 +166,14 @@ function EnvironmentBots(props: { readonly target: SettingsTarget }) {
         input: {
           ...(editingBotId ? { id: editingBotId } : {}),
           name: botName.trim(),
-          avatar,
-          defaultModelSelection: {
-            instanceId: ProviderInstanceId.make(providerInstanceId.trim() || "claude"),
-            model: modelSlug.trim() || "claude-sonnet-4-5",
-          },
+          ...(!editingBotId || avatarDraft ? { avatar } : {}),
+          defaultModelSelection: model,
           maxRuntimeMode,
           systemPromptPrefix: systemPromptPrefix.trim() || null,
           tools: {
             skillPolicy,
             allowedSkills,
-            mcpServerOverrides: {},
+            mcpServerOverrides: editing?.tools.mcpServerOverrides ?? {},
           },
         },
       },
@@ -448,28 +468,35 @@ function EnvironmentBots(props: { readonly target: SettingsTarget }) {
               </Pressable>
             ))}
           </View>
-          <View
-            layout={{ paddingLeft: 12, paddingRight: 12, paddingTop: 6, paddingBottom: 6 }}
+          <Pressable
+            layout={{ padding: 12, gap: 4 }}
             style={inputBoxStyle}
+            onPress={() =>
+              openModelPickerForDraft({
+                environmentId,
+                projectId,
+                selection: model ?? null,
+                runtimeMode: maxRuntimeMode,
+                onSelectModel: setSelection,
+                onUpdateRuntimeMode: setMaxRuntimeMode,
+                bot: true,
+              })
+            }
           >
-            <TextInput
-              defaultValue={providerInstanceId}
-              onTextChanged={(change) => setProviderInstanceId(change.text)}
-              placeholder={m(msg("Provider instance (e.g. claude)"))}
-              layout={{ minHeight: 32 }}
-            />
-          </View>
-          <View
-            layout={{ paddingLeft: 12, paddingRight: 12, paddingTop: 6, paddingBottom: 6 }}
-            style={inputBoxStyle}
-          >
-            <TextInput
-              defaultValue={modelSlug}
-              onTextChanged={(change) => setModelSlug(change.text)}
-              placeholder={m(msg("Model slug"))}
-              layout={{ minHeight: 32 }}
-            />
-          </View>
+            <Text fontSize={16} color={theme.foreground}>
+              {m(msg("Model and reasoning settings"))}
+            </Text>
+            <Text fontSize={14} color={theme.secondary}>
+              {[
+                current?.providerLabel ?? model?.instanceId,
+                current?.label ?? model?.model,
+                ...controls.map((control) => control.value),
+                maxRuntimeMode,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </Text>
+          </Pressable>
           <View
             layout={{ paddingLeft: 12, paddingRight: 12, paddingTop: 6, paddingBottom: 6 }}
             style={inputBoxStyle}
@@ -534,7 +561,7 @@ function EnvironmentBots(props: { readonly target: SettingsTarget }) {
             <Button
               compact
               tone="primary"
-              disabled={!botName.trim()}
+              disabled={!botName.trim() || !model}
               label={editingBotId ? m(msg("Update bot")) : m(msg("Create bot"))}
               onPress={() => void handleSaveBot()}
             />
