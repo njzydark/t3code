@@ -1,8 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { BotId, EnvironmentId } from "@t3tools/contracts";
+import { BOT_RESULT_LABELS, botListActivity } from "@t3tools/client-runtime/state/bots";
+import type { BotId, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { useNavigation } from "@react-navigation/native";
-import { T, useGT, Var } from "gt-react-native";
-import { useState } from "react";
+import { T, useGT, useMessages, Var } from "gt-react-native";
+import { type ComponentProps, useState } from "react";
 import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -17,6 +18,7 @@ import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScroll
 import { Sheet } from "../../components/ui/Sheet";
 import { SheetScrollView } from "../../components/ui/SheetScrollView";
 import { useContentTopInset } from "../../components/ui/useBarInset";
+import { useRelativeTime } from "../../components/RelativeTime";
 import { botClients } from "../../state/bots";
 import { environmentThreadShells } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -25,6 +27,14 @@ import { useWorkspaceTabControls } from "../layout/workspace/WorkspaceTabsContex
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { openSettings } from "../settings/settings-navigation";
 import { BotAvatar } from "./BotAvatar";
+
+function BotResultRow({
+  completedAt,
+  ...props
+}: ComponentProps<typeof ListRow> & { completedAt: string }) {
+  const time = useRelativeTime(completedAt);
+  return <ListRow {...props} detail={time} />;
+}
 
 function Separated({ children }: { readonly children: React.ReactNode }) {
   return <View className="border-t border-border-subtle">{children}</View>;
@@ -36,6 +46,7 @@ function Separated({ children }: { readonly children: React.ReactNode }) {
  */
 export function BotHomeView(props: { readonly searchQuery?: string; readonly embedded?: boolean }) {
   const gt = useGT();
+  const m = useMessages();
   const insets = useSafeAreaInsets();
   const contentTopInset = useContentTopInset();
   const workspace = useWorkspaceTabControls();
@@ -43,6 +54,9 @@ export function BotHomeView(props: { readonly searchQuery?: string; readonly emb
   const selectDetail = useSelectWorkspaceDetail();
   const state = useAtomValue(botClients.aggregated);
   const allShells = useAtomValue(environmentThreadShells.liveNavigationThreadShellsAtom);
+  const shellByKey = new Map(
+    allShells.map((shell) => [`${shell.environmentId}:${shell.id}`, shell] as const),
+  );
   const envLabelById = useSavedEnvironmentLabels();
   const showHostLabel = new Set(state.bots.map((entry) => entry.environmentId)).size > 1;
 
@@ -87,14 +101,18 @@ export function BotHomeView(props: { readonly searchQuery?: string; readonly emb
     ? state.bots.filter((entry) => entry.environmentId === roomTargetEnvId)
     : [];
 
-  async function handleOpenBot(environmentId: EnvironmentId, botId: BotId) {
-    const res = await openMainThread({ environmentId, input: { botId } });
-    if (res._tag === "Success") {
-      selectDetail({
-        name: "Thread",
-        params: { environmentId, threadId: res.value.threadId },
-      });
+  async function handleOpenBot(
+    environmentId: EnvironmentId,
+    botId: BotId,
+    resultThreadId?: ThreadId,
+  ) {
+    let threadId = resultThreadId;
+    if (!threadId) {
+      const res = await openMainThread({ environmentId, input: { botId } });
+      if (res._tag !== "Success") return;
+      threadId = res.value.threadId;
     }
+    selectDetail({ name: "Thread", params: { environmentId, threadId } });
   }
 
   async function handleCreateRoom() {
@@ -328,53 +346,26 @@ export function BotHomeView(props: { readonly searchQuery?: string; readonly emb
                 <ListRowLayout label={gt`No matching bots`} disabled />
               ) : (
                 filteredBots.map((item, index) => {
-                  const bindingThreadIds = new Set(
-                    item.bindings.map((binding) => binding.threadId),
-                  );
-                  const botThreads = allShells.filter(
-                    (shell) =>
-                      shell.environmentId === item.environmentId &&
-                      !String(shell.id).startsWith("bot-room:") &&
-                      (shell.projectId === item.profile.workspaceProjectId ||
-                        bindingThreadIds.has(shell.id)),
-                  );
-                  const isBotThreadWorking = botThreads.some((shell) => {
-                    const runStatus = shell.latestRun?.status;
-                    return (
-                      runStatus === "queued" ||
-                      runStatus === "preparing" ||
-                      runStatus === "starting" ||
-                      runStatus === "running" ||
-                      runStatus === "waiting"
-                    );
-                  });
-                  const threadAlertCount = botThreads.filter(
-                    (shell) => shell.hasPendingApprovals || shell.hasPendingUserInput,
-                  ).length;
-                  const runningTasks =
-                    item.codingTasks.filter((task) => task.status === "running").length +
-                    item.collaborations.filter((collab) => collab.status === "running").length;
+                  const {
+                    avatarState,
+                    approvals,
+                    alertCount,
+                    working: isBotThreadWorking,
+                    runningTasks,
+                    result,
+                  } = botListActivity(item, allShells, shellByKey);
                   const onlineChannels = item.channels.filter(
                     (ch) => ch.status?.state === "connected",
                   ).length;
-                  const awaitingTaskCount = item.codingTasks.filter(
-                    (task) => task.awaitingInput,
-                  ).length;
-                  const awaitingCollabCount = item.collaborations.filter(
-                    (collab) => collab.awaitingInput,
-                  ).length;
-                  const alertCount =
-                    threadAlertCount +
-                    item.pendingPairings.length +
-                    item.pendingEscalations.length +
-                    awaitingTaskCount +
-                    awaitingCollabCount;
                   const hostLabel = showHostLabel
                     ? envLabelById.get(item.environmentId)
                     : undefined;
-                  const statusText =
-                    alertCount > 0
-                      ? gt`Needs approval`
+                  const statusText = result
+                    ? m(BOT_RESULT_LABELS[result.status])
+                    : alertCount > 0
+                      ? approvals
+                        ? gt`Needs approval`
+                        : gt`Needs attention`
                       : isBotThreadWorking
                         ? gt`Working…`
                         : runningTasks > 0
@@ -383,36 +374,26 @@ export function BotHomeView(props: { readonly searchQuery?: string; readonly emb
                             ? gt`${{ online: onlineChannels }}/${{ total: item.channels.length }} online`
                             : item.profile.defaultModelSelection.model;
                   const description = hostLabel ? `${hostLabel} · ${statusText}` : statusText;
-                  const row = (
-                    <ListRow
-                      leading={
-                        <BotAvatar
-                          avatar={item.profile.avatar}
-                          size={28}
-                          state={
-                            !item.profile.enabled
-                              ? "sleep"
-                              : alertCount > 0
-                                ? "alert"
-                                : isBotThreadWorking
-                                  ? "thinking"
-                                  : runningTasks > 0
-                                    ? "working"
-                                    : "idle"
-                          }
-                        />
-                      }
-                      label={item.profile.name}
-                      description={description}
-                      detail={
-                        alertCount > 0
-                          ? String(alertCount)
-                          : runningTasks > 0
-                            ? String(runningTasks)
-                            : undefined
-                      }
-                      onPress={() => void handleOpenBot(item.environmentId, item.profile.id)}
-                    />
+                  const rowProps = {
+                    label: item.profile.name,
+                    description,
+                    onPress: () =>
+                      void handleOpenBot(item.environmentId, item.profile.id, result?.threadId),
+                    leading: (
+                      <BotAvatar
+                        avatar={item.profile.avatar}
+                        size={28}
+                        state={avatarState}
+                        celebrateOnIdle={false}
+                        showAura={avatarState !== "done"}
+                      />
+                    ),
+                  };
+                  const count = alertCount || runningTasks;
+                  const row = result ? (
+                    <BotResultRow {...rowProps} completedAt={result.completedAt} />
+                  ) : (
+                    <ListRow {...rowProps} detail={count ? String(count) : undefined} />
                   );
                   return index > 0 ? (
                     <Separated key={`${item.environmentId}:${item.profile.id}`}>{row}</Separated>

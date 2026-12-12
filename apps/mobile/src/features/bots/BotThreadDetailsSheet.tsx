@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import type { BotAvatarVisualState } from "@t3tools/client-runtime/bot-avatar";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
+  getBotConversations,
   botScopedKey,
   mergeBotWorkspaceFileList,
   type ScopedBotProfile,
@@ -192,30 +193,14 @@ export function BotThreadDetailsSheet({
     allShells.map((shell) => [`${shell.environmentId}:${shell.id}`, shell] as const),
   );
   const activeChannelBadge = aggregatedBots.threadBadges.get(botScopedKey(environmentId, threadId));
-  const bindingByThreadId = new Map(bot.bindings.map((binding) => [binding.threadId, binding]));
   const activeDirectBinding =
     bot.bindings.find((binding) => binding.chatKind === "direct") ?? bot.bindings[0] ?? null;
-  const dispatchedChildIds = new Set([
-    ...bot.codingTasks.map((task) => task.childThreadId),
-    ...bot.collaborations.map((collab) => collab.childThreadId),
-  ]);
-
-  const rawConversations = allShells.filter(
-    (shell) =>
-      shell.environmentId === environmentId &&
-      shell.projectId === bot.profile.workspaceProjectId &&
-      shell.deletedAt === null &&
-      shell.lineage.parentThreadId === null &&
-      !String(shell.id).startsWith("bot-room:") &&
-      !String(shell.id).startsWith("bot-collab:") &&
-      !dispatchedChildIds.has(shell.id) &&
-      (shell.latestRun !== null || shell.id === threadId || bindingByThreadId.has(shell.id)),
-  );
+  const rawConversations = getBotConversations(bot, allShells, threadId);
   const oldestNativeHome = [...rawConversations].sort(
-    (a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt),
+    ({ shell: a }, { shell: b }) => Date.parse(a.createdAt) - Date.parse(b.createdAt),
   )[0];
-  const homeThreadId = activeDirectBinding?.threadId ?? oldestNativeHome?.id ?? null;
-  const botConversations = [...rawConversations].sort((a, b) => {
+  const homeThreadId = activeDirectBinding?.threadId ?? oldestNativeHome?.shell.id ?? null;
+  const botConversations = [...rawConversations].sort(({ shell: a }, { shell: b }) => {
     if (a.id === b.id) return 0;
     if (a.id === threadId) return -1;
     if (b.id === threadId) return 1;
@@ -232,7 +217,7 @@ export function BotThreadDetailsSheet({
   ): ActivityRow {
     const id = `${target}:${task.childThreadId}`;
     const shell = shellByKey.get(id);
-    const latest = shell?.latestRun?.status;
+
     return {
       id,
       title: shell?.title.trim() || task.title?.trim() || fallback || task.targetProjectId,
@@ -240,7 +225,7 @@ export function BotThreadDetailsSheet({
       updatedAt: shell?.updatedAt ?? task.updatedAt,
       approval: shell?.hasPendingApprovals === true,
       needsInput: task.awaitingInput || shell?.hasPendingUserInput === true,
-      status: latest === "failed" || (task.status === "running" && latest) ? latest : task.status,
+      status: task.status,
       onPress: () => closeThen(() => onOpenThread(target, task.childThreadId)),
     };
   }
@@ -355,7 +340,7 @@ export function BotThreadDetailsSheet({
             title={gt`Conversations`}
             creating={creatingConversation}
             onCreate={() => void handleStartNewConversation()}
-            rows={botConversations.map((conv) => ({
+            rows={botConversations.map(({ shell: conv, result, status }) => ({
               id: conv.id,
               title:
                 conv.title.trim() && conv.title !== bot.profile.name
@@ -367,11 +352,10 @@ export function BotThreadDetailsSheet({
                 conv.id === homeThreadId && conv.title.trim() && conv.title !== bot.profile.name
                   ? gt`Home`
                   : null,
-              updatedAt: conv.updatedAt,
+              updatedAt: result?.completedAt ?? conv.updatedAt,
               current: conv.id === threadId,
-              approval: conv.hasPendingApprovals,
-              needsInput: conv.hasPendingUserInput,
-              status: conv.latestRun?.status,
+              unread: result !== null,
+              status,
               onPress: () =>
                 closeThen(conv.id === threadId ? undefined : () => onSelectConversation(conv.id)),
             }))}

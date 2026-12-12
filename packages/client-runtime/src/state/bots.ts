@@ -24,9 +24,13 @@ import {
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
+import { msg } from "gt-i18n";
 
+import type { BotAvatarVisualState } from "../botAvatar.ts";
 import type { ConnectionCatalogEntry } from "../connection/catalog.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
+import type { EnvironmentThreadShell } from "./models.ts";
+import { hasUnseenCompletion, resolveThreadListStatus } from "./threadStatus.ts";
 import { createEnvironmentSessionAtoms } from "./session.ts";
 import {
   createEnvironmentRpcCommand,
@@ -74,6 +78,136 @@ export interface ScopedBotProfile {
   readonly dispatchedThreads: ReadonlyArray<BotDispatchedThreadSummary>;
   readonly pendingPairings: ReadonlyArray<BotPairingRequest>;
   readonly pendingEscalations: ReadonlyArray<BotEscalationRequest>;
+}
+
+export const BOT_RESULT_LABELS = {
+  completed: msg("Completed · Unread"),
+  failed: msg("Failed"),
+  cancelled: msg("Cancelled"),
+  interrupted: msg("Interrupted"),
+};
+
+function botThreadStatus(shell: EnvironmentThreadShell) {
+  const status = resolveThreadListStatus(shell);
+  if (status === "approval" || status === "input" || status === "request") return status;
+  if (status === "failed" || status === "limited") return "failed";
+  if (status !== "ready") return "running";
+  const run = shell.latestRun?.status;
+  if (run === "queued" || run === "preparing" || run === "starting" || run === "waiting")
+    return "running";
+  return run;
+}
+
+export function getBotConversations(
+  bot: ScopedBotProfile,
+  shells: readonly EnvironmentThreadShell[],
+  currentThreadId?: ThreadId,
+) {
+  const bound = new Set(bot.bindings.map((binding) => binding.threadId));
+  const children = new Set<ThreadId>();
+  const pending = new Set<ThreadId>();
+  for (const task of bot.dispatchedThreads) {
+    if ((task.targetEnvironmentId ?? bot.environmentId) === bot.environmentId)
+      children.add(task.childThreadId);
+    if (
+      task.status === "running" &&
+      (task.callerEnvironmentId ?? bot.environmentId) === bot.environmentId
+    )
+      pending.add(task.rootThreadId);
+  }
+  return shells
+    .filter(
+      (shell) =>
+        shell.environmentId === bot.environmentId &&
+        (shell.projectId === bot.profile.workspaceProjectId || bound.has(shell.id)) &&
+        shell.deletedAt === null &&
+        shell.archivedAt === null &&
+        shell.lineage.parentThreadId === null &&
+        shell.delegatedFrom === null &&
+        !shell.id.startsWith("bot-room:") &&
+        !shell.id.startsWith("bot-collab:") &&
+        !children.has(shell.id) &&
+        (shell.latestRun !== null || shell.id === currentThreadId || bound.has(shell.id)),
+    )
+    .map((shell) => {
+      const run = botThreadStatus(shell);
+      // The dispatching turn can finish while the bot still owes a summary.
+      const status = run === "completed" && pending.has(shell.id) ? "running" : run;
+      const completedAt = shell.latestRun?.completedAt;
+      const result =
+        (status === "completed" ||
+          status === "failed" ||
+          status === "interrupted" ||
+          status === "cancelled") &&
+        shell.id !== currentThreadId &&
+        !!completedAt &&
+        !!shell.lastVisitedAt &&
+        Number.isFinite(Date.parse(shell.lastVisitedAt)) &&
+        (status === "completed"
+          ? hasUnseenCompletion(shell)
+          : Date.parse(completedAt) > Date.parse(shell.lastVisitedAt))
+          ? { threadId: shell.id, status, completedAt }
+          : null;
+      return { shell, status, result };
+    });
+}
+
+export function botListActivity(
+  bot: ScopedBotProfile,
+  shells: readonly EnvironmentThreadShell[],
+  shellByKey: ReadonlyMap<string, EnvironmentThreadShell>,
+) {
+  let approvals = bot.pendingPairings.length + bot.pendingEscalations.length;
+  let inputs = 0;
+  let working = false;
+  let runningTasks = 0;
+  const conversations = getBotConversations(bot, shells);
+  let result: (typeof conversations)[number]["result"] = null;
+
+  for (const task of bot.dispatchedThreads) {
+    const target = task.targetEnvironmentId ?? bot.environmentId;
+    const child = shellByKey.get(`${target}:${task.childThreadId}`);
+    const status = child && botThreadStatus(child);
+    if (status === "approval") approvals++;
+    else if (status === "input" || status === "request" || task.awaitingInput) inputs++;
+    // The child run can finish before its own delegates settle and the caller is woken.
+    if (task.status === "running" || status === "running") runningTasks++;
+  }
+
+  for (const { status, result: candidate } of conversations) {
+    if (status === "approval") approvals++;
+    else if (status === "input" || status === "request") inputs++;
+    else if (status === "running") working = true;
+    else if (
+      candidate &&
+      (!result || Date.parse(candidate.completedAt) > Date.parse(result.completedAt))
+    ) {
+      result = candidate;
+    }
+  }
+  const alertCount = approvals + inputs;
+  const living = bot.profile.avatar.kind === "living" || bot.profile.avatar.kind === "bloub";
+  const avatarState: BotAvatarVisualState = !bot.profile.enabled
+    ? "sleep"
+    : alertCount
+      ? "alert"
+      : working
+        ? "thinking"
+        : runningTasks
+          ? "working"
+          : result?.status === "failed"
+            ? "error"
+            : living && result?.status === "completed"
+              ? "done"
+              : "idle";
+  return {
+    avatarState,
+    approvals,
+    alertCount,
+    working,
+    runningTasks,
+    result: bot.profile.enabled && !alertCount && !working && !runningTasks ? result : null,
+  };
 }
 
 export interface BotThreadBadge {

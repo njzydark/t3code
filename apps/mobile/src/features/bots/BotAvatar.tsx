@@ -47,6 +47,7 @@ import { useControlTheme } from "../../components/ui/useControlTheme";
 interface BotAvatarProps {
   readonly avatar: BotAvatarConfig;
   readonly state?: BotAvatarVisualState;
+  readonly celebrateOnIdle?: boolean;
   readonly size?: number;
   readonly interactive?: boolean;
   readonly showAura?: boolean;
@@ -58,13 +59,16 @@ function isBusyState(state: BotAvatarVisualState): boolean {
   return state === "thinking" || state === "working";
 }
 
-function useEffectiveAvatarState(state: BotAvatarVisualState): BotAvatarVisualState {
+function useEffectiveAvatarState(
+  state: BotAvatarVisualState,
+  celebrateOnIdle: boolean,
+): BotAvatarVisualState {
   const [prevState, setPrevState] = useState<BotAvatarVisualState>(state);
   const [celebratingDone, setCelebratingDone] = useState(false);
 
   if (prevState !== state) {
     setPrevState(state);
-    if (isBusyState(prevState) && state === "idle") {
+    if (celebrateOnIdle && isBusyState(prevState) && state === "idle") {
       setCelebratingDone(true);
     } else if (state !== "idle") {
       setCelebratingDone(false);
@@ -324,13 +328,10 @@ function LivingBotAvatarNative({
           ),
         );
         rotateDeg.set(
-          withRepeat(
-            withSequence(
-              withTiming(4.5, { duration: 550, easing: easeInOut }),
-              withTiming(-4.5, { duration: 550, easing: easeInOut }),
-            ),
-            -1,
-            true,
+          withSequence(
+            withTiming(4.5, { duration: 550, easing: easeInOut }),
+            withTiming(-4.5, { duration: 550, easing: easeInOut }),
+            withSpring(0, { stiffness: 200, damping: 16 }),
           ),
         );
         break;
@@ -782,11 +783,12 @@ function WinkfoldBotAvatarNative({
 export function BotAvatar({
   avatar,
   state = "idle",
+  celebrateOnIdle = true,
   size = 32,
   interactive = false,
   showAura,
 }: BotAvatarProps) {
-  const effectiveState = useEffectiveAvatarState(state);
+  const effectiveState = useEffectiveAvatarState(state, celebrateOnIdle);
 
   if (avatar.kind === "living" || avatar.kind === "bloub") {
     return (
