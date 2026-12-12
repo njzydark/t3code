@@ -1,8 +1,11 @@
+import { useAtomValue } from "@effect/atom-react";
 import { useGT, useMessages } from "gt-react-native";
 import { useRef } from "react";
 import type { SearchBarCommands } from "react-native-screens";
 
 import { NativeStackScreenOptions } from "../../../native/StackHeader";
+import { mobileWorkspaceModeAtom } from "../../../state/bots";
+import { useBotHomeActions } from "../../bots/useBotHomeActions";
 import { useHardwareKeyboardCommand } from "../../keyboard/hardwareKeyboardCommands";
 import { getConnectionAwareBrandHeaderOptions } from "./brand-header-options";
 import { createWorkspaceListHeaderItems } from "./workspace-list-header-items";
@@ -22,6 +25,8 @@ function SidebarColumnHeader(
   },
 ) {
   const gt = useGT();
+  const workspaceMode = useAtomValue(mobileWorkspaceModeAtom);
+  const botHome = useBotHomeActions(workspaceMode === "bot");
   const m = useMessages();
   const { search, sidebar } = props;
   const searchBarRef = useRef<SearchBarCommands>(null);
@@ -48,6 +53,7 @@ function SidebarColumnHeader(
     return true;
   });
   const items = createWorkspaceListHeaderItems({
+    botActions: botHome?.actions,
     filter: {
       accessibilityLabel: gt`Filter threads`,
       icon: workspaceListFilterIcon(props.filter.customized),
@@ -70,33 +76,36 @@ function SidebarColumnHeader(
   });
 
   return (
-    <NativeStackScreenOptions
-      optionsVersion={[items, sidebar.width]}
-      options={{
-        ...getConnectionAwareBrandHeaderOptions({
-          headerWidth: sidebar.width,
-          trailingItemCount: items.length,
-          onOpenEnvironments: props.onOpenEnvironments,
-          fallbackTitleStyle: { fontSize: 18, fontWeight: "800" },
-          resolve: m,
-        }),
-        headerSearchBarOptions: {
-          ref: searchBarRef,
-          autoCapitalize: "none",
-          hideNavigationBar: false,
-          hideWhenScrolling: false,
-          obscureBackground: false,
-          placeholder: search.placeholder,
-          placement: "stacked",
-          onCancelButtonPress: () => {
-            searchHistory.remember(search.value);
-            search.onChangeText("");
+    <>
+      <NativeStackScreenOptions
+        optionsVersion={[items, sidebar.width]}
+        options={{
+          ...getConnectionAwareBrandHeaderOptions({
+            headerWidth: sidebar.width,
+            trailingItemCount: items.length,
+            onOpenEnvironments: props.onOpenEnvironments,
+            fallbackTitleStyle: { fontSize: 18, fontWeight: "800" },
+            resolve: m,
+          }),
+          headerSearchBarOptions: {
+            ref: searchBarRef,
+            autoCapitalize: "none",
+            hideNavigationBar: false,
+            hideWhenScrolling: false,
+            obscureBackground: false,
+            placeholder: search.placeholder,
+            placement: "stacked",
+            onCancelButtonPress: () => {
+              searchHistory.remember(search.value);
+              search.onChangeText("");
+            },
+            onChangeText: (event) => search.onChangeText(event.nativeEvent.text),
+            onSearchButtonPress: () => searchHistory.remember(search.value),
           },
-          onChangeText: (event) => search.onChangeText(event.nativeEvent.text),
-          onSearchButtonPress: () => searchHistory.remember(search.value),
-        },
-        unstable_headerRightItems: () => items,
-      }}
-    />
+          unstable_headerRightItems: () => items,
+        }}
+      />
+      {botHome?.sheet}
+    </>
   );
 }

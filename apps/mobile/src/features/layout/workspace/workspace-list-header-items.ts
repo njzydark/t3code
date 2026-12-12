@@ -35,6 +35,11 @@ function toNativeHeaderMenuItems(items: ReadonlyArray<AppBarMenuItem>): NativeHe
 
 /** The sidebar column's bar items, as native header items so the title can size around them. */
 export function createWorkspaceListHeaderItems(input: {
+  readonly botActions?: ReadonlyArray<{
+    readonly icon: string;
+    readonly accessibilityLabel: string;
+    readonly onPress: () => void;
+  }>;
   readonly filter: {
     readonly accessibilityLabel: string;
     readonly icon: string;
@@ -46,17 +51,32 @@ export function createWorkspaceListHeaderItems(input: {
 }): NativeStackHeaderItem[] {
   const resolve = input.resolve ?? m;
   return [
-    withNativeGlassHeaderItem({
-      type: "menu",
-      axisBehavior: "horizontalOnly",
-      label: "",
-      accessibilityLabel: input.filter.accessibilityLabel,
-      icon: sfSymbolIcon(input.filter.icon),
-      menu: {
-        title: input.filter.title,
-        items: toNativeHeaderMenuItems(input.filter.items),
-      },
-    }),
+    ...(input.botActions?.map((action) =>
+      withNativeGlassHeaderItem({
+        type: "button",
+        axisBehavior: "horizontalOnly",
+        label: action.accessibilityLabel,
+        accessibilityLabel: action.accessibilityLabel,
+        icon: sfSymbolIcon(
+          action.icon === "gearshape" && input.onOpenSettings
+            ? "person.2.badge.gearshape"
+            : action.icon,
+        ),
+        onPress: action.onPress,
+      }),
+    ) ?? [
+      withNativeGlassHeaderItem({
+        type: "menu",
+        axisBehavior: "horizontalOnly",
+        label: "",
+        accessibilityLabel: input.filter.accessibilityLabel,
+        icon: sfSymbolIcon(input.filter.icon),
+        menu: {
+          title: input.filter.title,
+          items: toNativeHeaderMenuItems(input.filter.items),
+        },
+      }),
+    ]),
     ...(input.onOpenSettings
       ? [
           withNativeGlassHeaderItem({
