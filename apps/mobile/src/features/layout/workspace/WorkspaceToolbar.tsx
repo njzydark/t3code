@@ -244,9 +244,7 @@ export function WorkspaceToolbar(props: {
       ) : botHome ? (
         <Toolbar placement="right">
           {searchButton}
-          {botHome.actions.map((action) => (
-            <Toolbar.Button key={action.identifier} {...action} />
-          ))}
+          {createNativeHeaderMenu(botHome.menu)}
           {NATIVE_LIQUID_GLASS_SUPPORTED ? null : (
             <Toolbar.Button
               accessibilityLabel={searchLabel}

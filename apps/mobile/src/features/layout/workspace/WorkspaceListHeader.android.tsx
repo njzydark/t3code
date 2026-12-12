@@ -77,7 +77,6 @@ export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
     <>
       <AppBar
         title={botHome ? gt`T3 Bot` : "T3 Code"}
-        actions={botHome?.actions}
         titleContent={
           <WorkspaceBrandTitle
             accessibilityLabel={props.accessibilityLabel}
@@ -97,26 +96,28 @@ export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
           onClear: () => searchHistory.remember(search.value),
         }}
         menus={
-          !botHome && connectionState.hasConnections
-            ? [
-                {
-                  title: gt`Filter threads`,
-                  icon: workspaceListFilterIcon(props.filter.customized),
-                  items: [
-                    ...props.filter.items,
-                    ...(searchHistory.menu
-                      ? [
-                          {
-                            id: "search-history",
-                            title: searchHistory.menu.title,
-                            items: searchHistory.menu.items,
-                          },
-                        ]
-                      : []),
-                  ],
-                },
-              ]
-            : undefined
+          botHome
+            ? [botHome.menu]
+            : connectionState.hasConnections
+              ? [
+                  {
+                    title: gt`Filter threads`,
+                    icon: workspaceListFilterIcon(props.filter.customized),
+                    items: [
+                      ...props.filter.items,
+                      ...(searchHistory.menu
+                        ? [
+                            {
+                              id: "search-history",
+                              title: searchHistory.menu.title,
+                              items: searchHistory.menu.items,
+                            },
+                          ]
+                        : []),
+                    ],
+                  },
+                ]
+              : undefined
         }
       />
       {botHome?.sheet}

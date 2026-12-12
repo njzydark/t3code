@@ -61,7 +61,7 @@ function convertIcon(
   return icon;
 }
 
-function convertMenu(menu: MenuInput, id: string): StackHeaderMenuIOS {
+function convertMenu(menu: MenuInput, id: string, showSubmenuIcons = false): StackHeaderMenuIOS {
   const children = menu.items.flatMap<StackHeaderMenuElementIOS>((item, index) => {
     if ("hidden" in item && item.hidden) return [];
     const childId = `${id}:${index}`;
@@ -70,6 +70,7 @@ function convertMenu(menu: MenuInput, id: string): StackHeaderMenuIOS {
         {
           ...convertMenu({ items: item.items }, childId),
           title: "label" in item ? item.label : item.title,
+          icon: showSubmenuIcons && "icon" in item ? convertIcon(item.icon) : undefined,
           displayInline:
             "inline" in item
               ? item.inline
@@ -124,7 +125,13 @@ function convertItems(items: NativeStackHeaderItem[], prefix: string): HeaderIte
           title: item.label || item.accessibilityLabel || undefined,
           axisBehavior: item.axisBehavior,
           icon: convertIcon(item.icon),
-          menu: item.disabled ? undefined : convertMenu(item.menu, `${id}:menu`),
+          menu: item.disabled
+            ? undefined
+            : convertMenu(
+                item.menu,
+                `${id}:menu`,
+                item.icon?.type === "sfSymbol" && item.icon.name === "plus",
+              ),
           disabled: item.disabled,
           variant: item.variant,
           tintColor: item.tintColor,

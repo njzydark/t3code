@@ -53,8 +53,7 @@ function SidebarColumnHeader(
     return true;
   });
   const items = createWorkspaceListHeaderItems({
-    botActions: botHome?.actions,
-    filter: {
+    menu: botHome?.menu ?? {
       accessibilityLabel: gt`Filter threads`,
       icon: workspaceListFilterIcon(props.filter.customized),
       title: gt`Thread list options`,
@@ -71,7 +70,7 @@ function SidebarColumnHeader(
           : []),
       ],
     },
-    onOpenSettings: props.onOpenSettings,
+    onOpenSettings: botHome ? undefined : props.onOpenSettings,
     resolve: m,
   });
 
