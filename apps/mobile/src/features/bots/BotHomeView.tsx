@@ -1,6 +1,5 @@
-import { useAtomValue } from "@effect/atom-react";
 import { BOT_RESULT_LABELS, botListActivity } from "@t3tools/client-runtime/state/bots";
-import type { BotId, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { BotId, BotProfile, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { useIsFocused, useNavigation } from "@react-navigation/native";
 import { msg, T, useGT, useMessages, Var } from "gt-react-native";
 import { useLayoutEffect, useReducer, useState, type ComponentProps, type ReactNode } from "react";
@@ -9,6 +8,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import { usePaneRole } from "../../components/ui/Pane";
+import { useAtomValueWhileVisible } from "../home/home-route-visibility";
+import { useStableCallback } from "../../lib/useStableCallback";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { RowPressable } from "../../components/ui/RowPressable";
 import { ListSection } from "../../components/ui/ListSection";
@@ -94,6 +96,41 @@ function BotResultRow({
   return <ConversationRow {...props} detail={time} />;
 }
 
+function BotRow(props: {
+  readonly section: ComponentProps<typeof ConversationRow>["section"];
+  readonly environmentId: EnvironmentId;
+  readonly profile: BotProfile;
+  readonly separated: boolean;
+  readonly description: string;
+  readonly avatarState: ReturnType<typeof botListActivity>["avatarState"];
+  readonly count: number;
+  readonly completedAt: string | undefined;
+  readonly threadId: ThreadId | undefined;
+  readonly onOpen: (environmentId: EnvironmentId, botId: BotId, threadId?: ThreadId) => void;
+}) {
+  const { onOpen } = props;
+  const row = {
+    section: props.section,
+    label: props.profile.name,
+    separated: props.separated,
+    description: props.description,
+    onPress: () => onOpen(props.environmentId, props.profile.id, props.threadId),
+    leading: (
+      <BotAvatar
+        avatar={props.profile.avatar}
+        size={48}
+        state={props.avatarState}
+        celebrateOnIdle={false}
+      />
+    ),
+  };
+  return props.completedAt ? (
+    <BotResultRow {...row} completedAt={props.completedAt} />
+  ) : (
+    <ConversationRow {...row} detail={props.count ? String(props.count) : undefined} />
+  );
+}
+
 function Separated({ children }: { readonly children: ReactNode }) {
   return <View className="border-t border-border-subtle">{children}</View>;
 }
@@ -106,7 +143,6 @@ export function BotHomeView(props: {
   readonly searchQuery?: string;
   readonly embedded?: boolean;
   readonly visible?: boolean;
-  readonly sidebar?: boolean;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -120,20 +156,27 @@ export function BotHomeView(props: {
   const focused = useIsFocused();
   const active = useAppActive();
   const reduced = useReduceMotionEnabled();
-  const play = active && !reduced && (props.visible ?? true) && (props.sidebar || focused);
+  // The native iPad primary column stays visible when focus moves to the detail.
+  const sidebar = usePaneRole() === "sidebar";
+  const visible = (props.visible ?? true) && (sidebar || focused);
+  const play = active && !reduced && visible;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reconcile native playback after dispatch, including cancelled selections that never blur
   useLayoutEffect(() => {
     motion.setActive(play);
   });
 
   function selectDetail(detail: Parameters<typeof select>[0]) {
+    if (sidebar) return select(detail);
     // Selection starts loading cached Markdown synchronously, before Home blurs.
     motion.setActive(false);
     select(detail);
     reconcileSelection();
   }
-  const state = useAtomValue(botClients.aggregated);
-  const allShells = useAtomValue(environmentThreadShells.liveNavigationThreadShellsAtom);
+  const state = useAtomValueWhileVisible(botClients.aggregated, visible);
+  const allShells = useAtomValueWhileVisible(
+    environmentThreadShells.liveNavigationThreadShellsAtom,
+    visible,
+  );
   const shellByKey = new Map(
     allShells.map((shell) => [`${shell.environmentId}:${shell.id}`, shell] as const),
   );
@@ -162,19 +205,17 @@ export function BotHomeView(props: {
             entry.members.some((m) => m.name.toLowerCase().includes(normalizedQuery)),
         );
 
-  async function handleOpenBot(
-    environmentId: EnvironmentId,
-    botId: BotId,
-    resultThreadId?: ThreadId,
-  ) {
-    let threadId = resultThreadId;
-    if (!threadId) {
-      const res = await openMainThread({ environmentId, input: { botId } });
-      if (res._tag !== "Success") return;
-      threadId = res.value.threadId;
-    }
-    selectDetail({ name: "Thread", params: { environmentId, threadId } });
-  }
+  const handleOpenBot = useStableCallback(
+    async (environmentId: EnvironmentId, botId: BotId, resultThreadId?: ThreadId) => {
+      let threadId = resultThreadId;
+      if (!threadId) {
+        const res = await openMainThread({ environmentId, input: { botId } });
+        if (res._tag !== "Success") return;
+        threadId = res.value.threadId;
+      }
+      selectDetail({ name: "Thread", params: { environmentId, threadId } });
+    },
+  );
 
   const paddingTop =
     (props.embedded && Platform.OS === "android" ? contentTopInset : 0) +
@@ -430,31 +471,19 @@ export function BotHomeView(props: {
                               ? gt`${{ online: onlineChannels }}/${{ total: item.channels.length }} online`
                               : item.profile.defaultModelSelection.model;
               const description = hostLabel ? `${hostLabel} · ${statusText}` : statusText;
-              const rowProps = {
-                section: motion.bots,
-                label: item.profile.name,
-                separated: index > 0,
-                description,
-                onPress: () =>
-                  void handleOpenBot(item.environmentId, item.profile.id, result?.threadId),
-                leading: (
-                  <BotAvatar
-                    avatar={item.profile.avatar}
-                    size={48}
-                    state={avatarState}
-                    celebrateOnIdle={false}
-                  />
-                ),
-              };
-              const count = alertCount || runningTasks;
-              const key = `${item.environmentId}:${item.profile.id}`;
-              return result ? (
-                <BotResultRow key={key} {...rowProps} completedAt={result.completedAt} />
-              ) : (
-                <ConversationRow
-                  key={key}
-                  {...rowProps}
-                  detail={count ? String(count) : undefined}
+              return (
+                <BotRow
+                  key={`${item.environmentId}:${item.profile.id}`}
+                  section={motion.bots}
+                  profile={item.profile}
+                  environmentId={item.environmentId}
+                  separated={index > 0}
+                  description={description}
+                  avatarState={avatarState}
+                  count={alertCount || runningTasks}
+                  threadId={result?.threadId}
+                  completedAt={result?.completedAt}
+                  onOpen={handleOpenBot}
                 />
               );
             })}

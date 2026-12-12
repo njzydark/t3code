@@ -3660,6 +3660,24 @@ function PerfContentMark(props: { readonly probe: PerfProbe; readonly thread: st
   return null;
 }
 
+// LegendList invalidates every mounted row when extraData changes identity. Keep
+// the same token across layout commits, even when the compiler rebuilds the inputs.
+function createFeedExtraData() {
+  let previous: readonly unknown[] | undefined;
+  return (...inputs: readonly unknown[]) => {
+    const last = previous;
+    if (
+      last &&
+      last.length === inputs.length &&
+      inputs.every((value, i) => Object.is(value, last[i]))
+    ) {
+      return last;
+    }
+    previous = inputs;
+    return inputs;
+  };
+}
+
 export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const gt = useGT();
   const locale = useLocale();
@@ -4722,8 +4740,8 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     setupAnchorId: presentedFeed[setupAnchorIndex]?.id,
     setupFoldRowId,
     gapRowsKey,
-    gapLoading: gapSeamsByRow.size > 0 && historyLoading,
-  };
+    gapSeamsByRow.size > 0 && historyLoading,
+  );
   const onLoadGap = props.historyControls?.onLoadGap;
   const gapControls = (rowId: string | null) =>
     onLoadGap
@@ -5551,7 +5569,8 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
                 : `message:${entry.message.role}`;
             }}
             getFixedItemSize={getFixedItemSize}
-            drawDistance={500}
+            // Measure the visible Markdown first, then pre-render beyond the viewport.
+            drawDistance={settling ? 0 : 500}
             {...(retainedMediaRowId ? { alwaysRender: { keys: [retainedMediaRowId] } } : {})}
             keyboardShouldPersistTaps="always"
             keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "none"}

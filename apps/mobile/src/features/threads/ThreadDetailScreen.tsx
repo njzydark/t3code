@@ -77,6 +77,7 @@ import {
   type ApprovalResponder,
   type ThreadUserInputQuestion,
 } from "@t3tools/client-runtime/state/thread-requests";
+import { useStableCallback } from "../../lib/useStableCallback";
 import { useDeadlinePassed } from "../../lib/clock";
 import {
   BACKGROUND_WORK_STOP_RETRY_AFTER_MS,
@@ -1647,7 +1648,7 @@ function ThreadDetailBody(
     return messageId;
   };
 
-  const handleEditPendingMessage = async (message: QueuedThreadMessage) => {
+  const handleEditPendingMessage = useStableCallback(async (message: QueuedThreadMessage) => {
     if (pendingMessageEditBlocked) return;
     const scope = threadScope.current.signal;
     const edited = await settlePromise(() => editPendingThreadMessage(message));
@@ -1666,7 +1667,7 @@ function ThreadDetailBody(
     ) {
       composerEditorRef.current?.focus();
     }
-  };
+  });
 
   const collapseComposer = () => {
     composerEditorRef.current?.blur();
