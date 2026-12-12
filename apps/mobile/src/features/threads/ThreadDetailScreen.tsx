@@ -71,6 +71,7 @@ import {
   type ApprovalResponder,
   type ThreadUserInputQuestion,
 } from "@t3tools/client-runtime/state/thread-requests";
+import { useStableCallback } from "../../lib/useStableCallback";
 import { useDeadlinePassed } from "../../lib/clock";
 import {
   BACKGROUND_WORK_STOP_RETRY_AFTER_MS,
@@ -1462,7 +1463,7 @@ function ThreadDetailBody(
     return messageId;
   };
 
-  const handleEditPendingMessage = async (message: QueuedThreadMessage) => {
+  const handleEditPendingMessage = useStableCallback(async (message: QueuedThreadMessage) => {
     if (pendingMessageEditBlocked) return;
     const scope = threadScope.current.signal;
     const edited = await settlePromise(() => editPendingThreadMessage(message));
@@ -1481,7 +1482,7 @@ function ThreadDetailBody(
     ) {
       composerEditorRef.current?.focus();
     }
-  };
+  });
 
   const collapseComposer = () => {
     composerEditorRef.current?.blur();
@@ -1497,7 +1498,7 @@ function ThreadDetailBody(
       voiceInputSession.ownerKey === props.composerDraftKey &&
       voiceInputBlocksSubmission(voiceInputSession.controller.currentState)
     );
-  const handleCiteAssistantText = (citation: AssistantCitation) => {
+  const handleCiteAssistantText = useStableCallback((citation: AssistantCitation) => {
     if (!canCiteAssistantText || props.composerDraftKey === null) return;
     const target = captureComposerDraftInsertion(props.composerDraftKey);
     const prefix = target.start > 0 && !/\s/.test(target.text[target.start - 1]!) ? " " : "";
@@ -1512,9 +1513,9 @@ function ThreadDetailBody(
     }
     insertComposerDraftText(props.composerDraftKey, value, target);
     composerEditorRef.current?.focus();
-  };
+  });
 
-  const handleUseArtifactTemplate = (template: CodexArtifactTemplate) => {
+  const handleUseArtifactTemplate = useStableCallback((template: CodexArtifactTemplate) => {
     const draftMessage =
       props.composerDraftKey === null ? "" : getComposerDraftSnapshot(props.composerDraftKey).text;
     const nextDraft = appendCodexArtifactTemplateUsePrompt(draftMessage, template);
@@ -1523,7 +1524,7 @@ function ThreadDetailBody(
       composerEditorRef.current?.focus();
       composerEditorRef.current?.setSelection({ start: nextDraft.length, end: nextDraft.length });
     });
-  };
+  });
 
   const handleScrollToEnd = () => {
     void Haptics.selectionAsync();

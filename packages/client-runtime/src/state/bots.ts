@@ -64,7 +64,7 @@ export interface ScopedBotCollaboration {
 
 export interface ScopedBotProfile {
   readonly environmentId: EnvironmentId;
-  readonly profile: BotProfile;
+  readonly profile: BotSnapshot["profiles"][number];
   readonly channels: ReadonlyArray<{
     readonly channel: BotChannel;
     readonly status: BotChannelStatus | null;
@@ -96,6 +96,49 @@ function botThreadStatus(shell: EnvironmentThreadShell) {
   if (run === "queued" || run === "preparing" || run === "starting" || run === "waiting")
     return "running";
   return run;
+}
+
+// Older servers can return a group or a different user's DM from openMainThread.
+// A partial shell, on the other hand, can legitimately omit a settled home.
+export function canOpenBotMainThread(
+  bot: ScopedBotProfile,
+  threadId: ThreadId,
+  shell: EnvironmentThreadShell | null,
+) {
+  if (threadId.startsWith("bot-room:") || threadId.startsWith("bot-collab:")) return false;
+  if (
+    shell &&
+    (shell.environmentId !== bot.environmentId ||
+      shell.id !== threadId ||
+      shell.projectId !== bot.profile.workspaceProjectId ||
+      shell.deletedAt !== null ||
+      shell.archivedAt !== null ||
+      shell.lineage.parentThreadId !== null ||
+      shell.delegatedFrom !== null)
+  )
+    return false;
+  if (
+    bot.dispatchedThreads.some(
+      (task) =>
+        task.childThreadId === threadId &&
+        (task.targetEnvironmentId ?? bot.environmentId) === bot.environmentId,
+    )
+  )
+    return false;
+  return bot.bindings.every((binding) => {
+    if (binding.threadId !== threadId) return true;
+    const channel = bot.channels.find(({ channel }) => channel.id === binding.channelId)?.channel;
+    return (
+      binding.chatKind === "direct" &&
+      (binding.overrideProjectId === null ||
+        binding.overrideProjectId === bot.profile.workspaceProjectId) &&
+      binding.overrideEnvironmentId === null &&
+      channel &&
+      channel.config.kind !== "external_api" &&
+      channel.config.allowedUserIds.length > 0 &&
+      binding.conversationKey === `${channel.kind}:dm:${channel.config.allowedUserIds[0]}`
+    );
+  });
 }
 
 export function getBotConversations(

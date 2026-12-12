@@ -28,6 +28,7 @@ import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspace
 import { useSettingsEnvironmentMenu } from "../settings/components/SettingsEnvironmentFilterHeader";
 import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { useSettingsEnvironmentFilter } from "../settings/settings-environment-filter";
+import { useOpenBotThread } from "./useOpenBotThread";
 import { BotAvatar } from "./BotAvatar";
 import { BotEditorSheet } from "./BotEditorSheet";
 import { botRuntimeModeLabel } from "./useBotModel";
@@ -121,7 +122,6 @@ export function SettingsBotsRouteScreen() {
 
   const aggregated = useAtomValue(botClients.aggregated);
 
-  const openMainThread = useAtomCommand(botClients.openMainThread, { reportFailure: false });
   const resolvePairing = useAtomCommand(botClients.resolvePairing, { reportFailure: false });
   const resolveEscalation = useAtomCommand(botClients.resolveEscalation, { reportFailure: false });
 
@@ -175,15 +175,9 @@ export function SettingsBotsRouteScreen() {
     profile: entry.profile,
   }));
 
-  async function handleOpenBot(environmentId: EnvironmentId, profile: BotProfile) {
-    const res = await openMainThread({ environmentId, input: { botId: profile.id } });
-    if (res._tag === "Success") {
-      selectDetail({
-        name: "Thread",
-        params: { environmentId, threadId: res.value.threadId },
-      });
-    }
-  }
+  const { openBot } = useOpenBotThread((environmentId, threadId) => {
+    selectDetail({ name: "Thread", params: { environmentId, threadId } });
+  });
 
   const botsSectionTitle =
     selectedTargets.length === 1 && selectedTargets[0]
@@ -437,7 +431,7 @@ export function SettingsBotsRouteScreen() {
           environmentLabel={envLabelById.get(botSheet.environmentId)}
           key={`${botSheet.environmentId}:${botSheet.profile?.id ?? "new-bot"}`}
           onClose={() => setBotSheet({ open: false })}
-          onOpenChat={(envId, profile) => void handleOpenBot(envId, profile)}
+          onOpenChat={(envId, profile) => void openBot(envId, profile.id)}
           profile={botSheet.profile}
         />
       ) : null}

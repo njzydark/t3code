@@ -206,38 +206,13 @@ export function makeBotExecutionBridge(input: {
   });
 
   const findMainWorkspaceThread = Effect.fn("BotExecutionBridge.findMainWorkspaceThread")(
-    function* (workspaceProjectId: ProjectId, botId: BotId) {
-      const [candidates, collaborationChildIds] = yield* Effect.all([
-        projections
-          .listActiveThreads(workspaceProjectId)
-          .pipe(Effect.orElseSucceed(() => [] as const)),
-        store
-          .listCollaborationChildThreadIds(botId)
-          .pipe(Effect.orElseSucceed(() => new Set<ThreadId>())),
-      ]);
-      let earliestHome: {
-        readonly shell: NonNullable<Effect.Success<ReturnType<(typeof threads)["getThreadShell"]>>>;
-        readonly createdAt: string;
-      } | null = null;
-
-      for (const candidate of candidates) {
-        if (
-          collaborationChildIds.has(candidate.id) ||
-          String(candidate.id).startsWith("bot-room:") ||
-          String(candidate.id).startsWith("bot-collab:")
-        ) {
-          continue;
-        }
-        const shell = yield* threads
-          .getThreadShell(candidate.id)
-          .pipe(Effect.orElseSucceed(() => null));
-        if (!shell || shell.deletedAt !== null || shell.lineage.parentThreadId !== null) continue;
-        const createdAt = DateTime.formatIso(shell.createdAt);
-        if (earliestHome === null || createdAt < earliestHome.createdAt) {
-          earliestHome = { shell, createdAt };
-        }
-      }
-      return earliestHome?.shell ?? null;
+    function* (botId: BotId) {
+      const [profile] = yield* store.listProfilesWithMainThread(botId);
+      if (!profile?.mainThreadId) return null;
+      // An unbound sender must not attach to a different channel's existing DM.
+      const bound = yield* store.getActiveBindingByThread(profile.mainThreadId);
+      if (Option.isSome(bound)) return null;
+      return yield* threads.getThreadShell(profile.mainThreadId);
     },
   );
 
@@ -547,8 +522,10 @@ export function makeBotExecutionBridge(input: {
       !wantsFreshThread &&
       exec.target.chatKind === "direct" &&
       exec.senderTrust === "owner" &&
+      exec.channel.config.kind !== "external_api" &&
+      exec.conversationKey === `${exec.channel.kind}:dm:${exec.channel.config.allowedUserIds[0]}` &&
       projectId === ensuredWs.projectId
-        ? yield* findMainWorkspaceThread(ensuredWs.projectId, exec.profile.id)
+        ? yield* findMainWorkspaceThread(exec.profile.id).pipe(Effect.orElseSucceed(() => null))
         : null;
 
     const targetShell =
@@ -605,6 +582,7 @@ export function makeBotExecutionBridge(input: {
           lastActiveAt: nowIso,
         };
         yield* store.upsertBinding(binding).pipe(Effect.ignore);
+        if (binding.chatKind === "direct") yield* onSnapshotChanged();
       } else {
         if (Option.isSome(bindingOpt)) {
           yield* store.archiveBinding(bindingOpt.value.id).pipe(Effect.ignore);
@@ -637,6 +615,7 @@ export function makeBotExecutionBridge(input: {
     } else {
       if (Option.isSome(bindingOpt)) {
         yield* store.archiveBinding(bindingOpt.value.id).pipe(Effect.ignore);
+        if (bindingOpt.value.chatKind === "direct") yield* onSnapshotChanged();
       }
       const toolOverrides = yield* resolveBotToolOverrides(exec.profile, projectId);
       const launched = yield* withModeLimit(
@@ -2982,6 +2961,16 @@ export function makeBotExecutionBridge(input: {
   });
 
   const handleDomainEvent = Effect.fnUntraced(function* (event: OrchestrationV2DomainEvent) {
+    if (
+      (event.type === "thread.archived" ||
+        event.type === "thread.unarchived" ||
+        event.type === "thread.deleted") &&
+      (event.payload.projectId.startsWith("bot:") ||
+        event.payload.projectId.startsWith("project:bot:")) &&
+      event.payload.lineage.parentThreadId === null
+    ) {
+      yield* onSnapshotChanged();
+    }
     if (event.type === "thread.deleted") {
       yield* handleThreadDeleted(event.threadId);
       return;

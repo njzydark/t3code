@@ -29,6 +29,7 @@ import {
   BotRoomMessageStatus,
   BotSessionBinding,
   BotSessionPolicy,
+  type BotSnapshot,
   BotToolBinding,
   DEFAULT_BOT_DISPATCH_POLICY,
   EnvironmentId,
@@ -468,6 +469,9 @@ const toEscalation = (row: EscalationRow): StoredEscalation => ({
 export class BotStore extends Context.Service<
   BotStore,
   {
+    readonly listProfilesWithMainThread: (
+      botId?: BotId,
+    ) => Effect.Effect<BotSnapshot["profiles"], BotStoreError>;
     readonly listProfiles: () => Effect.Effect<ReadonlyArray<BotProfile>, BotStoreError>;
     readonly getProfile: (id: BotId) => Effect.Effect<Option.Option<BotProfile>, BotStoreError>;
     readonly upsertProfile: (profile: BotProfile) => Effect.Effect<BotProfile, BotStoreError>;
@@ -572,9 +576,6 @@ export class BotStore extends Context.Service<
       olderThanIso: string,
     ) => Effect.Effect<ReadonlyArray<StoredDispatchedThread>, BotStoreError>;
     readonly countRunningForTargetBot: (targetBotId: BotId) => Effect.Effect<number, BotStoreError>;
-    readonly listCollaborationChildThreadIds: (
-      targetBotId: BotId,
-    ) => Effect.Effect<ReadonlySet<ThreadId>, BotStoreError>;
     readonly streamDispatchedChanges: (rootThreadId: ThreadId) => Stream.Stream<void>;
 
     readonly createEscalation: (
@@ -712,6 +713,10 @@ const ensureBotSchema = Effect.fn("BotStore.ensureBotSchema")(function* (sql: Sq
     CREATE INDEX IF NOT EXISTS idx_bot_bindings_thread
     ON bot_session_bindings(thread_id)
     WHERE archived_at IS NULL
+  `;
+
+  yield* sql`
+    CREATE INDEX IF NOT EXISTS idx_bot_bindings_history ON bot_session_bindings(thread_id)
   `;
 
   yield* sql`
@@ -995,6 +1000,51 @@ const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* ensureBotSchema(sql).pipe(wrap("ensureBotSchema"));
   const dispatchedChangesPubSub = yield* PubSub.sliding<ThreadId>(64);
+
+  // The first allowlisted user is the channel's owner DM target. Only app-created
+  // homes can serve as fallback. A thread can have multiple bindings, so every
+  // binding must qualify before the app may open it as a private conversation.
+  const listProfilesWithMainThread = Effect.fn("BotStore.listProfilesWithMainThread")(function* (
+    botId?: BotId,
+  ) {
+    const rows = yield* sql<ProfileRow & { main_thread_id: string | null }>`
+      SELECT p.*, (
+        SELECT t.thread_id
+        FROM orchestration_v2_projection_threads t
+        LEFT JOIN bot_session_bindings b ON b.thread_id = t.thread_id
+        LEFT JOIN bot_channels c ON c.id = b.channel_id AND c.bot_id = p.id
+        WHERE t.project_id = p.workspace_project_id
+          AND t.deleted_at IS NULL AND t.archived_at IS NULL
+          AND t.thread_id NOT GLOB 'bot-room:*' AND t.thread_id NOT GLOB 'bot-collab:*'
+          AND json_extract(t.payload_json, '$.lineage.parentThreadId') IS NULL
+          AND json_extract(t.payload_json, '$.delegatedFrom') IS NULL
+          AND NOT EXISTS (SELECT 1 FROM bot_dispatched_threads d WHERE d.child_thread_id = t.thread_id)
+        GROUP BY t.thread_id
+        HAVING MIN(CASE WHEN
+            (b.bot_id = p.id AND b.archived_at IS NULL AND b.chat_kind = 'direct'
+              AND (b.override_project_id IS NULL OR b.override_project_id = p.workspace_project_id)
+              AND b.override_environment_id IS NULL AND c.kind IN ('feishu', 'telegram')
+              AND b.conversation_key = c.kind || ':dm:' || json_extract(c.config_json, '$.allowedUserIds[0]'))
+            OR (b.id IS NULL AND (
+              SELECT event_type = 'thread.created' AND command_id GLOB 'bot-main:*'
+                AND json_extract(payload_json, '$.projectId') = p.workspace_project_id
+              FROM orchestration_events
+              WHERE aggregate_kind = 'thread' AND stream_id = t.thread_id
+              ORDER BY sequence LIMIT 1
+            ))
+          THEN 1 ELSE 0 END) = 1
+        ORDER BY MAX(b.last_active_at) DESC, t.created_at ASC, t.thread_id ASC
+        LIMIT 1
+      ) AS main_thread_id
+      FROM bot_profiles p
+      ${botId === undefined ? sql`` : sql`WHERE p.id = ${botId}`}
+      ORDER BY p.created_at ASC
+    `.pipe(wrap("listProfilesWithMainThread"));
+    return rows.map((row) => ({
+      ...toProfile(row),
+      ...(row.main_thread_id === null ? {} : { mainThreadId: ThreadId.make(row.main_thread_id) }),
+    }));
+  });
 
   const listProfiles = Effect.fn("BotStore.listProfiles")(function* () {
     const rows = yield* sql<ProfileRow>`SELECT * FROM bot_profiles ORDER BY created_at ASC`.pipe(
@@ -1535,16 +1585,6 @@ const make = Effect.gen(function* () {
     return rows[0]?.count ?? 0;
   });
 
-  const listCollaborationChildThreadIds = Effect.fn("BotStore.listCollaborationChildThreadIds")(
-    function* (targetBotId: BotId) {
-      const rows = yield* sql<{ readonly child_thread_id: string }>`
-        SELECT child_thread_id FROM bot_dispatched_threads
-        WHERE target_bot_id = ${targetBotId} AND kind = 'bot_collaboration'
-      `.pipe(wrap("listCollaborationChildThreadIds"));
-      return new Set(rows.map((row) => ThreadId.make(row.child_thread_id)));
-    },
-  );
-
   const createEscalation = Effect.fn("BotStore.createEscalation")(function* (
     escalation: StoredEscalation,
   ) {
@@ -1771,6 +1811,7 @@ const make = Effect.gen(function* () {
 
   return BotStore.of({
     listProfiles,
+    listProfilesWithMainThread,
     getProfile,
     upsertProfile,
     deleteProfile,
@@ -1803,7 +1844,6 @@ const make = Effect.gen(function* () {
     listRecentCollaborations,
     listExpiredWorktrees,
     countRunningForTargetBot,
-    listCollaborationChildThreadIds,
     streamDispatchedChanges,
     createEscalation,
     getEscalation,

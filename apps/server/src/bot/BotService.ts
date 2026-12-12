@@ -89,6 +89,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
@@ -399,7 +400,7 @@ const make = Effect.gen(function* () {
       recentCollaborations,
       rooms,
     ] = yield* Effect.all([
-      store.listProfiles(),
+      store.listProfilesWithMainThread(),
       store.listChannels(),
       store.listActiveBindings(),
       store.listPendingPairings(),
@@ -451,12 +452,13 @@ const make = Effect.gen(function* () {
     } satisfies BotSnapshot;
   });
 
+  const snapshots = yield* Semaphore.make(1);
   const publishSnapshot = Effect.fn("BotService.publishSnapshot")(function* () {
     const snap = yield* buildSnapshot().pipe(Effect.orElseSucceed(() => null));
     if (snap !== null) {
       yield* PubSub.publish(pubsub, snap);
     }
-  });
+  }, snapshots.withPermits(1));
 
   const getAdapter = (channelId: BotChannelId): BotChannelAdapter | undefined =>
     runningChannels.get(channelId)?.adapter;
@@ -674,11 +676,11 @@ const make = Effect.gen(function* () {
   const subscribe = (): Stream.Stream<BotSnapshot, BotError> =>
     Stream.unwrap(
       Effect.gen(function* () {
+        const subscription = yield* PubSub.subscribe(pubsub);
         const initial = yield* buildSnapshot();
-        const updates = Stream.fromPubSub(pubsub);
-        return Stream.concat(Stream.make(initial), updates);
-      }),
-    );
+        return Stream.concat(Stream.make(initial), Stream.fromSubscription(subscription));
+      }).pipe(snapshots.withPermits(1)),
+    ).pipe(Stream.scoped);
 
   const upsertProfile = Effect.fn("BotService.upsertProfile")(function* (
     input: BotUpsertProfileInput,
@@ -1179,16 +1181,19 @@ const make = Effect.gen(function* () {
     return { channel: saved, token };
   });
 
+  const opening = yield* Semaphore.make(1);
   const openMainThread = Effect.fn("BotService.openMainThread")(function* (
     input: BotOpenMainThreadInput,
   ) {
-    const profileOpt = yield* store
-      .getProfile(input.botId)
+    const [profile] = yield* store
+      .listProfilesWithMainThread(input.botId)
       .pipe(Effect.mapError(toInternalBotError("Failed to read bot profile.")));
-    if (Option.isNone(profileOpt)) {
+    if (!profile) {
       return yield* new BotError({ code: "not_found", message: `Bot ${input.botId} not found.` });
     }
-    const profile = profileOpt.value;
+    if (!input.forceNew && profile.mainThreadId) {
+      return { threadId: profile.mainThreadId, projectId: profile.workspaceProjectId };
+    }
     const ws = yield* workspace
       .ensureWorkspace({
         botId: profile.id,
@@ -1197,61 +1202,14 @@ const make = Effect.gen(function* () {
       })
       .pipe(Effect.mapError(toInternalBotError("Failed to ensure bot workspace.")));
 
-    const bindings = yield* store
-      .listActiveBindings()
-      .pipe(Effect.mapError(toInternalBotError("Failed to read bot bindings.")));
-    const existingDirect = bindings.find((b) => b.botId === profile.id && b.chatKind === "direct");
-    const existing = existingDirect ?? bindings.find((b) => b.botId === profile.id);
-
-    if (input.forceNew !== true) {
-      if (existing) {
-        const shell = yield* threads
-          .getThreadShell(existing.threadId)
-          .pipe(Effect.orElseSucceed(() => null));
-        if (shell !== null && shell.deletedAt === null) {
-          return { threadId: existing.threadId, projectId: shell.projectId };
-        }
-      }
-
-      const [existingWorkspaceThreads, collaborationChildIds] = yield* Effect.all([
-        projections.listActiveThreads(ws.projectId).pipe(Effect.orElseSucceed(() => [] as const)),
-        store
-          .listCollaborationChildThreadIds(profile.id)
-          .pipe(Effect.orElseSucceed(() => new Set<ThreadId>())),
-      ]);
-      const homeCandidates = existingWorkspaceThreads.filter(
-        (candidate) =>
-          !collaborationChildIds.has(candidate.id) &&
-          !String(candidate.id).startsWith("bot-room:") &&
-          !String(candidate.id).startsWith("bot-collab:"),
-      );
-      if (homeCandidates.length > 0) {
-        let earliestHome: {
-          readonly id: (typeof homeCandidates)[number]["id"];
-          readonly createdAt: string;
-        } | null = null;
-        for (const candidate of homeCandidates) {
-          const shell = yield* threads
-            .getThreadShell(candidate.id)
-            .pipe(Effect.orElseSucceed(() => null));
-          if (!shell || shell.deletedAt !== null || shell.lineage.parentThreadId !== null) continue;
-          const createdAt = DateTime.formatIso(shell.createdAt);
-          if (earliestHome === null || createdAt < earliestHome.createdAt) {
-            earliestHome = { id: candidate.id, createdAt };
-          }
-        }
-        if (earliestHome !== null) {
-          return { threadId: earliestHome.id, projectId: ws.projectId };
-        }
-      }
-    }
-
     // forceNew === true opens an independent Side Chat in this bot's workspace without disturbing
     // any active IM Home Chat binding (IM /new rotates the IM binding instead).
     const toolOverrides = yield* bridge.resolveBotToolOverrides(profile, ws.projectId);
     const launched = yield* launches
       .launch({
-        commandId: CommandId.make(`bot-main:${yield* randomUuidV4}`),
+        commandId: CommandId.make(
+          `${input.forceNew ? "bot-side" : "bot-main"}:${yield* randomUuidV4}`,
+        ),
         projectId: ws.projectId,
         title: profile.name,
         titleRenamed: false,
@@ -1265,8 +1223,9 @@ const make = Effect.gen(function* () {
       })
       .pipe(Effect.mapError(toInternalBotError("Failed to open main bot thread.")));
 
+    if (!input.forceNew) yield* publishSnapshot();
     return { threadId: launched.threadId, projectId: ws.projectId };
-  });
+  }, opening.withPermits(1));
 
   const listBotsForMcp = Effect.fn("BotService.listBotsForMcp")(function* (input: {
     readonly callerThreadId?: ThreadId | undefined;

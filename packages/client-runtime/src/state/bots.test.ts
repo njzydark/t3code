@@ -23,6 +23,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   aggregateBotSnapshots,
   botListActivity,
+  canOpenBotMainThread,
   getBotConversations,
   BOT_WORKSPACE_CORE_FILES,
   botScopedKey,
@@ -90,6 +91,28 @@ describe("botListActivity", () => {
     id: ThreadId.make("side"),
     latestRun: { ...home.latestRun!, completedAt: "2026-06-20T00:01:00.000Z" },
   };
+
+  it("scopes home hints to the issuing environment and distinguishes omitted shells from removals", () => {
+    const remote = EnvironmentId.make("env:remote");
+    const [localBot, legacyBot] = aggregateBotSnapshots([
+      {
+        environmentId,
+        snapshot: { ...emptySnapshot([], []), profiles: [{ ...profile, mainThreadId: home.id }] },
+      },
+      { environmentId: remote, snapshot: emptySnapshot([profile], []) },
+    ]).bots;
+    expect(localBot?.profile.mainThreadId).toBe(home.id);
+    expect(legacyBot?.profile.mainThreadId).toBeUndefined();
+    expect(canOpenBotMainThread(bot, home.id, null)).toBe(true);
+    expect(canOpenBotMainThread(bot, home.id, home)).toBe(true);
+    expect(canOpenBotMainThread(bot, home.id, { ...home, environmentId: remote })).toBe(false);
+    expect(
+      canOpenBotMainThread(bot, home.id, { ...home, projectId: ProjectId.make("bot:other") }),
+    ).toBe(false);
+    expect(canOpenBotMainThread(bot, home.id, { ...home, archivedAt: nowIso })).toBe(false);
+    expect(canOpenBotMainThread(bot, home.id, { ...home, deletedAt: nowIso })).toBe(false);
+    expect(canOpenBotMainThread(bot, ThreadId.make("bot-room:g:bot"), null)).toBe(false);
+  });
 
   it("opens each unseen result in completion order and does not revive history on reconnect", () => {
     const history = [

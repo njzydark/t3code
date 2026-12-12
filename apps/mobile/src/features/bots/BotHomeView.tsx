@@ -1,14 +1,17 @@
-import { useAtomValue } from "@effect/atom-react";
+import { LegendList } from "@legendapp/list/react-native";
 import { BOT_RESULT_LABELS, botListActivity } from "@t3tools/client-runtime/state/bots";
-import type { BotId, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { BotId, BotProfile, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { useIsFocused, useNavigation } from "@react-navigation/native";
 import { msg, T, useGT, useMessages, Var } from "gt-react-native";
 import { useLayoutEffect, useReducer, useState, type ComponentProps, type ReactNode } from "react";
-import { Platform, StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View, type ScrollViewProps } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import { usePaneRole } from "../../components/ui/Pane";
+import { useAtomValueWhileVisible } from "../home/home-route-visibility";
+import { useStableCallback } from "../../lib/useStableCallback";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { RowPressable } from "../../components/ui/RowPressable";
 import { ListSection } from "../../components/ui/ListSection";
@@ -24,10 +27,16 @@ import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspace
 import { openSettings } from "../settings/settings-navigation";
 import { useAppActive, useReduceMotionEnabled } from "../../lib/appState";
 import { BotRowMotion, createBotListMotion } from "./botListMotion";
+import { useOpenBotThread } from "./useOpenBotThread";
 import { BotAvatar } from "./BotAvatar";
 
+function renderScrollView(props: ScrollViewProps) {
+  return <ScrollView {...props} />;
+}
+
 function ConversationRow(props: {
-  readonly section: ReturnType<typeof createBotListMotion>["bots"];
+  readonly motion: ReturnType<typeof createBotListMotion>;
+  readonly rowKey: string;
   readonly leading: ReactNode;
   readonly label: string;
   readonly description: string;
@@ -36,17 +45,16 @@ function ConversationRow(props: {
   readonly separated: boolean;
   readonly onPress: () => void;
 }) {
-  const [row] = useState(props.section.createRow);
+  const { motion, rowKey } = props;
   return (
     <RowPressable
-      onLayout={row.onLayout}
       accessibilityRole="button"
       accessibilityLabel={[props.label, props.description, props.detail].filter(Boolean).join(", ")}
       className="flex-row items-center gap-3 pl-4 active:bg-row-hover"
       onPress={props.onPress}
     >
       <View className="w-12 items-center justify-center">
-        <BotRowMotion value={row.observe}>{props.leading}</BotRowMotion>
+        <BotRowMotion value={(play) => motion.observe(rowKey, play)}>{props.leading}</BotRowMotion>
       </View>
       <View
         className="min-w-0 flex-1 gap-1 border-border py-3.5 pr-4"
@@ -94,6 +102,43 @@ function BotResultRow({
   return <ConversationRow {...props} detail={time} />;
 }
 
+function BotRow(props: {
+  readonly motion: ReturnType<typeof createBotListMotion>;
+  readonly rowKey: string;
+  readonly environmentId: EnvironmentId;
+  readonly profile: BotProfile;
+  readonly separated: boolean;
+  readonly description: string;
+  readonly avatarState: ReturnType<typeof botListActivity>["avatarState"];
+  readonly count: number;
+  readonly completedAt: string | undefined;
+  readonly threadId: ThreadId | undefined;
+  readonly onOpen: (environmentId: EnvironmentId, botId: BotId, threadId?: ThreadId) => void;
+}) {
+  const { onOpen } = props;
+  const row = {
+    motion: props.motion,
+    rowKey: props.rowKey,
+    label: props.profile.name,
+    separated: props.separated,
+    description: props.description,
+    onPress: () => onOpen(props.environmentId, props.profile.id, props.threadId),
+    leading: (
+      <BotAvatar
+        avatar={props.profile.avatar}
+        size={48}
+        state={props.avatarState}
+        celebrateOnIdle={false}
+      />
+    ),
+  };
+  return props.completedAt ? (
+    <BotResultRow {...row} completedAt={props.completedAt} />
+  ) : (
+    <ConversationRow {...row} detail={props.count ? String(props.count) : undefined} />
+  );
+}
+
 function Separated({ children }: { readonly children: ReactNode }) {
   return <View className="border-t border-border-subtle">{children}</View>;
 }
@@ -106,7 +151,6 @@ export function BotHomeView(props: {
   readonly searchQuery?: string;
   readonly embedded?: boolean;
   readonly visible?: boolean;
-  readonly sidebar?: boolean;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -120,27 +164,33 @@ export function BotHomeView(props: {
   const focused = useIsFocused();
   const active = useAppActive();
   const reduced = useReduceMotionEnabled();
-  const play = active && !reduced && (props.visible ?? true) && (props.sidebar || focused);
+  // The native iPad primary column stays visible when focus moves to the detail.
+  const sidebar = usePaneRole() === "sidebar";
+  const visible = (props.visible ?? true) && (sidebar || focused);
+  const play = active && !reduced && visible;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reconcile native playback after dispatch, including cancelled selections that never blur
   useLayoutEffect(() => {
     motion.setActive(play);
   });
 
   function selectDetail(detail: Parameters<typeof select>[0]) {
+    if (sidebar) return select(detail);
     // Selection starts loading cached Markdown synchronously, before Home blurs.
     motion.setActive(false);
     select(detail);
     reconcileSelection();
   }
-  const state = useAtomValue(botClients.aggregated);
-  const allShells = useAtomValue(environmentThreadShells.liveNavigationThreadShellsAtom);
+  const state = useAtomValueWhileVisible(botClients.aggregated, visible);
+  const allShells = useAtomValueWhileVisible(
+    environmentThreadShells.liveNavigationThreadShellsAtom,
+    visible,
+  );
   const shellByKey = new Map(
     allShells.map((shell) => [`${shell.environmentId}:${shell.id}`, shell] as const),
   );
   const envLabelById = useSavedEnvironmentLabels();
   const showHostLabel = new Set(state.bots.map((entry) => entry.environmentId)).size > 1;
 
-  const openMainThread = useAtomCommand(botClients.openMainThread, { reportFailure: false });
   const resolvePairing = useAtomCommand(botClients.resolvePairing, { reportFailure: false });
   const resolveEscalation = useAtomCommand(botClients.resolveEscalation, { reportFailure: false });
 
@@ -162,19 +212,13 @@ export function BotHomeView(props: {
             entry.members.some((m) => m.name.toLowerCase().includes(normalizedQuery)),
         );
 
-  async function handleOpenBot(
-    environmentId: EnvironmentId,
-    botId: BotId,
-    resultThreadId?: ThreadId,
-  ) {
-    let threadId = resultThreadId;
-    if (!threadId) {
-      const res = await openMainThread({ environmentId, input: { botId } });
-      if (res._tag !== "Success") return;
-      threadId = res.value.threadId;
-    }
+  const { openBot: handleOpenBot, cancel } = useOpenBotThread((environmentId, threadId) => {
     selectDetail({ name: "Thread", params: { environmentId, threadId } });
-  }
+  }, visible);
+  const openRoom = useStableCallback((environmentId: EnvironmentId, roomId: string) => {
+    cancel();
+    selectDetail({ name: "BotRoom", params: { environmentId, roomId } });
+  });
 
   const paddingTop =
     (props.embedded && Platform.OS === "android" ? contentTopInset : 0) +
@@ -186,281 +230,287 @@ export function BotHomeView(props: {
 
   const hasAnyItems = state.bots.length > 0 || state.rooms.length > 0;
 
-  return (
-    <ScrollView
-      onLayout={motion.onLayout}
-      onScroll={motion.onScroll}
-      scrollEventThrottle={64}
-      contentInsetAdjustmentBehavior="automatic"
-      showsVerticalScrollIndicator={false}
-      className="flex-1"
-      contentContainerClassName="gap-4"
-      contentContainerStyle={{ paddingTop, paddingBottom }}
-    >
-      {state.pendingPairings.length > 0 || state.pendingEscalations.length > 0 ? (
-        <View className="px-4 pt-2">
-          <ListSection title={gt`Pending approvals`}>
-            {state.pendingPairings.map(({ environmentId, pairing, channelName }, index) => {
-              const row = (
-                <View className="gap-2.5 px-4 py-3">
-                  <View className="gap-0.5">
-                    <Text textRole="body" className="font-t3-medium text-foreground">
-                      {pairing.displayName ?? pairing.externalId}
-                    </Text>
-                    <Text textRole="footnote" className="text-foreground-muted">
-                      <T>
-                        Code <Var>{pairing.code}</Var> · <Var>{channelName}</Var>
-                      </T>
-                    </Text>
-                  </View>
-                  <View className="flex-row gap-2">
-                    <Button
-                      label={gt`Approve`}
-                      onPress={() =>
-                        void resolvePairing({
-                          environmentId,
-                          input: { id: pairing.id, decision: "approve" },
-                        })
-                      }
-                      size="compact"
-                      tone="primary"
-                    />
-                    <Button
-                      label={gt`Reject`}
-                      onPress={() =>
-                        void resolvePairing({
-                          environmentId,
-                          input: { id: pairing.id, decision: "reject" },
-                        })
-                      }
-                      size="compact"
-                      tone="secondary"
-                    />
-                  </View>
-                </View>
-              );
-              return index > 0 ? (
-                <Separated key={pairing.id}>{row}</Separated>
-              ) : (
-                <View key={pairing.id}>{row}</View>
-              );
-            })}
-            {state.pendingEscalations.map(({ environmentId, escalation, botName }, index) => {
-              const row = (
-                <View className="gap-2.5 px-4 py-3">
-                  <View className="gap-0.5">
-                    <Text textRole="body" className="font-t3-medium text-foreground">
-                      {botName}
-                    </Text>
-                    <Text textRole="footnote" className="text-foreground-muted">
-                      {escalation.summary}
-                    </Text>
-                  </View>
-                  <View className="flex-row gap-2">
-                    <Button
-                      label={gt`Approve`}
-                      onPress={() =>
-                        void resolveEscalation({
-                          environmentId,
-                          input: { id: escalation.id, decision: "approve" },
-                        })
-                      }
-                      size="compact"
-                      tone="primary"
-                    />
-                    <Button
-                      label={gt`Reject`}
-                      onPress={() =>
-                        void resolveEscalation({
-                          environmentId,
-                          input: { id: escalation.id, decision: "reject" },
-                        })
-                      }
-                      size="compact"
-                      tone="secondary"
-                    />
-                  </View>
-                </View>
-              );
-              return index > 0 || state.pendingPairings.length > 0 ? (
-                <Separated key={escalation.id}>{row}</Separated>
-              ) : (
-                <View key={escalation.id}>{row}</View>
-              );
-            })}
-          </ListSection>
-        </View>
-      ) : null}
+  const rows = [
+    ...(filteredRooms.length
+      ? [{ type: "heading" as const, key: "groups", title: gt`Groups` }]
+      : []),
+    ...filteredRooms.map((item, index) => ({
+      type: "room" as const,
+      key: `room:${item.environmentId}:${item.room.id}`,
+      item,
+      separated: index > 0,
+    })),
+    ...(filteredRooms.length && filteredBots.length
+      ? [{ type: "heading" as const, key: "bots", title: gt`Bots` }]
+      : []),
+    ...filteredBots.map((item, index) => ({
+      type: "bot" as const,
+      key: `bot:${item.environmentId}:${item.profile.id}`,
+      item,
+      separated: index > 0,
+    })),
+  ];
 
-      {!hasAnyItems ? (
-        <View className="px-4 py-10">
-          <EmptyState
-            title={gt`No bots yet`}
-            detail={gt`Create a persistent bot with its own memory and workspace, or connect Feishu and Telegram channels.`}
-            actionLabel={gt`Configure bots & channels`}
-            onAction={() => openSettings(navigation, "SettingsBots")}
-          />
+  const renderItem = ({ item: row }: { item: (typeof rows)[number] }) => {
+    if (row.type === "heading")
+      return (
+        <View style={{ paddingTop: row.key === "bots" ? 16 : 0 }}>
+          <SectionHeading title={row.title} />
         </View>
-      ) : (
-        <>
-          {filteredRooms.length > 0 ? (
-            <View onLayout={motion.groups.onLayout}>
-              <SectionHeading title={gt`Groups`} />
-              {filteredRooms.map(({ environmentId, room, members }, index) => {
-                const roomShells = allShells.filter(
-                  (shell) =>
-                    shell.environmentId === environmentId &&
-                    String(shell.id).startsWith(`bot-room:${room.id}:`),
-                );
-                const roomShellByBotId = new Map(
-                  roomShells.map(
-                    (shell) =>
-                      [String(shell.id).slice(`bot-room:${room.id}:`.length), shell] as const,
-                  ),
-                );
-                const roomAlertCount = roomShells.filter(
-                  (shell) => shell.hasPendingApprovals || shell.hasPendingUserInput,
-                ).length;
-                const roomWorking = roomShells.some((shell) => {
-                  const status = shell.latestRun?.status;
-                  return (
-                    status === "queued" ||
-                    status === "preparing" ||
-                    status === "starting" ||
-                    status === "running" ||
-                    status === "waiting"
-                  );
-                });
+      );
+    if (row.type === "room") {
+      const { environmentId, room, members } = row.item;
+      const roomShells = allShells.filter(
+        (shell) =>
+          shell.environmentId === environmentId &&
+          String(shell.id).startsWith(`bot-room:${room.id}:`),
+      );
+      const roomShellByBotId = new Map(
+        roomShells.map(
+          (shell) => [String(shell.id).slice(`bot-room:${room.id}:`.length), shell] as const,
+        ),
+      );
+      const roomAlertCount = roomShells.filter(
+        (shell) => shell.hasPendingApprovals || shell.hasPendingUserInput,
+      ).length;
+      const roomWorking = roomShells.some((shell) => {
+        const status = shell.latestRun?.status;
+        return (
+          status === "queued" ||
+          status === "preparing" ||
+          status === "starting" ||
+          status === "running" ||
+          status === "waiting"
+        );
+      });
+      return (
+        <ConversationRow
+          motion={motion}
+          rowKey={row.key}
+          separated={row.separated}
+          leading={
+            <View className="flex-row items-center">
+              {members.slice(0, 2).map((member, mIndex) => {
+                const shell = roomShellByBotId.get(member.id);
+                const memberState = !member.enabled
+                  ? "sleep"
+                  : shell?.hasPendingApprovals || shell?.hasPendingUserInput
+                    ? "alert"
+                    : shell?.latestRun?.status === "queued" ||
+                        shell?.latestRun?.status === "preparing" ||
+                        shell?.latestRun?.status === "starting" ||
+                        shell?.latestRun?.status === "running" ||
+                        shell?.latestRun?.status === "waiting"
+                      ? "thinking"
+                      : shell?.latestRun?.status === "failed"
+                        ? "error"
+                        : "idle";
                 return (
-                  <ConversationRow
-                    section={motion.groups}
-                    key={`${environmentId}:${room.id}`}
-                    separated={index > 0}
-                    leading={
-                      <View className="flex-row items-center">
-                        {members.slice(0, 2).map((member, mIndex) => {
-                          const shell = roomShellByBotId.get(member.id);
-                          const memberState = !member.enabled
-                            ? "sleep"
-                            : shell?.hasPendingApprovals || shell?.hasPendingUserInput
-                              ? "alert"
-                              : shell?.latestRun?.status === "queued" ||
-                                  shell?.latestRun?.status === "preparing" ||
-                                  shell?.latestRun?.status === "starting" ||
-                                  shell?.latestRun?.status === "running" ||
-                                  shell?.latestRun?.status === "waiting"
-                                ? "thinking"
-                                : shell?.latestRun?.status === "failed"
-                                  ? "error"
-                                  : "idle";
-                          return (
-                            <View className={mIndex > 0 ? "-ml-2" : ""} key={member.id}>
-                              <BotAvatar
-                                avatar={member.avatar}
-                                celebrateOnIdle={false}
-                                size={members.length === 1 ? 48 : 28}
-                                state={memberState}
-                              />
-                            </View>
-                          );
-                        })}
-                      </View>
-                    }
-                    label={room.name}
-                    descriptionLines={2}
-                    description={
-                      roomAlertCount > 0
-                        ? gt`Needs approval`
-                        : roomWorking
-                          ? gt`Working…`
-                          : members.map((m) => `@${m.name}`).join(" · ")
-                    }
-                    detail={roomAlertCount > 0 ? String(roomAlertCount) : String(members.length)}
-                    onPress={() =>
-                      selectDetail({
-                        name: "BotRoom",
-                        params: { environmentId: String(environmentId), roomId: String(room.id) },
-                      })
-                    }
-                  />
+                  <View className={mIndex > 0 ? "-ml-2" : ""} key={member.id}>
+                    <BotAvatar
+                      avatar={member.avatar}
+                      celebrateOnIdle={false}
+                      size={members.length === 1 ? 48 : 28}
+                      state={memberState}
+                    />
+                  </View>
                 );
               })}
             </View>
-          ) : null}
+          }
+          label={room.name}
+          descriptionLines={2}
+          description={
+            roomAlertCount > 0
+              ? gt`Needs approval`
+              : roomWorking
+                ? gt`Working…`
+                : members.map((m) => `@${m.name}`).join(" · ")
+          }
+          detail={roomAlertCount > 0 ? String(roomAlertCount) : String(members.length)}
+          onPress={() => openRoom(environmentId, room.id)}
+        />
+      );
+    }
+    const item = row.item;
+    const {
+      avatarState,
+      approvals,
+      alertCount,
+      working: isBotThreadWorking,
+      runningTasks,
+      result,
+    } = botListActivity(item, allShells, shellByKey);
+    const onlineChannels = item.channels.filter((ch) => ch.status?.state === "connected").length;
+    const hostLabel = showHostLabel ? envLabelById.get(item.environmentId) : undefined;
+    const statusText =
+      avatarState === "sleep"
+        ? gt`Paused`
+        : result
+          ? m(BOT_RESULT_LABELS[result.status])
+          : alertCount > 0
+            ? approvals
+              ? gt`Needs approval`
+              : gt`Needs attention`
+            : avatarState === "thinking"
+              ? m(msg("Thinking…"))
+              : isBotThreadWorking
+                ? gt`Working…`
+                : runningTasks > 0
+                  ? gt`${{ count: runningTasks }} running`
+                  : item.channels.length > 0
+                    ? gt`${{ online: onlineChannels }}/${{ total: item.channels.length }} online`
+                    : item.profile.defaultModelSelection.model;
+    const description = hostLabel ? `${hostLabel} · ${statusText}` : statusText;
+    return (
+      <BotRow
+        motion={motion}
+        rowKey={row.key}
+        profile={item.profile}
+        environmentId={item.environmentId}
+        separated={row.separated}
+        description={description}
+        avatarState={avatarState}
+        count={alertCount || runningTasks}
+        threadId={result?.threadId}
+        completedAt={result?.completedAt}
+        onOpen={handleOpenBot}
+      />
+    );
+  };
 
-          <View onLayout={motion.bots.onLayout}>
-            {filteredRooms.length > 0 && filteredBots.length > 0 ? (
-              <SectionHeading title={gt`Bots`} />
-            ) : null}
-            {filteredBots.length === 0 && filteredRooms.length === 0 ? (
-              <Text
-                textRole="body"
-                className="px-4 py-6 text-center text-foreground-muted"
-              >{gt`No matching bots`}</Text>
-            ) : null}
-            {filteredBots.map((item, index) => {
-              const {
-                avatarState,
-                approvals,
-                alertCount,
-                working: isBotThreadWorking,
-                runningTasks,
-                result,
-              } = botListActivity(item, allShells, shellByKey);
-              const onlineChannels = item.channels.filter(
-                (ch) => ch.status?.state === "connected",
-              ).length;
-              const hostLabel = showHostLabel ? envLabelById.get(item.environmentId) : undefined;
-              const statusText =
-                avatarState === "sleep"
-                  ? gt`Paused`
-                  : result
-                    ? m(BOT_RESULT_LABELS[result.status])
-                    : alertCount > 0
-                      ? approvals
-                        ? gt`Needs approval`
-                        : gt`Needs attention`
-                      : avatarState === "thinking"
-                        ? m(msg("Thinking…"))
-                        : isBotThreadWorking
-                          ? gt`Working…`
-                          : runningTasks > 0
-                            ? gt`${{ count: runningTasks }} running`
-                            : item.channels.length > 0
-                              ? gt`${{ online: onlineChannels }}/${{ total: item.channels.length }} online`
-                              : item.profile.defaultModelSelection.model;
-              const description = hostLabel ? `${hostLabel} · ${statusText}` : statusText;
-              const rowProps = {
-                section: motion.bots,
-                label: item.profile.name,
-                separated: index > 0,
-                description,
-                onPress: () =>
-                  void handleOpenBot(item.environmentId, item.profile.id, result?.threadId),
-                leading: (
-                  <BotAvatar
-                    avatar={item.profile.avatar}
-                    size={48}
-                    state={avatarState}
-                    celebrateOnIdle={false}
-                  />
-                ),
-              };
-              const count = alertCount || runningTasks;
-              const key = `${item.environmentId}:${item.profile.id}`;
-              return result ? (
-                <BotResultRow key={key} {...rowProps} completedAt={result.completedAt} />
-              ) : (
-                <ConversationRow
-                  key={key}
-                  {...rowProps}
-                  detail={count ? String(count) : undefined}
-                />
-              );
-            })}
+  return (
+    <LegendList
+      data={rows}
+      renderItem={renderItem}
+      extraData={{ allShells, envLabelById }}
+      keyExtractor={(row) => row.key}
+      getItemType={(row) => row.type}
+      estimatedItemSize={76}
+      recycleItems
+      maintainVisibleContentPosition={false}
+      renderScrollComponent={renderScrollView}
+      viewabilityConfig={{ itemVisiblePercentThreshold: 50 }}
+      onViewableItemsChanged={motion.onViewableItemsChanged}
+      contentInsetAdjustmentBehavior="automatic"
+      keyboardDismissMode="on-drag"
+      keyboardShouldPersistTaps="handled"
+      showsVerticalScrollIndicator={false}
+      style={{ flex: 1 }}
+      contentContainerStyle={{ paddingTop, paddingBottom }}
+      ListHeaderComponent={
+        state.pendingPairings.length > 0 || state.pendingEscalations.length > 0 ? (
+          <View className="px-4 pt-2 pb-4">
+            <ListSection title={gt`Pending approvals`}>
+              {state.pendingPairings.map(({ environmentId, pairing, channelName }, index) => {
+                const row = (
+                  <View className="gap-2.5 px-4 py-3">
+                    <View className="gap-0.5">
+                      <Text textRole="body" className="font-t3-medium text-foreground">
+                        {pairing.displayName ?? pairing.externalId}
+                      </Text>
+                      <Text textRole="footnote" className="text-foreground-muted">
+                        <T>
+                          Code <Var>{pairing.code}</Var> · <Var>{channelName}</Var>
+                        </T>
+                      </Text>
+                    </View>
+                    <View className="flex-row gap-2">
+                      <Button
+                        label={gt`Approve`}
+                        onPress={() =>
+                          void resolvePairing({
+                            environmentId,
+                            input: { id: pairing.id, decision: "approve" },
+                          })
+                        }
+                        size="compact"
+                        tone="primary"
+                      />
+                      <Button
+                        label={gt`Reject`}
+                        onPress={() =>
+                          void resolvePairing({
+                            environmentId,
+                            input: { id: pairing.id, decision: "reject" },
+                          })
+                        }
+                        size="compact"
+                        tone="secondary"
+                      />
+                    </View>
+                  </View>
+                );
+                return index > 0 ? (
+                  <Separated key={`${environmentId}:${pairing.id}`}>{row}</Separated>
+                ) : (
+                  <View key={`${environmentId}:${pairing.id}`}>{row}</View>
+                );
+              })}
+              {state.pendingEscalations.map(({ environmentId, escalation, botName }, index) => {
+                const row = (
+                  <View className="gap-2.5 px-4 py-3">
+                    <View className="gap-0.5">
+                      <Text textRole="body" className="font-t3-medium text-foreground">
+                        {botName}
+                      </Text>
+                      <Text textRole="footnote" className="text-foreground-muted">
+                        {escalation.summary}
+                      </Text>
+                    </View>
+                    <View className="flex-row gap-2">
+                      <Button
+                        label={gt`Approve`}
+                        onPress={() =>
+                          void resolveEscalation({
+                            environmentId,
+                            input: { id: escalation.id, decision: "approve" },
+                          })
+                        }
+                        size="compact"
+                        tone="primary"
+                      />
+                      <Button
+                        label={gt`Reject`}
+                        onPress={() =>
+                          void resolveEscalation({
+                            environmentId,
+                            input: { id: escalation.id, decision: "reject" },
+                          })
+                        }
+                        size="compact"
+                        tone="secondary"
+                      />
+                    </View>
+                  </View>
+                );
+                return index > 0 || state.pendingPairings.length > 0 ? (
+                  <Separated key={`${environmentId}:${escalation.id}`}>{row}</Separated>
+                ) : (
+                  <View key={`${environmentId}:${escalation.id}`}>{row}</View>
+                );
+              })}
+            </ListSection>
           </View>
-        </>
-      )}
-    </ScrollView>
+        ) : null
+      }
+      ListEmptyComponent={
+        !hasAnyItems ? (
+          <View className="px-4 py-10">
+            <EmptyState
+              title={gt`No bots yet`}
+              detail={gt`Create a persistent bot with its own memory and workspace, or connect Feishu and Telegram channels.`}
+              actionLabel={gt`Configure bots & channels`}
+              onAction={() => openSettings(navigation, "SettingsBots")}
+            />
+          </View>
+        ) : (
+          <Text
+            textRole="body"
+            className="px-4 py-6 text-center text-foreground-muted"
+          >{gt`No matching bots`}</Text>
+        )
+      }
+    />
   );
 }
