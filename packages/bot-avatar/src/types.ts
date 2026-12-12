@@ -6,7 +6,14 @@ export type LivingAvatarShape =
   | "droplet"
   | "capsule"
   | "hexagon"
-  | "star";
+  | "star"
+  | "tiltedSquare"
+  | "spark"
+  | "clover"
+  | "flower"
+  | "triangle"
+  | "pentagon"
+  | "burst";
 
 export type LivingAvatarPaletteId =
   | "cobalt"
@@ -74,8 +81,6 @@ export interface LivingAvatarFxFrame {
   readonly doneSparksOpacity: number;
   readonly spark1Transform: string;
   readonly spark2Transform: string;
-  readonly spark3Cx: number;
-  readonly spark3Cy: number;
   readonly zzzOpacity: number;
   readonly zzzX: number;
   readonly zzzY: number;
@@ -95,8 +100,6 @@ export interface LivingAvatarFrame {
   readonly gradCy: number;
   readonly glossCx: number;
   readonly glossCy: number;
-  readonly shadowRx: number;
-  readonly shadowOpacity: number;
   readonly eyeL: LivingAvatarEyeFrame;
   readonly eyeR: LivingAvatarEyeFrame;
   readonly fx: LivingAvatarFxFrame;

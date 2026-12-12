@@ -1,13 +1,20 @@
 import type { LivingAvatarBudgetTier, LivingAvatarShape } from "./types.ts";
 
 export const LIVING_AVATAR_SHAPES: ReadonlyArray<LivingAvatarShape> = [
+  "tiltedSquare",
+  "spark",
+  "clover",
+  "flower",
+  "triangle",
+  "pentagon",
+  "burst",
   "pebble",
-  "squircle",
   "circle",
   "cloud",
   "droplet",
   "capsule",
   "hexagon",
+  "squircle",
   "star",
 ];
 
@@ -22,7 +29,12 @@ export function resolveBudgetTier(size: number): LivingAvatarBudgetTier {
   return "micro";
 }
 
-export function sampleCountForTier(tier: LivingAvatarBudgetTier): number {
+export function sampleCountForTier(
+  tier: LivingAvatarBudgetTier,
+  shape?: LivingAvatarShape,
+): number {
+  // Keep all twelve tips equally spaced even at small sizes.
+  if (shape === "burst") return DEFAULT_POLAR_SAMPLE_COUNT;
   switch (tier) {
     case "hero":
       return 48;
@@ -75,6 +87,25 @@ export function shapeRadius(shape: LivingAvatarShape, theta: number): number {
       const hex = Math.cos(sixth) / Math.cos(sector);
       return BASE_RADIUS * (1.02 * (0.72 * hex + 0.28));
     }
+    case "tiltedSquare": {
+      const turn = theta + Math.PI / 9;
+      return 40.6 / Math.pow(Math.cos(turn) ** 6 + Math.sin(turn) ** 6, 1 / 6);
+    }
+    case "spark":
+      return 31 + 16 * Math.pow(Math.cos(2 * theta), 6);
+    case "clover":
+      return 46.2 - 11.5 * Math.cos(4 * theta);
+    case "flower":
+      return 41 + 6 * Math.cos(8 * theta);
+    case "triangle":
+      return 40.3 + 8.3 * Math.cos(3 * (theta + Math.PI / 2));
+    case "pentagon": {
+      const half = Math.PI / 5;
+      const sector = ((theta + Math.PI / 2 + TWO_PI) % (2 * half)) - half;
+      return 7 + 33 / Math.cos(sector);
+    }
+    case "burst":
+      return 31 + 16 * Math.pow(Math.cos(6 * theta), 4);
     case "star":
       return BASE_RADIUS * (0.91 + 0.135 * Math.cos(5 * (theta + Math.PI / 2)));
   }

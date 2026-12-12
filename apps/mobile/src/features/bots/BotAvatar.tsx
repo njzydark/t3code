@@ -1,6 +1,6 @@
 import {
   getLivingAvatarPalette,
-  hashSeedToPhase,
+  type LivingAvatarEyeFrame,
   LIVING_AVATAR_SVG_COLORS,
   resolveBudgetTier,
   sampleCountForTier,
@@ -14,14 +14,19 @@ import {
 import type { BotAvatar as BotAvatarConfig } from "@t3tools/contracts";
 import { renderAvatarSvg } from "@winkfold/avatars/core";
 import { useGT } from "gt-react-native";
-import { useEffect, useId, useRef, useState } from "react";
-import { Pressable, View } from "react-native";
+import { use, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import {
+  Animated as NativeAnimated,
+  Pressable,
+  StyleSheet,
+  useAnimatedValue,
+  View,
+} from "react-native";
 import Animated, {
   cancelAnimation,
   Easing,
   useAnimatedStyle,
   useSharedValue,
-  withDelay,
   withRepeat,
   withSequence,
   withSpring,
@@ -42,14 +47,22 @@ import Svg, {
   Text as SvgText,
 } from "react-native-svg";
 
+import {
+  isAppActive,
+  readReduceMotionEnabled,
+  subscribeAppState,
+  subscribeReduceMotion,
+  useAppActive,
+  useReduceMotionEnabled,
+} from "../../lib/appState";
+import { BotRowMotion } from "./botListMotion";
+import { livingMotion } from "./livingMotion";
 import { useControlTheme } from "../../components/ui/useControlTheme";
 
 interface BotAvatarProps {
   readonly avatar: BotAvatarConfig;
   readonly state?: BotAvatarVisualState;
   readonly celebrateOnIdle?: boolean;
-  // A mounted avatar loop can starve Fabric while it measures long Markdown
-  // replies. Keep the chat header and the list underneath the chat static.
   readonly animated?: boolean;
   readonly size?: number;
   readonly interactive?: boolean;
@@ -90,330 +103,43 @@ function useEffectiveAvatarState(
   return state === "idle" && celebratingDone ? "done" : state;
 }
 
-function LivingBotAvatarNative({
-  avatar,
-  animated,
-  effectiveState,
+function InteractiveAvatar({
+  children,
   size,
-  interactive,
-  showAura,
+  shape,
+  palette,
 }: {
-  readonly avatar: BotAvatarConfig;
-  readonly animated: boolean;
-  readonly effectiveState: BotAvatarVisualState;
+  readonly children: ReactNode;
   readonly size: number;
-  readonly interactive: boolean;
-  readonly showAura: boolean | undefined;
+  readonly shape: string;
+  readonly palette: string;
 }) {
   const gt = useGT();
-  const reactId = useId();
-  const uid = reactId.replace(/:/g, "");
-  const resolved = resolveLivingAvatarInput(avatar);
-  const palette = getLivingAvatarPalette(resolved.palette);
-  const budgetTier = resolveBudgetTier(size);
-  const isMicro = budgetTier === "micro";
-  const isHero = budgetTier === "hero";
-  const isLightPalette = palette.id === "cream";
-  const resolvedShowAura = showAura ?? !isMicro;
-  const sampleCount = sampleCountForTier(budgetTier);
-
-  const frame = sampleStaticLivingFrame({
-    shape: resolved.shape,
-    state: effectiveState,
-    sampleCount,
-    showAura: resolvedShowAura,
-  });
-
+  const active = useAppActive();
+  const reduced = useReduceMotionEnabled();
+  const enabled = active && !reduced;
   const scaleY = useSharedValue(1);
-  const translateX = useSharedValue(0);
   const translateY = useSharedValue(0);
   const rotateDeg = useSharedValue(0);
   const boopSignRef = useRef(1);
-  const prevVisualKeyRef = useRef(`${resolved.shape}:${resolved.palette}`);
-
-  const shouldAnimate = animated && (effectiveState !== "idle" || size >= 36 || interactive);
-  const phaseDelayMs = Math.round((hashSeedToPhase(resolved.seed) / (Math.PI * 2)) * 900);
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drives native UI-thread Reanimated physics for active states and hero previews while staying 0-work for idle list items
-  useEffect(() => {
-    cancelAnimation(scaleY);
-    cancelAnimation(translateX);
-    cancelAnimation(translateY);
-    cancelAnimation(rotateDeg);
-
-    if (!shouldAnimate) {
-      scaleY.set(1);
-      translateX.set(0);
-      translateY.set(0);
-      rotateDeg.set(0);
-      return;
-    }
-
-    const easeInOut = Easing.inOut(Easing.sin);
-
-    switch (effectiveState) {
-      case "idle": {
-        translateX.set(withSpring(0, { stiffness: 180, damping: 16 }));
-        rotateDeg.set(withSpring(0, { stiffness: 180, damping: 16 }));
-        scaleY.set(
-          withDelay(
-            phaseDelayMs,
-            withRepeat(
-              withSequence(
-                withTiming(1.026, { duration: 1_450, easing: easeInOut }),
-                withTiming(0.982, { duration: 1_450, easing: easeInOut }),
-              ),
-              -1,
-              true,
-            ),
-          ),
-        );
-        translateY.set(
-          withDelay(
-            phaseDelayMs,
-            withRepeat(
-              withSequence(
-                withTiming(-1.4, { duration: 1_450, easing: easeInOut }),
-                withTiming(1.1, { duration: 1_450, easing: easeInOut }),
-              ),
-              -1,
-              true,
-            ),
-          ),
-        );
-        break;
-      }
-      case "thinking": {
-        translateX.set(withSpring(0, { stiffness: 180, damping: 16 }));
-        scaleY.set(
-          withRepeat(
-            withSequence(
-              withTiming(0.96, { duration: 1_050, easing: easeInOut }),
-              withTiming(1.02, { duration: 1_050, easing: easeInOut }),
-            ),
-            -1,
-            true,
-          ),
-        );
-        translateY.set(
-          withRepeat(
-            withSequence(
-              withTiming(-2.2, { duration: 1_150, easing: easeInOut }),
-              withTiming(0.6, { duration: 1_150, easing: easeInOut }),
-            ),
-            -1,
-            true,
-          ),
-        );
-        rotateDeg.set(
-          withRepeat(
-            withSequence(
-              withTiming(6, { duration: 1_300, easing: easeInOut }),
-              withTiming(-2, { duration: 1_300, easing: easeInOut }),
-            ),
-            -1,
-            true,
-          ),
-        );
-        break;
-      }
-      case "working": {
-        translateX.set(withSpring(0, { stiffness: 200, damping: 16 }));
-        scaleY.set(
-          withRepeat(
-            withSequence(
-              withTiming(1.055, { duration: 310, easing: easeInOut }),
-              withTiming(0.945, { duration: 310, easing: easeInOut }),
-            ),
-            -1,
-            true,
-          ),
-        );
-        translateY.set(
-          withRepeat(
-            withSequence(
-              withTiming(-3.2, { duration: 310, easing: easeInOut }),
-              withTiming(0.5, { duration: 310, easing: easeInOut }),
-            ),
-            -1,
-            true,
-          ),
-        );
-        rotateDeg.set(
-          withRepeat(
-            withSequence(
-              withTiming(4.5, { duration: 540, easing: easeInOut }),
-              withTiming(-4.5, { duration: 540, easing: easeInOut }),
-            ),
-            -1,
-            true,
-          ),
-        );
-        break;
-      }
-      case "alert": {
-        translateX.set(withSpring(0, { stiffness: 220, damping: 16 }));
-        scaleY.set(
-          withRepeat(
-            withSequence(
-              withTiming(1.06, { duration: 420, easing: easeInOut }),
-              withTiming(0.98, { duration: 420, easing: easeInOut }),
-            ),
-            -1,
-            true,
-          ),
-        );
-        translateY.set(
-          withRepeat(
-            withSequence(
-              withTiming(-3, { duration: 420, easing: easeInOut }),
-              withTiming(0, { duration: 420, easing: easeInOut }),
-            ),
-            -1,
-            true,
-          ),
-        );
-        rotateDeg.set(
-          withSequence(
-            withTiming(5, { duration: 90 }),
-            withTiming(-5, { duration: 90 }),
-            withTiming(3, { duration: 90 }),
-            withSpring(0, { stiffness: 220, damping: 16 }),
-          ),
-        );
-        break;
-      }
-      case "notify": {
-        translateX.set(withSpring(0, { stiffness: 180, damping: 16 }));
-        scaleY.set(
-          withRepeat(
-            withSequence(
-              withTiming(1.04, { duration: 680, easing: easeInOut }),
-              withTiming(0.99, { duration: 680, easing: easeInOut }),
-            ),
-            -1,
-            true,
-          ),
-        );
-        translateY.set(
-          withRepeat(
-            withSequence(
-              withTiming(-2.4, { duration: 680, easing: easeInOut }),
-              withTiming(0.4, { duration: 680, easing: easeInOut }),
-            ),
-            -1,
-            true,
-          ),
-        );
-        rotateDeg.set(
-          withRepeat(
-            withSequence(
-              withTiming(3.5, { duration: 900, easing: easeInOut }),
-              withTiming(-3.5, { duration: 900, easing: easeInOut }),
-            ),
-            -1,
-            true,
-          ),
-        );
-        break;
-      }
-      case "done": {
-        translateX.set(withSpring(0, { stiffness: 200, damping: 16 }));
-        scaleY.set(
-          withSequence(
-            withTiming(0.86, { duration: 90 }),
-            withSpring(1.1, { stiffness: 280, damping: 11 }),
-            withSpring(1, { stiffness: 220, damping: 14 }),
-          ),
-        );
-        translateY.set(
-          withSequence(
-            withTiming(-5, { duration: 160, easing: Easing.out(Easing.quad) }),
-            withSpring(0, { stiffness: 220, damping: 12 }),
-          ),
-        );
-        rotateDeg.set(
-          withSequence(
-            withTiming(4.5, { duration: 550, easing: easeInOut }),
-            withTiming(-4.5, { duration: 550, easing: easeInOut }),
-            withSpring(0, { stiffness: 200, damping: 16 }),
-          ),
-        );
-        break;
-      }
-      case "error": {
-        scaleY.set(withSpring(0.93, { stiffness: 220, damping: 16 }));
-        translateY.set(withSpring(1.8, { stiffness: 220, damping: 16 }));
-        translateX.set(
-          withSequence(
-            withTiming(3.8, { duration: 55 }),
-            withTiming(-3.8, { duration: 55 }),
-            withTiming(2.6, { duration: 55 }),
-            withTiming(-2.2, { duration: 55 }),
-            withSpring(0, { stiffness: 240, damping: 15 }),
-          ),
-        );
-        rotateDeg.set(
-          withSequence(
-            withTiming(-8, { duration: 80 }),
-            withTiming(2, { duration: 80 }),
-            withSpring(-5, { stiffness: 200, damping: 15 }),
-          ),
-        );
-        break;
-      }
-      case "sleep": {
-        translateX.set(withSpring(0, { stiffness: 160, damping: 16 }));
-        scaleY.set(
-          withRepeat(
-            withSequence(
-              withTiming(0.99, { duration: 1_900, easing: easeInOut }),
-              withTiming(0.9, { duration: 1_900, easing: easeInOut }),
-            ),
-            -1,
-            true,
-          ),
-        );
-        translateY.set(
-          withRepeat(
-            withSequence(
-              withTiming(2.8, { duration: 1_900, easing: easeInOut }),
-              withTiming(1.2, { duration: 1_900, easing: easeInOut }),
-            ),
-            -1,
-            true,
-          ),
-        );
-        rotateDeg.set(withSpring(-5.5, { stiffness: 140, damping: 16 }));
-        break;
-      }
-    }
-
-    return () => {
-      cancelAnimation(scaleY);
-      cancelAnimation(translateX);
-      cancelAnimation(translateY);
-      cancelAnimation(rotateDeg);
-    };
-  }, [effectiveState, phaseDelayMs, rotateDeg, scaleY, shouldAnimate, translateX, translateY]);
-
+  const prevVisualKeyRef = useRef(`${shape}:${palette}`);
   // Trigger a tactile spring pop whenever the user switches shape or palette in the editor.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- plays a short Reanimated spring feedback on shape/palette selection
   useEffect(() => {
-    const nextKey = `${resolved.shape}:${resolved.palette}`;
+    const nextKey = `${shape}:${palette}`;
     if (prevVisualKeyRef.current === nextKey) return;
     prevVisualKeyRef.current = nextKey;
-    if (!shouldAnimate) return;
+    if (!enabled) return;
     scaleY.set(
       withSequence(
         withTiming(0.86, { duration: 75 }),
         withSpring(1, { stiffness: 280, damping: 13 }),
       ),
     );
-  }, [resolved.palette, resolved.shape, scaleY, shouldAnimate]);
+  }, [palette, shape, scaleY, enabled]);
 
   const handleBoop = () => {
-    if (!shouldAnimate) return;
+    if (!enabled) return;
     boopSignRef.current = -boopSignRef.current;
     const tiltKick = boopSignRef.current * 9;
     scaleY.set(
@@ -441,7 +167,6 @@ function LivingBotAvatarNative({
     const sx = 1 / Math.sqrt(sy);
     return {
       transform: [
-        { translateX: translateX.value },
         { translateY: translateY.value },
         { rotate: `${rotateDeg.value}deg` },
         { scaleX: sx },
@@ -450,239 +175,357 @@ function LivingBotAvatarNative({
     };
   });
 
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={gt`Tap avatar to poke`}
+      onPress={handleBoop}
+      style={{ width: size, height: size }}
+    >
+      <Animated.View style={animatedStyle}>{children}</Animated.View>
+    </Pressable>
+  );
+}
+
+function observePreview(play: () => () => void) {
+  let stop: (() => void) | undefined;
+  function sync() {
+    if (isAppActive() && !readReduceMotionEnabled()) {
+      stop ??= play();
+    } else {
+      stop?.();
+      stop = undefined;
+    }
+  }
+  const unsubscribe = subscribeAppState(sync);
+  const unsubscribeMotion = subscribeReduceMotion(sync);
+  sync();
+  return () => {
+    unsubscribe();
+    unsubscribeMotion();
+    stop?.();
+  };
+}
+
+function MovingLivingAvatar({
+  body,
+  light,
+  eyes,
+  size,
+  state,
+  seed,
+}: {
+  readonly body: ReactNode;
+  readonly light: ReactNode;
+  readonly eyes: ReactNode;
+  readonly size: number;
+  readonly state: BotAvatarVisualState;
+  readonly seed: string;
+}) {
+  const observe = use(BotRowMotion) ?? observePreview;
+  const progress = useAnimatedValue(0, { useNativeDriver: true });
+  const motion = livingMotion(progress, state, seed, size);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- attach native playback to the row's viewport or the standalone preview
+  useLayoutEffect(() => observe(motion.play), [motion, observe]);
+  return (
+    <NativeAnimated.View style={[{ width: size, height: size }, motion.body]}>
+      <Svg height={size} viewBox="0 0 100 100" width={size}>
+        {body}
+      </Svg>
+      <NativeAnimated.View style={[StyleSheet.absoluteFill, motion.gloss]}>
+        <Svg height={size} viewBox="0 0 100 100" width={size}>
+          {light}
+        </Svg>
+      </NativeAnimated.View>
+      <NativeAnimated.View style={[StyleSheet.absoluteFill, motion.eyes]}>
+        <Svg height={size} viewBox="0 0 100 100" width={size}>
+          {eyes}
+        </Svg>
+      </NativeAnimated.View>
+    </NativeAnimated.View>
+  );
+}
+
+function LivingEye({
+  eye,
+  side,
+  color,
+  isMicro,
+  state,
+}: {
+  readonly eye: LivingAvatarEyeFrame;
+  readonly side: number;
+  readonly color: string;
+  readonly isMicro: boolean;
+  readonly state: BotAvatarVisualState;
+}) {
+  if (eye.mode === "arc") {
+    return (
+      <Path
+        d={eye.arcPath}
+        fill="none"
+        stroke={color}
+        strokeLinecap="round"
+        strokeWidth={isMicro ? 5.5 : 4.8}
+      />
+    );
+  }
+  if (state === "error") {
+    return (
+      <Path
+        d={`M ${eye.cx - 5.5} ${eye.cy - side * 3.5} l 11 ${side * 7}`}
+        stroke={color}
+        strokeWidth={6.5}
+        strokeLinecap="round"
+      />
+    );
+  }
+  const width = eye.width * (isMicro ? 1.2 : 1.08);
+  const height =
+    eye.height * (state === "notify" ? 0.82 : state === "thinking" && side < 0 ? 0.72 : 1.12);
+  const tilt = state === "working" ? -side * 12 : state === "thinking" ? 7 : 0;
+  return (
+    <G rotation={tilt} originX={eye.cx} originY={eye.cy}>
+      <Rect
+        fill={color}
+        height={height}
+        rx={Math.min(width, height) / 2}
+        width={width}
+        x={eye.cx - width / 2}
+        y={eye.cy - height / 2}
+      />
+      {!isMicro && eye.shineOpacity > 0.01 ? (
+        <Circle
+          cx={eye.shineX}
+          cy={eye.shineY}
+          fill={LIVING_AVATAR_SVG_COLORS.shine}
+          opacity={eye.shineOpacity}
+          r={2.5}
+        />
+      ) : null}
+    </G>
+  );
+}
+
+function LivingBotAvatarNative({
+  avatar,
+  animated,
+  effectiveState,
+  size,
+  interactive,
+  showAura,
+}: {
+  readonly avatar: BotAvatarConfig;
+  readonly animated: boolean;
+  readonly effectiveState: BotAvatarVisualState;
+  readonly size: number;
+  readonly interactive: boolean;
+  readonly showAura: boolean | undefined;
+}) {
+  const observe = use(BotRowMotion);
+  const reactId = useId();
+  const uid = reactId.replace(/:/g, "");
+  const resolved = resolveLivingAvatarInput(avatar);
+  const palette = getLivingAvatarPalette(resolved.palette);
+  const budgetTier = resolveBudgetTier(size);
+  const isMicro = budgetTier === "micro";
+  const isLightPalette = palette.id === "cream";
+  const resolvedShowAura = showAura ?? !isMicro;
+  const sampleCount = sampleCountForTier(budgetTier, resolved.shape);
+
+  const frame = sampleStaticLivingFrame({
+    shape: resolved.shape,
+    state: effectiveState,
+    sampleCount,
+    showAura: resolvedShowAura,
+  });
+
   const gradId = `t3la-g-${uid}`;
   const glossId = `t3la-gl-${uid}`;
   const glowId = `t3la-gw-${uid}`;
   const clipId = `t3la-cp-${uid}`;
-  const eyeArcStrokeWidth = isMicro ? 5 : 4.2;
   const ringStroke =
     effectiveState === "error"
       ? LIVING_AVATAR_SVG_COLORS.errorStroke
       : LIVING_AVATAR_SVG_COLORS.alertStroke;
 
-  const svgContent = (
-    <Animated.View style={[{ width: size, height: size, overflow: "visible" }, animatedStyle]}>
-      <Svg height={size} viewBox="0 0 100 100" width={size}>
-        <Defs>
-          <RadialGradient
-            cx={`${frame.gradCx.toFixed(1)}%`}
-            cy={`${frame.gradCy.toFixed(1)}%`}
-            fx={`${frame.gradFx.toFixed(1)}%`}
-            fy={`${frame.gradFy.toFixed(1)}%`}
-            id={gradId}
-            r="68%"
-          >
-            <Stop offset="0%" stopColor={palette.light} />
-            <Stop offset="54%" stopColor={palette.base} />
-            <Stop offset="100%" stopColor={palette.deep} />
+  const body = (
+    <>
+      <Defs>
+        <RadialGradient
+          cx={`${frame.gradCx.toFixed(1)}%`}
+          cy={`${frame.gradCy.toFixed(1)}%`}
+          fx={`${frame.gradFx.toFixed(1)}%`}
+          fy={`${frame.gradFy.toFixed(1)}%`}
+          id={gradId}
+          r="68%"
+        >
+          <Stop offset="0%" stopColor={palette.light} />
+          <Stop offset="54%" stopColor={palette.base} />
+          <Stop offset="100%" stopColor={palette.deep} />
+        </RadialGradient>
+        <ClipPath id={clipId}>
+          <Path d={frame.bodyPath} />
+        </ClipPath>
+        {frame.fx.innerGlowOpacity > 0.01 ? (
+          <RadialGradient cx="50%" cy="48%" id={glowId} r="50%">
+            <Stop offset="0%" stopColor={palette.light} stopOpacity={0.85} />
+            <Stop offset="65%" stopColor={palette.light} stopOpacity={0.22} />
+            <Stop offset="100%" stopColor={palette.light} stopOpacity={0} />
           </RadialGradient>
-          <ClipPath id={clipId}>
-            <Path d={frame.bodyPath} />
-          </ClipPath>
+        ) : null}
+      </Defs>
+      {frame.fx.alertRingOpacity > 0.01 ? (
+        <Circle
+          cx={50}
+          cy={50}
+          fill="none"
+          opacity={frame.fx.alertRingOpacity}
+          r={frame.fx.alertRingRadius}
+          stroke={ringStroke}
+          strokeWidth={2.4}
+        />
+      ) : null}
+
+      {frame.fx.notifyRingOpacity > 0.01 ? (
+        <Circle
+          cx={50}
+          cy={50}
+          fill="none"
+          opacity={frame.fx.notifyRingOpacity}
+          r={frame.fx.notifyRingRadius}
+          stroke={palette.light}
+          strokeWidth={2.2}
+        />
+      ) : null}
+
+      <G>
+        <Path d={frame.bodyPath} fill={`url(#${gradId})`} />
+        <G clipPath={`url(#${clipId})`}>
           {frame.fx.innerGlowOpacity > 0.01 ? (
-            <RadialGradient cx="50%" cy="48%" id={glowId} r="50%">
-              <Stop offset="0%" stopColor={palette.light} stopOpacity={0.85} />
-              <Stop offset="65%" stopColor={palette.light} stopOpacity={0.22} />
-              <Stop offset="100%" stopColor={palette.light} stopOpacity={0} />
-            </RadialGradient>
+            <Circle
+              cx={50}
+              cy={48}
+              fill={`url(#${glowId})`}
+              opacity={frame.fx.innerGlowOpacity}
+              r={36}
+            />
           ) : null}
-          {!isMicro ? (
+          {isLightPalette ? (
+            <Path
+              d={frame.bodyPath}
+              fill="none"
+              stroke={LIVING_AVATAR_SVG_COLORS.lightPaletteInnerEdge}
+              strokeWidth={2.2}
+            />
+          ) : null}
+        </G>
+      </G>
+    </>
+  );
+  const light = (
+    <>
+      {!isMicro ? (
+        <>
+          <Defs>
+            <ClipPath id={`${clipId}-light`}>
+              <Path d={frame.bodyPath} />
+            </ClipPath>
             <LinearGradient id={glossId} x1="0%" x2="0%" y1="0%" y2="100%">
               <Stop
                 offset="0%"
                 stopColor={LIVING_AVATAR_SVG_COLORS.gloss}
-                stopOpacity={isLightPalette ? 0.24 : 0.34}
+                stopOpacity={isLightPalette ? 0.27 : 0.4}
               />
               <Stop offset="100%" stopColor={LIVING_AVATAR_SVG_COLORS.gloss} stopOpacity={0} />
             </LinearGradient>
-          ) : null}
-        </Defs>
-
-        {isHero ? (
-          <Ellipse
-            cx={50}
-            cy={96.5}
-            fill={LIVING_AVATAR_SVG_COLORS.shadow}
-            opacity={frame.shadowOpacity}
-            rx={frame.shadowRx}
-            ry={3}
-          />
-        ) : null}
-
-        {frame.fx.alertRingOpacity > 0.01 ? (
-          <Circle
-            cx={50}
-            cy={50}
-            fill="none"
-            opacity={frame.fx.alertRingOpacity}
-            r={frame.fx.alertRingRadius}
-            stroke={ringStroke}
-            strokeWidth={2.4}
-          />
-        ) : null}
-
-        {frame.fx.notifyRingOpacity > 0.01 ? (
-          <Circle
-            cx={50}
-            cy={50}
-            fill="none"
-            opacity={frame.fx.notifyRingOpacity}
-            r={frame.fx.notifyRingRadius}
-            stroke={palette.light}
-            strokeWidth={2.2}
-          />
-        ) : null}
-
-        <G>
-          <Path d={frame.bodyPath} fill={`url(#${gradId})`} />
-          <G clipPath={`url(#${clipId})`}>
-            {frame.fx.innerGlowOpacity > 0.01 ? (
-              <Circle
-                cx={50}
-                cy={48}
-                fill={`url(#${glowId})`}
-                opacity={frame.fx.innerGlowOpacity}
-                r={36}
-              />
-            ) : null}
-            {!isMicro ? (
-              <Ellipse
-                cx={frame.glossCx}
-                cy={frame.glossCy}
-                fill={`url(#${glossId})`}
-                origin="38, 27"
-                rotation={-18}
-                rx={22}
-                ry={11.5}
-              />
-            ) : null}
-            {isLightPalette ? (
-              <Path
-                d={frame.bodyPath}
-                fill="none"
-                stroke={LIVING_AVATAR_SVG_COLORS.lightPaletteInnerEdge}
-                strokeWidth={2.2}
-              />
-            ) : null}
+          </Defs>
+          <G clipPath={`url(#${clipId}-light)`}>
+            <Ellipse
+              cx={frame.glossCx}
+              cy={frame.glossCy}
+              fill={`url(#${glossId})`}
+              origin="38, 27"
+              rotation={-22}
+              rx={23}
+              ry={12}
+            />
           </G>
-
-          {frame.eyeL.mode === "arc" ? (
+        </>
+      ) : null}
+      {frame.fx.doneSparksOpacity > 0.01 ? (
+        <G opacity={frame.fx.doneSparksOpacity}>
+          <G translateX={89} translateY={13}>
             <Path
-              d={frame.eyeL.arcPath}
-              fill="none"
-              stroke={palette.eye}
-              strokeLinecap="round"
-              strokeWidth={eyeArcStrokeWidth}
+              d="M0,-6 L1.5,-1.5 L6,0 L1.5,1.5 L0,6 L-1.5,1.5 L-6,0 L-1.5,-1.5 Z"
+              fill={LIVING_AVATAR_SVG_COLORS.sparkGold}
             />
-          ) : (
-            <>
-              <Rect
-                fill={palette.eye}
-                height={frame.eyeL.height}
-                rx={frame.eyeL.rx}
-                width={frame.eyeL.width}
-                x={frame.eyeL.x}
-                y={frame.eyeL.y}
-              />
-              {!isMicro && frame.eyeL.shineOpacity > 0.01 ? (
-                <Circle
-                  cx={frame.eyeL.shineX}
-                  cy={frame.eyeL.shineY}
-                  fill={LIVING_AVATAR_SVG_COLORS.shine}
-                  opacity={frame.eyeL.shineOpacity}
-                  r={2.5}
-                />
-              ) : null}
-            </>
-          )}
-
-          {frame.eyeR.mode === "arc" ? (
+          </G>
+          <G scale={0.85} translateX={11} translateY={19}>
             <Path
-              d={frame.eyeR.arcPath}
-              fill="none"
-              stroke={palette.eye}
-              strokeLinecap="round"
-              strokeWidth={eyeArcStrokeWidth}
+              d="M0,-5 L1.2,-1.2 L5,0 L1.2,1.2 L0,5 L-1.2,1.2 L-5,0 L-1.2,-1.2 Z"
+              fill={palette.light}
             />
-          ) : (
-            <>
-              <Rect
-                fill={palette.eye}
-                height={frame.eyeR.height}
-                rx={frame.eyeR.rx}
-                width={frame.eyeR.width}
-                x={frame.eyeR.x}
-                y={frame.eyeR.y}
-              />
-              {!isMicro && frame.eyeR.shineOpacity > 0.01 ? (
-                <Circle
-                  cx={frame.eyeR.shineX}
-                  cy={frame.eyeR.shineY}
-                  fill={LIVING_AVATAR_SVG_COLORS.shine}
-                  opacity={frame.eyeR.shineOpacity}
-                  r={2.5}
-                />
-              ) : null}
-            </>
-          )}
+          </G>
         </G>
+      ) : null}
 
-        {frame.fx.doneSparksOpacity > 0.01 ? (
-          <G opacity={frame.fx.doneSparksOpacity}>
-            <G translateX={89} translateY={13}>
-              <Path
-                d="M0,-6 L1.5,-1.5 L6,0 L1.5,1.5 L0,6 L-1.5,1.5 L-6,0 L-1.5,-1.5 Z"
-                fill={LIVING_AVATAR_SVG_COLORS.sparkGold}
-              />
-            </G>
-            <G scale={0.85} translateX={11} translateY={19}>
-              <Path
-                d="M0,-5 L1.2,-1.2 L5,0 L1.2,1.2 L0,5 L-1.2,1.2 L-5,0 L-1.2,-1.2 Z"
-                fill={palette.light}
-              />
-            </G>
-            <Circle
-              cx={frame.fx.spark3Cx}
-              cy={frame.fx.spark3Cy}
-              fill={LIVING_AVATAR_SVG_COLORS.sparkWhite}
-              r={2}
-            />
-          </G>
-        ) : null}
-
-        {frame.fx.zzzOpacity > 0.01 ? (
-          <SvgText
-            fill={palette.light}
-            fontSize={11}
-            fontWeight="700"
-            opacity={frame.fx.zzzOpacity}
-            x={frame.fx.zzzX}
-            y={frame.fx.zzzY}
-          >
-            z
-          </SvgText>
-        ) : null}
-      </Svg>
-    </Animated.View>
+      {frame.fx.zzzOpacity > 0.01 ? (
+        <SvgText
+          fill={palette.light}
+          fontSize={11}
+          fontWeight="700"
+          opacity={frame.fx.zzzOpacity}
+          x={frame.fx.zzzX}
+          y={frame.fx.zzzY}
+        >
+          z
+        </SvgText>
+      ) : null}
+    </>
   );
 
-  if (interactive) {
-    return (
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={gt`Tap avatar to poke`}
-        onPress={handleBoop}
-        style={{ width: size, height: size, position: "relative", overflow: "visible" }}
-      >
-        {svgContent}
-      </Pressable>
-    );
-  }
-
-  return (
-    <View style={{ width: size, height: size, position: "relative", overflow: "visible" }}>
-      {svgContent}
-    </View>
+  const eyes = (
+    <>
+      <LivingEye
+        eye={frame.eyeL}
+        side={-1}
+        color={palette.eye}
+        isMicro={isMicro}
+        state={effectiveState}
+      />
+      <LivingEye
+        eye={frame.eyeR}
+        side={1}
+        color={palette.eye}
+        isMicro={isMicro}
+        state={effectiveState}
+      />
+    </>
+  );
+  const moving = animated && (observe || effectiveState !== "idle" || size >= 36 || interactive);
+  const content = moving ? (
+    <MovingLivingAvatar
+      body={body}
+      eyes={eyes}
+      light={light}
+      size={size}
+      seed={`${resolved.seed}:${uid}`}
+      state={effectiveState}
+    />
+  ) : (
+    <Svg height={size} viewBox="0 0 100 100" width={size}>
+      {body}
+      {light}
+      {eyes}
+    </Svg>
+  );
+  return interactive ? (
+    <InteractiveAvatar size={size} shape={resolved.shape} palette={resolved.palette}>
+      {content}
+    </InteractiveAvatar>
+  ) : (
+    content
   );
 }
 
@@ -798,6 +641,7 @@ export function BotAvatar({
   interactive = false,
   showAura,
 }: BotAvatarProps) {
+  const observe = use(BotRowMotion);
   const effectiveState = useEffectiveAvatarState(state, animated && celebrateOnIdle);
 
   if (avatar.kind === "living" || avatar.kind === "bloub") {
@@ -816,7 +660,7 @@ export function BotAvatar({
   return (
     <WinkfoldBotAvatarNative
       avatar={avatar}
-      animated={animated}
+      animated={animated && !observe}
       effectiveState={effectiveState}
       size={size}
     />
