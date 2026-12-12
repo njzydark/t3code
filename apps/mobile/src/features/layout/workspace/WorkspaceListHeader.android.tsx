@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { useGT } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
 import { useNavigation, useNavigationState } from "@react-navigation/native";
@@ -5,6 +6,8 @@ import { BackHandler, Keyboard, type TextInputInstance } from "react-native";
 
 import { AppBar } from "../../../components/ui/AppBar";
 import { useWorkspaceConnectionState } from "../../../state/workspace";
+import { mobileWorkspaceModeAtom } from "../../../state/bots";
+import { useBotHomeActions } from "../../bots/useBotHomeActions";
 import { useHardwareKeyboardCommand } from "../../keyboard/hardwareKeyboardCommands";
 import { WorkspaceBrandTitle } from "./WorkspaceBrandTitle";
 import { useWorkspaceTabControls, useWorkspaceTabsSelector } from "./WorkspaceTabsContext";
@@ -16,6 +19,8 @@ import {
 
 export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
   const gt = useGT();
+  const workspaceMode = useAtomValue(mobileWorkspaceModeAtom);
+  const botHome = useBotHomeActions(workspaceMode === "bot");
   const navigation = useNavigation();
   const workspace = useWorkspaceTabControls();
   const threadsSelected = useWorkspaceTabsSelector((state) => state.selectedTab === "threads");
