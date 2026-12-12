@@ -138,6 +138,7 @@ export interface BotEditorSheetProps {
     readonly environmentId: EnvironmentId;
     readonly label: string;
   }>;
+  readonly disabled?: boolean;
   readonly profile: BotProfile | null;
   readonly onOpenChat?: (environmentId: EnvironmentId, profile: BotProfile) => void;
   readonly onClose: () => void;
@@ -147,6 +148,7 @@ export function BotEditorSheet({
   environmentId,
   environmentLabel,
   availableEnvironments,
+  disabled,
   profile,
   onOpenChat,
   onClose,
@@ -267,7 +269,7 @@ export function BotEditorSheet({
 
   async function handleSave() {
     const trimmedName = name.trim();
-    if (!trimmedName || saving || !modelSelection) return;
+    if (disabled || !trimmedName || saving || !modelSelection) return;
     setSaving(true);
     setErrorText(null);
     const res = await upsertProfile({
@@ -344,7 +346,7 @@ export function BotEditorSheet({
   }
 
   const saveLabel = profile ? gt`Save changes` : gt`Create bot`;
-  const saveDisabled = !name.trim() || saving || !modelSelection;
+  const saveDisabled = disabled || !name.trim() || saving || !modelSelection;
 
   return (
     <Sheet
