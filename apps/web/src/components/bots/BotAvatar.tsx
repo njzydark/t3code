@@ -772,7 +772,7 @@ export function BotAvatar({
         className={className}
         effectiveState={effectiveState}
         interactive={interactive}
-        motion={motion}
+        motion={!celebrateOnIdle && effectiveState === "done" ? "off" : motion}
         pointerContainerRef={pointerContainerRef}
         showAura={showAura}
         size={size}

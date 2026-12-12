@@ -4,7 +4,7 @@ import { BOT_RESULT_LABELS, botListActivity } from "@t3tools/client-runtime/stat
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { type BotProfile, type EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { T, useGT, useMessages, Var } from "gt-react";
+import { msg, T, useGT, useMessages, Var } from "gt-react";
 import {
   BotIcon,
   CheckIcon,
@@ -554,10 +554,9 @@ export function BotSidebarList({ searchQuery = "" }: { readonly searchQuery?: st
                   <BotAvatar
                     avatar={item.profile.avatar}
                     className="shrink-0"
-                    size={30}
+                    size={34}
                     state={avatarState}
                     celebrateOnIdle={false}
-                    {...(avatarState === "done" ? { motion: "off" as const, showAura: false } : {})}
                   />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
@@ -577,7 +576,9 @@ export function BotSidebarList({ searchQuery = "" }: { readonly searchQuery?: st
                       ) : null}
                     </div>
                     <div className="flex items-center gap-1.5 text-2xs text-muted-foreground">
-                      {approvals > 0 ? (
+                      {avatarState === "sleep" ? (
+                        <T>Paused</T>
+                      ) : approvals > 0 ? (
                         <>
                           <ShieldAlertIcon className="size-3 shrink-0 text-warning" />
                           <span className="truncate font-medium text-warning-foreground">
@@ -593,7 +594,11 @@ export function BotSidebarList({ searchQuery = "" }: { readonly searchQuery?: st
                         </>
                       ) : isBotThreadWorking ? (
                         <span className="truncate text-info">
-                          <T>Working…</T>
+                          {avatarState === "thinking" ? (
+                            messages(msg("Thinking…"))
+                          ) : (
+                            <T>Working…</T>
+                          )}
                         </span>
                       ) : runningTasks > 0 ? (
                         <span className="truncate text-info">

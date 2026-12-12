@@ -57,6 +57,35 @@ const emptySnapshot = (
 });
 
 describe("resolveActiveBotContext", () => {
+  it("keeps the header on the current turn and reserves Done for success", () => {
+    const environmentId = EnvironmentId.make("env:local");
+    const bot = makeProfile("bot:local", "Local", "proj:bot-local");
+    const aggregatedBots = aggregateBotSnapshots([
+      { environmentId, snapshot: emptySnapshot([bot], []) },
+    ]);
+    const state = (status: string, pendingGuestMessageCount = 0) =>
+      resolveActiveBotContext({
+        aggregatedBots,
+        visibleBotChildShells: [],
+        activeThread: {
+          id: ThreadId.make("home"),
+          environmentId,
+          projectId: bot.workspaceProjectId,
+        },
+        activeThreadShell: { latestRun: { status }, pendingGuestMessageCount },
+        isServerThread: true,
+        hasPendingApprovals: false,
+        hasPendingUserInputs: false,
+        isWorking: status === "preparing" || status === "running",
+      }).activeBotSummary?.avatarState;
+    expect(state("preparing")).toBe("thinking");
+    expect(state("running")).toBe("working");
+    expect(state("completed", 1)).toBe("notify");
+    expect(state("completed")).toBe("done");
+    expect(state("cancelled")).toBe("idle");
+    expect(state("interrupted")).toBe("idle");
+  });
+
   it("resolves cross-machine coding tasks, inbound bot-collab threads, and inbound avatar alerts", () => {
     const envA = EnvironmentId.make("env:studio");
     const envB = EnvironmentId.make("env:mbp");

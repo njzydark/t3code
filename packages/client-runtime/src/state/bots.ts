@@ -152,6 +152,37 @@ export function getBotConversations(
     });
 }
 
+export function resolveBotAvatarState(
+  profile: BotProfile,
+  activity: {
+    readonly alert: boolean;
+    readonly notify: boolean;
+    readonly working: boolean;
+    readonly thinking: boolean;
+    readonly status: string | undefined;
+  },
+): BotAvatarVisualState {
+  if (!profile.enabled) return "sleep";
+  if (activity.alert) return "alert";
+  if (activity.notify) return "notify";
+  if (activity.working || activity.status === "running") return "working";
+  if (
+    activity.thinking ||
+    activity.status === "preparing" ||
+    activity.status === "queued" ||
+    activity.status === "starting" ||
+    activity.status === "waiting"
+  )
+    return "thinking";
+  if (activity.status === "failed") return "error";
+  if (
+    activity.status === "completed" &&
+    (profile.avatar.kind === "living" || profile.avatar.kind === "bloub")
+  )
+    return "done";
+  return "idle";
+}
+
 export function botListActivity(
   bot: ScopedBotProfile,
   shells: readonly EnvironmentThreadShell[],
@@ -160,9 +191,17 @@ export function botListActivity(
   let approvals = bot.pendingPairings.length + bot.pendingEscalations.length;
   let inputs = 0;
   let working = false;
+  let executing = false;
+  let requests = 0;
   let runningTasks = 0;
   const conversations = getBotConversations(bot, shells);
-  let result: (typeof conversations)[number]["result"] = null;
+  const result = conversations.reduce<(typeof conversations)[number]["result"]>(
+    (latest, { result }) =>
+      result && (!latest || Date.parse(result.completedAt) > Date.parse(latest.completedAt))
+        ? result
+        : latest,
+    null,
+  );
 
   for (const task of bot.dispatchedThreads) {
     const target = task.targetEnvironmentId ?? bot.environmentId;
@@ -174,32 +213,26 @@ export function botListActivity(
     if (task.status === "running" || status === "running") runningTasks++;
   }
 
-  for (const { status, result: candidate } of conversations) {
+  for (const { shell, status } of conversations) {
     if (status === "approval") approvals++;
-    else if (status === "input" || status === "request") inputs++;
-    else if (status === "running") working = true;
-    else if (
-      candidate &&
-      (!result || Date.parse(candidate.completedAt) > Date.parse(result.completedAt))
-    ) {
-      result = candidate;
+    else if (status === "input") inputs++;
+    else if (status === "request") requests++;
+    else if (status === "running") {
+      working = true;
+      executing ||=
+        shell.latestRun?.status === "running" ||
+        shell.runtime?.status === "running" ||
+        shell.remoteWorking === true;
     }
   }
-  const alertCount = approvals + inputs;
-  const living = bot.profile.avatar.kind === "living" || bot.profile.avatar.kind === "bloub";
-  const avatarState: BotAvatarVisualState = !bot.profile.enabled
-    ? "sleep"
-    : alertCount
-      ? "alert"
-      : working
-        ? "thinking"
-        : runningTasks
-          ? "working"
-          : result?.status === "failed"
-            ? "error"
-            : living && result?.status === "completed"
-              ? "done"
-              : "idle";
+  const alertCount = approvals + inputs + requests;
+  const avatarState = resolveBotAvatarState(bot.profile, {
+    alert: approvals + inputs > 0,
+    notify: requests > 0,
+    working: executing || runningTasks > 0,
+    thinking: working,
+    status: result?.status,
+  });
   return {
     avatarState,
     approvals,

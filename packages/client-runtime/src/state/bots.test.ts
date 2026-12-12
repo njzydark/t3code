@@ -116,11 +116,28 @@ describe("botListActivity", () => {
     const busy = { ...home, runtime: { ...home.runtime!, status: "running" as const } };
     expect(botListActivity(bot, [side, busy], new Map())).toMatchObject({
       working: true,
+      avatarState: "working",
       result: null,
     });
     expect(
       botListActivity(bot, [side, { ...busy, hasPendingApprovals: true }], new Map()),
-    ).toMatchObject({ alertCount: 1, result: null });
+    ).toMatchObject({ alertCount: 1, avatarState: "alert", result: null });
+    expect(
+      botListActivity(bot, [side, { ...home, pendingGuestMessageCount: 1 }], new Map()),
+    ).toMatchObject({
+      avatarState: "notify",
+      result: null,
+    });
+    const queued = { ...home, latestRun: { ...home.latestRun!, status: "queued" as const } };
+    expect(botListActivity(bot, [side, queued], new Map())).toMatchObject({
+      avatarState: "thinking",
+      result: null,
+    });
+    const paused = { ...bot, profile: { ...profile, enabled: false } };
+    expect(botListActivity(paused, [side], new Map())).toMatchObject({
+      avatarState: "sleep",
+      result: null,
+    });
   });
 
   it("does not celebrate a failed, cancelled or interrupted turn over an older success", () => {

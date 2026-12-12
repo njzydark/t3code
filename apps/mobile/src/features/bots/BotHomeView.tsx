@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { BOT_RESULT_LABELS, botListActivity } from "@t3tools/client-runtime/state/bots";
 import type { BotId, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { useNavigation } from "@react-navigation/native";
-import { T, useGT, useMessages, Var } from "gt-react-native";
+import { msg, T, useGT, useMessages, Var } from "gt-react-native";
 import { type ComponentProps, useState } from "react";
 import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -360,19 +360,24 @@ export function BotHomeView(props: { readonly searchQuery?: string; readonly emb
                   const hostLabel = showHostLabel
                     ? envLabelById.get(item.environmentId)
                     : undefined;
-                  const statusText = result
-                    ? m(BOT_RESULT_LABELS[result.status])
-                    : alertCount > 0
-                      ? approvals
-                        ? gt`Needs approval`
-                        : gt`Needs attention`
-                      : isBotThreadWorking
-                        ? gt`Working…`
-                        : runningTasks > 0
-                          ? gt`${{ count: runningTasks }} running`
-                          : item.channels.length > 0
-                            ? gt`${{ online: onlineChannels }}/${{ total: item.channels.length }} online`
-                            : item.profile.defaultModelSelection.model;
+                  const statusText =
+                    avatarState === "sleep"
+                      ? gt`Paused`
+                      : result
+                        ? m(BOT_RESULT_LABELS[result.status])
+                        : alertCount > 0
+                          ? approvals
+                            ? gt`Needs approval`
+                            : gt`Needs attention`
+                          : avatarState === "thinking"
+                            ? m(msg("Thinking…"))
+                            : isBotThreadWorking
+                              ? gt`Working…`
+                              : runningTasks > 0
+                                ? gt`${{ count: runningTasks }} running`
+                                : item.channels.length > 0
+                                  ? gt`${{ online: onlineChannels }}/${{ total: item.channels.length }} online`
+                                  : item.profile.defaultModelSelection.model;
                   const description = hostLabel ? `${hostLabel} · ${statusText}` : statusText;
                   const rowProps = {
                     label: item.profile.name,
@@ -382,10 +387,9 @@ export function BotHomeView(props: { readonly searchQuery?: string; readonly emb
                     leading: (
                       <BotAvatar
                         avatar={item.profile.avatar}
-                        size={28}
+                        size={34}
                         state={avatarState}
                         celebrateOnIdle={false}
-                        showAura={avatarState !== "done"}
                       />
                     ),
                   };

@@ -243,7 +243,7 @@ export function BotThreadDetailsSheet({
 
   const allWorkspaceFiles = mergeBotWorkspaceFileList(workspaceFiles);
   const heroStatusTone: "info" | "warning" | "danger" | "success" | "muted" =
-    avatarState === "alert"
+    avatarState === "alert" || avatarState === "notify"
       ? "warning"
       : avatarState === "error"
         ? "danger"
@@ -294,7 +294,13 @@ export function BotThreadDetailsSheet({
         >
           <View className="w-full items-center gap-1 px-3 pt-1">
             <View className="items-center justify-center overflow-visible">
-              <BotAvatar avatar={bot.profile.avatar} interactive size={68} state={avatarState} />
+              <BotAvatar
+                avatar={bot.profile.avatar}
+                interactive
+                size={68}
+                state={avatarState}
+                celebrateOnIdle={false}
+              />
             </View>
             <View className="w-full items-center gap-1">
               <Text
