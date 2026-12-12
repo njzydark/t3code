@@ -14,7 +14,7 @@ export function RelativeTime(props: { timestamp: string; sentence?: RelativeTime
   const subscribe = (onChange: () => void) => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const schedule = () => {
-      const delayMs = msUntilRelativeTimeChange(props.timestamp);
+      const delayMs = msUntilRelativeTimeChange(timestamp);
       if (delayMs === null) return;
       timer = setTimeout(() => {
         onChange();
@@ -29,4 +29,8 @@ export function RelativeTime(props: { timestamp: string; sentence?: RelativeTime
       ? formatRelativeTimeSentence(props.timestamp, props.sentence, messages)
       : formatCompactRelativeTime(props.timestamp, messages);
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
+export function RelativeTime(props: { timestamp: string }) {
+  return useRelativeTime(props.timestamp);
 }
