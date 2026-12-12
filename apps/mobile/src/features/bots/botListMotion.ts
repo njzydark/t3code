@@ -1,69 +1,36 @@
 import { createContext } from "react";
-import type { LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent } from "react-native";
 
 type Play = () => () => void;
 export const BotRowMotion = createContext<((play: Play) => () => void) | null>(null);
 
 export function createBotListMotion() {
   let active = false;
-  let top = 0;
-  let height = 0;
+  let visible = new Set<string>();
   const observers = new Set<() => void>();
   const update = () => {
     for (const observer of observers) observer();
   };
 
-  function section() {
-    let offset: number | undefined;
-    return {
-      onLayout(event: LayoutChangeEvent) {
-        offset = event.nativeEvent.layout.y;
-        update();
-      },
-      createRow() {
-        const rowObservers = new Set<() => void>();
-        let center: number | undefined;
-        return {
-          onLayout(event: LayoutChangeEvent) {
-            const layout = event.nativeEvent.layout;
-            center = layout.y + layout.height / 2;
-            for (const observer of rowObservers) observer();
-          },
-          observe(play: Play) {
-            let stop: (() => void) | undefined;
-            const sync = () => {
-              const y = offset !== undefined && center !== undefined ? offset + center : -Infinity;
-              if (active && y >= top && y < top + height) {
-                stop ??= play();
-              } else {
-                stop?.();
-                stop = undefined;
-              }
-            };
-            rowObservers.add(sync);
-            observers.add(sync);
-            sync();
-            return () => {
-              rowObservers.delete(sync);
-              observers.delete(sync);
-              stop?.();
-            };
-          },
-        };
-      },
-    };
-  }
-
   return {
-    bots: section(),
-    groups: section(),
-    onScroll({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) {
-      top = nativeEvent.contentOffset.y;
-      height = nativeEvent.layoutMeasurement.height;
-      update();
+    observe(key: string, play: Play) {
+      let stop: (() => void) | undefined;
+      const sync = () => {
+        if (active && visible.has(key)) {
+          stop ??= play();
+        } else {
+          stop?.();
+          stop = undefined;
+        }
+      };
+      observers.add(sync);
+      sync();
+      return () => {
+        observers.delete(sync);
+        stop?.();
+      };
     },
-    onLayout(event: LayoutChangeEvent) {
-      height = event.nativeEvent.layout.height;
+    onViewableItemsChanged({ viewableItems }: { viewableItems: readonly { key: string }[] }) {
+      visible = new Set(viewableItems.map((item) => item.key));
       update();
     },
     setActive(next: boolean) {

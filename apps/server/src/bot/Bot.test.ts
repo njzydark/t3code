@@ -44,6 +44,7 @@ import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import { runMigrations } from "../persistence/Migrations.ts";
@@ -615,6 +616,86 @@ describe("Multi-bot collaboration & Home/Side chat guardrails", () => {
     assert.isTrue(summary.includes("Reviews OAuth and permission boundaries."));
   });
 
+  it.effect("only resolves a live owner DM or app home in the bot's own workspace", () =>
+    Effect.gen(function* () {
+      yield* runMigrations();
+      const store = yield* BotStore.BotStore;
+      const sql = yield* SqlClient.SqlClient;
+      const now = "2026-12-08T10:00:00.000Z";
+      yield* sql`
+        INSERT INTO bot_profiles (id, name, workspace_project_id, avatar_json, default_model_selection_json,
+          max_runtime_mode, tools_json, session_policy_json, quota_policy_json, created_at, updated_at)
+        VALUES ('bot:a', 'Dev', 'bot:a', ${JSON.stringify(DEFAULT_BOT_AVATAR)}, '{"instanceId":"codex","model":"default"}',
+          'full-access', '{}', '{}', '{}', ${now}, ${now})
+      `;
+      yield* sql`
+        INSERT INTO bot_channels (id, bot_id, kind, name, config_json, created_at, updated_at)
+        VALUES ('im', 'bot:a', 'feishu', 'DM', '{"allowedUserIds":["owner","other"]}', ${now}, ${now})
+      `;
+      const resolve = Effect.fnUntraced(function* () {
+        const profiles = yield* store.listProfilesWithMainThread();
+        const single = yield* store.listProfilesWithMainThread(BotId.make("bot:a"));
+        assert.deepStrictEqual(profiles, single);
+        return profiles[0]?.mainThreadId;
+      });
+      assert.isUndefined(yield* resolve());
+      for (const id of [
+        "group",
+        "other",
+        "owner",
+        "bot-room:1",
+        "bot-collab:1",
+        "child",
+        "dispatched",
+        "side",
+        "home",
+      ]) {
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_threads (thread_id, project_id, title, default_provider,
+            runtime_mode, interaction_mode, created_at, updated_at, payload_json)
+          VALUES (${id}, 'bot:a', 'Dev', 'codex', 'full-access', 'default', ${now}, ${now},
+            ${id === "child" ? '{"lineage":{"parentThreadId":"home"}}' : "{}"})
+        `;
+        yield* sql`
+          INSERT INTO orchestration_events (event_id, aggregate_kind, stream_id, stream_version,
+            event_type, occurred_at, command_id, actor_kind, payload_json, metadata_json)
+          VALUES (${id}, 'thread', ${id}, 0, 'thread.created', ${now},
+            ${id === "side" ? "bot-side:1" : "bot-main:" + id}, 'server', '{"projectId":"bot:a"}', '{}')
+        `;
+      }
+      yield* sql`
+        INSERT INTO bot_dispatched_threads (child_thread_id, root_thread_id, target_project_id,
+          kind, target_bot_id, created_at, updated_at)
+        VALUES ('dispatched', 'home', 'bot:a', 'bot_collaboration', 'bot:a', ${now}, ${now})
+      `;
+      yield* sql`
+        INSERT INTO bot_session_bindings (id, bot_id, channel_id, conversation_key, thread_id, chat_kind, last_active_at)
+        VALUES ('g','bot:a','im','feishu:group:g','group','group',${now}),
+               ('x','bot:a','im','feishu:dm:other','other','direct',${now}),
+               ('o','bot:a','im','feishu:dm:owner','owner','direct',${now})
+      `;
+      assert.strictEqual(yield* resolve(), "owner");
+      yield* sql`
+        INSERT INTO bot_session_bindings (id, bot_id, channel_id, conversation_key, thread_id, chat_kind, last_active_at)
+        VALUES ('g2','bot:a','im','feishu:group:g2','owner','group',${now})
+      `;
+      assert.strictEqual(yield* resolve(), "home");
+      yield* sql`DELETE FROM bot_session_bindings WHERE id = 'g2'`;
+      yield* sql`UPDATE bot_session_bindings SET override_environment_id = 'remote' WHERE id = 'o'`;
+      assert.strictEqual(yield* resolve(), "home");
+      yield* sql`UPDATE bot_session_bindings SET override_environment_id = NULL WHERE id = 'o'`;
+      yield* sql`UPDATE orchestration_v2_projection_threads SET project_id = 'bot:b' WHERE thread_id = 'owner'`;
+      assert.strictEqual(yield* resolve(), "home");
+      yield* sql`UPDATE orchestration_v2_projection_threads SET project_id = 'bot:a', archived_at = ${now} WHERE thread_id = 'owner'`;
+      assert.strictEqual(yield* resolve(), "home");
+      yield* sql`UPDATE orchestration_v2_projection_threads SET archived_at = NULL WHERE thread_id = 'owner'`;
+      assert.strictEqual(yield* resolve(), "owner");
+      yield* store.archiveBinding(BotBindingId.make("o"));
+      yield* sql`UPDATE orchestration_v2_projection_threads SET deleted_at = ${now} WHERE thread_id = 'home'`;
+      assert.isUndefined(yield* resolve());
+    }).pipe(Effect.provide(makeTestLayer())),
+  );
+
   it.effect(
     "enforces hop limits, cycle prevention, quota caps, and runtime-mode intersection in askBot",
     () =>
@@ -775,9 +856,9 @@ describe("Multi-bot collaboration & Home/Side chat guardrails", () => {
         assert.strictEqual(launchedCalls[0]!.runtimeMode, "approval-required");
         assert.isTrue(launchedCalls[0]!.text.includes("from: Oncall Bot"));
 
-        // Collaboration thread is excluded from Bot B's Home Chat candidates.
-        const collabIds = yield* store.listCollaborationChildThreadIds(botB.id);
-        assert.isTrue(collabIds.has(first.threadId));
+        const tracked = Option.getOrThrow(yield* store.getDispatchedThread(first.threadId));
+        assert.strictEqual(tracked.kind, "bot_collaboration");
+        assert.strictEqual(tracked.targetBotId, botB.id);
 
         // 2. Concurrent quota cap (Bot B maxConcurrentRuns = 1): second concurrent call rejected.
         const quotaErr = yield* bridge
@@ -2813,7 +2894,7 @@ describe("Multi-hop collaboration wake, deferred settlement & Group Room", () =>
         yield* h.emitAndDrain({
           type: "thread.deleted",
           threadId: threadC3,
-          payload: { deletedAt: h.nowIso },
+          payload: { projectId: codeProject, deletedAt: h.nowIso },
         });
         assert.strictEqual(
           Option.getOrThrow(yield* h.store.getDispatchedThread(threadC3)).status,
