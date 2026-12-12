@@ -1,4 +1,5 @@
 import { LegendList } from "@legendapp/list/react-native";
+import { BOT_RESULT_LABELS } from "@t3tools/client-runtime/state/bots";
 import { msg, useGT, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";
 import { View, type TextInputInstance } from "react-native";
@@ -8,18 +9,8 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { RowPressable } from "../../components/ui/RowPressable";
 import { SearchField } from "../../components/ui/SearchField";
 import { Sheet } from "../../components/ui/Sheet";
-import { relativeTime } from "../../lib/time";
+import { useRelativeTime } from "../../components/RelativeTime";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
-
-function isRunActive(status: string | undefined): boolean {
-  return (
-    status === "queued" ||
-    status === "preparing" ||
-    status === "starting" ||
-    status === "running" ||
-    status === "waiting"
-  );
-}
 
 export type ActivityRow = {
   id: string;
@@ -27,6 +18,7 @@ export type ActivityRow = {
   context?: string | null;
   updatedAt: string;
   current?: boolean;
+  unread?: boolean;
   status?: string | undefined;
   approval?: boolean;
   needsInput?: boolean;
@@ -38,14 +30,23 @@ function activityStatus(
   gt: ReturnType<typeof useGT>,
   m: ReturnType<typeof useMessages>,
 ) {
-  if (row.approval || row.needsInput) {
+  const approval = row.approval || row.status === "approval";
+  if (approval || row.needsInput || row.status === "input" || row.status === "request") {
     return {
-      label: row.approval ? gt`Approval` : gt`Needs attention`,
+      label: approval ? gt`Approval` : gt`Needs attention`,
       color: "text-warning-foreground",
     };
   }
   if (row.status === "failed") return { label: gt`Failed`, color: "text-danger-foreground" };
-  if (isRunActive(row.status)) return { label: gt`Running`, color: "text-primary-text" };
+  if (row.status === "completed") {
+    return row.unread
+      ? {
+          label: m(BOT_RESULT_LABELS.completed),
+          color: "font-t3-medium text-adaptive-emerald-700-300",
+        }
+      : { label: m(msg("Completed")), color: "text-foreground-muted" };
+  }
+  if (row.status === "running") return { label: gt`Running`, color: "text-primary-text" };
   if (row.status === "cancelled" || row.status === "interrupted") {
     return {
       label: row.status === "cancelled" ? m(msg("Cancelled")) : m(msg("Interrupted")),
@@ -122,7 +123,7 @@ function ActivityItem({
   const gt = useGT();
   const m = useMessages();
   const state = activityStatus(row, gt, m);
-  const time = relativeTime(row.updatedAt, undefined, m);
+  const time = useRelativeTime(row.updatedAt);
   return (
     <RowPressable
       accessibilityRole="button"
@@ -139,7 +140,7 @@ function ActivityItem({
           {state || row.context ? (
             <View className="flex-row items-center gap-2">
               {state ? (
-                <Text textRole="footnote" className={state.color}>
+                <Text textRole="footnote" className={`shrink ${state.color}`}>
                   {state.label}
                 </Text>
               ) : null}
