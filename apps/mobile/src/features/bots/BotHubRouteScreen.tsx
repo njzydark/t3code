@@ -9,7 +9,7 @@ export function BotHubRouteScreen() {
   const botHome = useBotHomeActions(true);
 
   return (
-    <SettingsScreen title={gt`T3 Bot`} actions={botHome?.actions}>
+    <SettingsScreen title={gt`T3 Bot`} menus={botHome ? [botHome.menu] : undefined}>
       <BotHomeView />
       {botHome?.sheet}
     </SettingsScreen>

@@ -1,11 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
-import { useNavigation } from "@react-navigation/native";
 import type { BotId, EnvironmentId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
+import type { AppBarMenuItem } from "../../components/ui/AppBar.types";
 import { AppTextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { ListRow } from "../../components/ui/ListRow";
@@ -13,60 +13,112 @@ import { ListSection } from "../../components/ui/ListSection";
 import { Sheet } from "../../components/ui/Sheet";
 import { SheetScrollView } from "../../components/ui/SheetScrollView";
 import { botClients } from "../../state/bots";
+import { environmentPresentations } from "../../state/presentation";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
-import { openSettings } from "../settings/settings-navigation";
 import { BotAvatar } from "./BotAvatar";
+import { BotEditorSheet } from "./BotEditorSheet";
 
-const noTarget = Atom.make(null);
-const groupTarget = Atom.make((get) => {
+type Target = { readonly environmentId: EnvironmentId; readonly label: string };
+type Creation = { readonly kind: "bot" | "group"; readonly target: Target };
+
+const noTargets = Atom.make(null);
+const creationTargets = Atom.make((get) => {
   const counts = new Map<EnvironmentId, number>();
   for (const { environmentId } of get(botClients.aggregated).bots) {
     counts.set(environmentId, (counts.get(environmentId) ?? 0) + 1);
   }
-  for (const [id, count] of counts) {
-    if (count >= 2 && get(botClients.upsertRoom.permissionAtom(id))) return id;
+  const bot: Target[] = [];
+  const group: Target[] = [];
+  for (const [environmentId, env] of get(environmentPresentations.presentationsAtom)) {
+    if (!env.entry.enabled || env.connection.phase !== "connected" || !env.serverConfig) continue;
+    const target = { environmentId, label: env.entry.target.label };
+    if (get(botClients.upsertProfile.permissionAtom(environmentId))) bot.push(target);
+    if (
+      (counts.get(environmentId) ?? 0) >= 2 &&
+      get(botClients.upsertRoom.permissionAtom(environmentId))
+    ) {
+      group.push(target);
+    }
   }
-  return null;
+  return { bot, group };
 });
 
 export function useBotHomeActions(enabled: boolean) {
   const gt = useGT();
-  const navigation = useNavigation();
-  const target = useAtomValue(enabled ? groupTarget : noTarget);
-  const [creatingIn, setCreatingIn] = useState<EnvironmentId | null>(null);
-  if (!enabled) return null;
-  const settings = {
-    identifier: "workspace-bots-settings",
-    accessibilityLabel: gt`Bots & channels settings`,
-    icon: "gearshape",
-    onPress: () => openSettings(navigation, "SettingsBots"),
+  const targets = useAtomValue(enabled ? creationTargets : noTargets);
+  const [creating, setCreating] = useState<Creation | null>(null);
+  if (!targets) return null;
+
+  const creationItem = (kind: Creation["kind"], title: string, icon: string): AppBarMenuItem => {
+    const options = targets[kind];
+    const first = options[0];
+    if (options.length > 1) {
+      return {
+        id: kind,
+        title,
+        icon,
+        items: options.map((target) => ({
+          id: `${kind}:${target.environmentId}`,
+          title: target.label,
+          onPress: () => setCreating({ kind, target }),
+        })),
+      };
+    }
+    return {
+      id: kind,
+      title,
+      icon,
+      disabled: !first,
+      onPress: () => {
+        if (first) setCreating({ kind, target: first });
+      },
+    };
+  };
+
+  const menu = {
+    title: gt`Add`,
+    icon: "plus",
+    separateBackground: false,
+    items: [
+      creationItem("bot", gt`New bot`, "person.badge.plus"),
+      creationItem("group", gt`New group`, "person.2.badge.plus"),
+    ],
   } as const;
-  const create = {
-    identifier: "workspace-bots-new-group",
-    accessibilityLabel: gt`New group`,
-    icon: "person.2.badge.plus",
-    onPress: () => setCreatingIn(target),
-  } as const;
+  const onClose = () => setCreating(null);
+  const canCreate =
+    creating !== null &&
+    targets[creating.kind].some((target) => target.environmentId === creating.target.environmentId);
   return {
-    actions: target ? [create, settings] : [settings],
-    sheet: creatingIn ? (
-      <NewGroupSheet environmentId={creatingIn} onClose={() => setCreatingIn(null)} />
-    ) : null,
+    menu,
+    sheet:
+      creating?.kind === "bot" ? (
+        <BotEditorSheet
+          environmentId={creating.target.environmentId}
+          availableEnvironments={[creating.target]}
+          disabled={!canCreate}
+          profile={null}
+          onClose={onClose}
+        />
+      ) : creating?.kind === "group" ? (
+        <NewGroupSheet target={creating.target} canCreate={canCreate} onClose={onClose} />
+      ) : null,
   };
 }
 
 function NewGroupSheet({
-  environmentId,
+  target,
+  canCreate,
   onClose,
 }: {
-  readonly environmentId: EnvironmentId;
+  readonly target: Target;
+  readonly canCreate: boolean;
   readonly onClose: () => void;
 }) {
   const gt = useGT();
+  const { environmentId } = target;
   const selectDetail = useSelectWorkspaceDetail();
   const upsertRoom = useAtomCommand(botClients.upsertRoom);
-  const canCreate = useAtomValue(botClients.upsertRoom.permissionAtom(environmentId));
   const { bots } = useAtomValue(botClients.aggregated);
   const candidates = bots.filter((entry) => entry.environmentId === environmentId);
   const [name, setName] = useState("");
@@ -76,8 +128,7 @@ function NewGroupSheet({
   const [saving, setSaving] = useState(false);
   const candidateIds = new Set(candidates.map(({ profile }) => profile.id));
   const memberBotIds = members.filter((id) => candidateIds.has(id));
-  const disabled =
-    saving || !canCreate || candidates.length < 2 || !name.trim() || !memberBotIds.length;
+  const disabled = saving || !canCreate || !name.trim() || memberBotIds.length < 2;
 
   async function handleCreateRoom() {
     if (disabled) return;
@@ -114,7 +165,7 @@ function NewGroupSheet({
             />
           </View>
         </ListSection>
-        <ListSection title={gt`Members`}>
+        <ListSection title={`${gt`Members`} · ${target.label}`}>
           {candidates.map(({ profile }, index) => (
             <View
               key={profile.id}
