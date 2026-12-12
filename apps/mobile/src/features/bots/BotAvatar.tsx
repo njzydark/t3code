@@ -48,6 +48,9 @@ interface BotAvatarProps {
   readonly avatar: BotAvatarConfig;
   readonly state?: BotAvatarVisualState;
   readonly celebrateOnIdle?: boolean;
+  // A mounted avatar loop can starve Fabric while it measures long Markdown
+  // replies. Keep the chat header and the list underneath the chat static.
+  readonly animated?: boolean;
   readonly size?: number;
   readonly interactive?: boolean;
   readonly showAura?: boolean;
@@ -89,12 +92,14 @@ function useEffectiveAvatarState(
 
 function LivingBotAvatarNative({
   avatar,
+  animated,
   effectiveState,
   size,
   interactive,
   showAura,
 }: {
   readonly avatar: BotAvatarConfig;
+  readonly animated: boolean;
   readonly effectiveState: BotAvatarVisualState;
   readonly size: number;
   readonly interactive: boolean;
@@ -126,7 +131,7 @@ function LivingBotAvatarNative({
   const boopSignRef = useRef(1);
   const prevVisualKeyRef = useRef(`${resolved.shape}:${resolved.palette}`);
 
-  const shouldAnimate = effectiveState !== "idle" || size >= 36 || interactive;
+  const shouldAnimate = animated && (effectiveState !== "idle" || size >= 36 || interactive);
   const phaseDelayMs = Math.round((hashSeedToPhase(resolved.seed) / (Math.PI * 2)) * 900);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drives native UI-thread Reanimated physics for active states and hero previews while staying 0-work for idle list items
@@ -408,6 +413,7 @@ function LivingBotAvatarNative({
   }, [resolved.palette, resolved.shape, scaleY, shouldAnimate]);
 
   const handleBoop = () => {
+    if (!shouldAnimate) return;
     boopSignRef.current = -boopSignRef.current;
     const tiltKick = boopSignRef.current * 9;
     scaleY.set(
@@ -682,17 +688,20 @@ function LivingBotAvatarNative({
 
 function WinkfoldBotAvatarNative({
   avatar,
+  animated,
   effectiveState,
   size,
 }: {
   readonly avatar: BotAvatarConfig;
+  readonly animated: boolean;
   readonly effectiveState: BotAvatarVisualState;
   readonly size: number;
 }) {
   const { colors } = useControlTheme();
   const pulse = useSharedValue(1);
   const shouldPulse =
-    effectiveState === "thinking" || effectiveState === "working" || effectiveState === "alert";
+    animated &&
+    (effectiveState === "thinking" || effectiveState === "working" || effectiveState === "alert");
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drives a lightweight UI-thread opacity pulse only while the bot is actively working or awaiting input
   useEffect(() => {
@@ -784,16 +793,18 @@ export function BotAvatar({
   avatar,
   state = "idle",
   celebrateOnIdle = true,
+  animated = true,
   size = 32,
   interactive = false,
   showAura,
 }: BotAvatarProps) {
-  const effectiveState = useEffectiveAvatarState(state, celebrateOnIdle);
+  const effectiveState = useEffectiveAvatarState(state, animated && celebrateOnIdle);
 
   if (avatar.kind === "living" || avatar.kind === "bloub") {
     return (
       <LivingBotAvatarNative
         avatar={avatar}
+        animated={animated}
         effectiveState={effectiveState}
         interactive={interactive}
         showAura={showAura}
@@ -802,5 +813,12 @@ export function BotAvatar({
     );
   }
 
-  return <WinkfoldBotAvatarNative avatar={avatar} effectiveState={effectiveState} size={size} />;
+  return (
+    <WinkfoldBotAvatarNative
+      avatar={avatar}
+      animated={animated}
+      effectiveState={effectiveState}
+      size={size}
+    />
+  );
 }

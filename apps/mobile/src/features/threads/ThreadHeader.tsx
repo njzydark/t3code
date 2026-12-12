@@ -95,7 +95,7 @@ export function ThreadHeader(props: {
               <BotAvatar
                 avatar={botHeader.profile.avatar}
                 size={32}
-                celebrateOnIdle={false}
+                animated={false}
                 state={botHeader.avatarState}
               />
             </View>
