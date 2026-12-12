@@ -235,6 +235,7 @@ export function makeBotRouter(input: {
           .pipe(Effect.ignore);
       }
       yield* store.archiveBinding(existingBindingOpt.value.id).pipe(Effect.ignore);
+      if (first.chatKind === "direct") yield* hooks.onSnapshotChanged();
       effectiveBinding = Option.none();
       rolledOver = true;
     }

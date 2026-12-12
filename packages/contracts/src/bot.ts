@@ -629,7 +629,9 @@ export const BotRoomMessage = Schema.Struct({
 export type BotRoomMessage = typeof BotRoomMessage.Type;
 
 export const BotSnapshot = Schema.Struct({
-  profiles: Schema.Array(BotProfile),
+  profiles: Schema.Array(
+    Schema.Struct({ ...BotProfile.fields, mainThreadId: Schema.optionalKey(ThreadId) }),
+  ),
   channels: Schema.Array(BotChannel),
   statuses: Schema.Array(BotChannelStatus),
   bindings: Schema.Array(BotSessionBinding),

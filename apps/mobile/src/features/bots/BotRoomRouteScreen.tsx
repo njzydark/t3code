@@ -40,6 +40,7 @@ import { environmentThreadShells } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useSavedEnvironmentLabels } from "../../state/use-remote-environment-registry";
 import { useWorkspaceBackNavigation } from "../layout/workspace/useAndroidWorkspaceNavigation";
+import { useOpenBotThread } from "./useOpenBotThread";
 import { BotAvatar } from "./BotAvatar";
 
 function Separated({ children }: { readonly children: React.ReactNode }) {
@@ -79,7 +80,6 @@ export function BotRoomRouteScreen(
   const sendRoomMessage = useAtomCommand(botClients.sendRoomMessage, { reportFailure: false });
   const upsertRoom = useAtomCommand(botClients.upsertRoom, { reportFailure: false });
   const deleteRoom = useAtomCommand(botClients.deleteRoom, { reportFailure: false });
-  const openMainThread = useAtomCommand(botClients.openMainThread, { reportFailure: false });
 
   const scopedRoom =
     aggregated.rooms.find(
@@ -209,17 +209,11 @@ export function BotRoomRouteScreen(
     );
   }
 
-  async function handleOpenMemberThread(member: BotProfile) {
+  const { openBot } = useOpenBotThread((_, threadId) => handleInspectThread(threadId));
+  function handleOpenMemberThread(member: BotProfile) {
     setDetailsOpen(false);
-    const existingShell = roomShellByBotId.get(member.id);
-    if (existingShell && existingShell.deletedAt === null) {
-      handleInspectThread(existingShell.id);
-      return;
-    }
-    const res = await openMainThread({ environmentId, input: { botId: member.id } });
-    if (res._tag === "Success") {
-      handleInspectThread(res.value.threadId);
-    }
+    const shell = roomShellByBotId.get(member.id);
+    void openBot(environmentId, member.id, shell?.deletedAt === null ? shell.id : undefined);
   }
 
   function handleOpenEdit() {
