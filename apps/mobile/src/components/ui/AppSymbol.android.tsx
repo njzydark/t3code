@@ -153,6 +153,7 @@ import IconUserCheck from "@tabler/icons-react-native/IconUserCheck";
 import IconUserX from "@tabler/icons-react-native/IconUserX";
 import IconUserQuestion from "@tabler/icons-react-native/IconUserQuestion";
 import IconUserPlus from "@tabler/icons-react-native/IconUserPlus";
+import IconUsersPlus from "@tabler/icons-react-native/IconUsersPlus";
 import IconUsers from "@tabler/icons-react-native/IconUsers";
 import IconWifi from "@tabler/icons-react-native/IconWifi";
 import IconWifiOff from "@tabler/icons-react-native/IconWifiOff";
@@ -272,6 +273,7 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
   "person.crop.circle.badge.exclamationmark.fill": IconUserExclamation,
   "person.fill": IconUserFilled,
   "person.2": IconUsers,
+  "person.2.badge.plus": IconUsersPlus,
   "person.fill.checkmark": IconUserCheck,
   "person.fill.xmark": IconUserX,
   "person.badge.clock": IconUserQuestion,

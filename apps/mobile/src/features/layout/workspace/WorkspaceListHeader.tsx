@@ -1,8 +1,11 @@
+import { useAtomValue } from "@effect/atom-react";
 import { useGT, useMessages } from "gt-react-native";
 import { useEffect, useRef } from "react";
 import type { SearchBarCommands } from "react-native-screens";
 
 import { NativeStackScreenOptions } from "../../../native/StackHeader";
+import { mobileWorkspaceModeAtom } from "../../../state/bots";
+import { useBotHomeActions } from "../../bots/useBotHomeActions";
 import { useHardwareKeyboardCommand } from "../../keyboard/hardwareKeyboardCommands";
 import { getConnectionAwareBrandHeaderOptions } from "./brand-header-options";
 import { createWorkspaceListHeaderItems } from "./workspace-list-header-items";
@@ -22,6 +25,8 @@ function SidebarColumnHeader(
   },
 ) {
   const gt = useGT();
+  const workspaceMode = useAtomValue(mobileWorkspaceModeAtom);
+  const botHome = useBotHomeActions(workspaceMode === "bot");
   const m = useMessages();
   const { search, sidebar } = props;
   const searchBarRef = useRef<SearchBarCommands>(null);
@@ -45,6 +50,7 @@ function SidebarColumnHeader(
     return true;
   });
   const items = createWorkspaceListHeaderItems({
+    botActions: botHome?.actions,
     filter: {
       accessibilityLabel: gt`Filter threads`,
       icon: workspaceListFilterIcon(props.filter.customized),
