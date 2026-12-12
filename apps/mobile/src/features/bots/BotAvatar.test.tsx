@@ -3,7 +3,6 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
-import type { LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent } from "react-native";
 import { BotRowMotion, createBotListMotion } from "./botListMotion";
 import { BotAvatar } from "./BotAvatar";
 
@@ -76,18 +75,12 @@ it("keeps the chat header static and stops native motion on retained list rows b
   const root = createRoot(document.createElement("div"));
   using _root = { [Symbol.dispose]: () => act(() => root.unmount()) };
   const list = createBotListMotion();
-  const row = list.bots.createRow();
-  const layout = (y: number, height: number) =>
-    ({ nativeEvent: { layout: { y, height } } }) as LayoutChangeEvent;
-  list.onLayout(layout(0, 300));
-  list.bots.onLayout(layout(100, 500));
-  row.onLayout(layout(240, 60));
-  const render = (state: "idle" | "working" | "done") =>
+  const render = (state: "idle" | "working" | "done", key = "first") =>
     act(() =>
       root.render(
         <>
           <BotAvatar avatar={DEFAULT_BOT_AVATAR} size={32} state={state} animated={false} />
-          <BotRowMotion value={row.observe}>
+          <BotRowMotion value={(play) => list.observe(key, play)}>
             <BotAvatar avatar={DEFAULT_BOT_AVATAR} size={48} state={state} />
             <BotAvatar
               avatar={{
@@ -108,16 +101,16 @@ it("keeps the chat header static and stops native motion on retained list rows b
   render("working");
   list.setActive(true);
   expect(native.size).toBe(0);
-  const scroll = (y: number) =>
-    list.onScroll({
-      nativeEvent: { contentOffset: { y }, layoutMeasurement: { height: 300 } },
-    } as NativeSyntheticEvent<NativeScrollEvent>);
-  scroll(100);
+  const show = (key: string) => list.onViewableItemsChanged({ viewableItems: [{ key }] });
+  show("first");
   expect(native.size).toBe(1);
   expect(running.size).toBe(0);
-  scroll(400);
+  render("working", "recycled");
   expect(native.size).toBe(0);
-  scroll(100);
+  show("recycled");
+  expect(native.size).toBe(1);
+  show("first");
+  expect(native.size).toBe(0);
   list.setActive(false);
   expect(native.size).toBe(0);
   render("done");
