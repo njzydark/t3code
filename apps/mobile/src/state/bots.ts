@@ -1,6 +1,7 @@
 import { RegistryContext } from "@effect/atom-react";
 import { createBotAtoms } from "@t3tools/client-runtime/state/bots";
 import { use } from "react";
+import { Atom } from "effect/reactivity";
 
 import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
@@ -29,7 +30,13 @@ export function useSetMobileWorkspaceMode() {
   };
 }
 
-export const botClients = createBotAtoms({
+const clients = createBotAtoms({
   runtime: connectionAtomRuntime,
   catalog: environmentCatalog.catalogValueAtom,
 });
+
+export const botClients = {
+  ...clients,
+  // A quick trip through Code would otherwise drop the live snapshots and flash an empty Bot list.
+  aggregated: clients.aggregated.pipe(Atom.setIdleTTL(10_000)),
+};
