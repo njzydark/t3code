@@ -40,6 +40,25 @@ final class T3ScrollEdgeBleedView: ExpoView {
     MainActor.assumeIsolated { detach() }
   }
 
+  override func willMove(toWindow newWindow: UIWindow?) {
+    // Screens registers the marked scroll view with UIKit on entry. Before Fabric can recycle
+    // it into another column, drop that link or the two navigation controllers can lay out
+    // each other's scroll views recursively. A replacement may already own the bar.
+    if newWindow == nil, let scrollView = scrollView ?? findScrollView() {
+      var responder = next
+      while let current = responder {
+        if let controller = current as? UIViewController {
+          if controller.contentScrollView(for: .top) === scrollView {
+            controller.setContentScrollView(nil, for: .all)
+          }
+          break
+        }
+        responder = current.next
+      }
+    }
+    super.willMove(toWindow: newWindow)
+  }
+
   override func didMoveToWindow() {
     super.didMoveToWindow()
     observeWindowTraits()
