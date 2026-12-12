@@ -3129,6 +3129,7 @@
     ]
   ],
   "5906e2d9c2a37c35": ["”", ["name"], "” överskrider gränsen på ", ["size"], " för bilagor."],
+  "bfc434f49027837e": "Klart · Oläst",
   "7a852a806bf97a90": "Kunde inte nå den miljön via T3 Connect med det här kontot.",
   "2cab5cc58b8bf952": "Versionerna av enhetsverktygen har inte kontrollerats.",
   "faf9a54c3da0cfa0": "Enhetshubb",
@@ -9650,6 +9651,7 @@
       "v": "v"
     }
   ],
+  "c934da5324458f35": "Tänker…",
   "76c7db717571ae61": "Thinking…",
   "1168d0b54232a485": "Failed",
   "9e6cc970d693dbd5": "Inspect thread",

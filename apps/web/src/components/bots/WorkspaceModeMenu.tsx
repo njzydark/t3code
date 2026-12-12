@@ -1,6 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { T, useGT } from "gt-react";
 import { BotIcon, CheckIcon, ChevronDownIcon, Code2Icon, SettingsIcon } from "lucide-react";
 import type { ReactNode } from "react";
@@ -9,8 +8,6 @@ import { shortcutLabelForCommand } from "../../keybindings";
 import { cn } from "../../lib/utils";
 import { botClients, useSidebarWorkspaceModeStore } from "../../state/bots";
 import { primaryServerKeybindingsAtom } from "../../state/server";
-import { useAtomCommand } from "../../state/use-atom-command";
-import { buildThreadRouteParams } from "../../threadRoutes";
 import { Badge } from "../ui/badge";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuShortcut, MenuTrigger } from "../ui/menu";
 
@@ -29,26 +26,6 @@ export function WorkspaceModeMenu({
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const toggleShortcutLabel = shortcutLabelForCommand(keybindings, "workspace.toggleBotMode");
   const attentionCount = botState.attentionCount;
-  const openMainThread = useAtomCommand(botClients.openMainThread, { reportFailure: false });
-
-  async function handleEnterBotMode() {
-    setMode("bot");
-    const firstBot = botState.bots[0];
-    if (!firstBot) {
-      void navigate({ to: "/" });
-      return;
-    }
-    const res = await openMainThread({
-      environmentId: firstBot.environmentId,
-      input: { botId: firstBot.profile.id },
-    });
-    if (res._tag === "Success") {
-      void navigate({
-        to: "/$environmentId/$threadId",
-        params: buildThreadRouteParams(scopeThreadRef(firstBot.environmentId, res.value.threadId)),
-      });
-    }
-  }
 
   return (
     <Menu>
@@ -93,7 +70,12 @@ export function WorkspaceModeMenu({
             <MenuShortcut>{toggleShortcutLabel}</MenuShortcut>
           ) : null}
         </MenuItem>
-        <MenuItem onClick={() => void handleEnterBotMode()}>
+        <MenuItem
+          onClick={() => {
+            setMode("bot");
+            void navigate({ to: "/" });
+          }}
+        >
           <BotIcon className="size-3.5" />
           <span className="flex-1">
             {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product wordmark */}

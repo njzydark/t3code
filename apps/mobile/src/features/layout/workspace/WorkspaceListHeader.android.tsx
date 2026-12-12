@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { useGT } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
 import { useNavigation, useNavigationState } from "@react-navigation/native";
@@ -5,6 +6,8 @@ import { BackHandler, Keyboard, type TextInputInstance } from "react-native";
 
 import { AppBar } from "../../../components/ui/AppBar";
 import { useWorkspaceConnectionState } from "../../../state/workspace";
+import { mobileWorkspaceModeAtom } from "../../../state/bots";
+import { useBotHomeActions } from "../../bots/useBotHomeActions";
 import { useHardwareKeyboardCommand } from "../../keyboard/hardwareKeyboardCommands";
 import { WorkspaceBrandTitle } from "./WorkspaceBrandTitle";
 import { useWorkspaceTabControls, useWorkspaceTabsSelector } from "./WorkspaceTabsContext";
@@ -16,6 +19,8 @@ import {
 
 export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
   const gt = useGT();
+  const workspaceMode = useAtomValue(mobileWorkspaceModeAtom);
+  const botHome = useBotHomeActions(workspaceMode === "bot");
   const navigation = useNavigation();
   const workspace = useWorkspaceTabControls();
   const threadsSelected = useWorkspaceTabsSelector((state) => state.selectedTab === "threads");
@@ -69,48 +74,53 @@ export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
   }, [closeSearch, searching, listFocused, navigation, isTabActive]);
 
   return (
-    <AppBar
-      title="T3 Code"
-      titleContent={
-        <WorkspaceBrandTitle
-          accessibilityLabel={props.accessibilityLabel}
-          onOpenEnvironments={props.onOpenEnvironments}
-        />
-      }
-      search={{
-        inputRef: searchInputRef,
-        value: search.value,
-        onChangeText: onSearchQueryChange,
-        placeholder: search.placeholder,
-        accessibilityLabel: search.accessibilityLabel,
-        active: searching,
-        onOpen: openSearch,
-        onClose: closeSearch,
-        onSubmit: () => searchHistory.remember(search.value),
-        onClear: () => searchHistory.remember(search.value),
-      }}
-      menus={
-        connectionState.hasConnections
-          ? [
-              {
-                title: gt`Filter threads`,
-                icon: workspaceListFilterIcon(props.filter.customized),
-                items: [
-                  ...props.filter.items,
-                  ...(searchHistory.menu
-                    ? [
-                        {
-                          id: "search-history",
-                          title: searchHistory.menu.title,
-                          items: searchHistory.menu.items,
-                        },
-                      ]
-                    : []),
-                ],
-              },
-            ]
-          : undefined
-      }
-    />
+    <>
+      <AppBar
+        title={botHome ? gt`T3 Bot` : "T3 Code"}
+        titleContent={
+          <WorkspaceBrandTitle
+            accessibilityLabel={props.accessibilityLabel}
+            onOpenEnvironments={props.onOpenEnvironments}
+          />
+        }
+        search={{
+          inputRef: searchInputRef,
+          value: search.value,
+          onChangeText: onSearchQueryChange,
+          placeholder: search.placeholder,
+          accessibilityLabel: botHome ? search.placeholder : search.accessibilityLabel,
+          active: searching,
+          onOpen: openSearch,
+          onClose: closeSearch,
+          onSubmit: () => searchHistory.remember(search.value),
+          onClear: () => searchHistory.remember(search.value),
+        }}
+        menus={
+          botHome
+            ? [botHome.menu]
+            : connectionState.hasConnections
+              ? [
+                  {
+                    title: gt`Filter threads`,
+                    icon: workspaceListFilterIcon(props.filter.customized),
+                    items: [
+                      ...props.filter.items,
+                      ...(searchHistory.menu
+                        ? [
+                            {
+                              id: "search-history",
+                              title: searchHistory.menu.title,
+                              items: searchHistory.menu.items,
+                            },
+                          ]
+                        : []),
+                    ],
+                  },
+                ]
+              : undefined
+        }
+      />
+      {botHome?.sheet}
+    </>
   );
 }

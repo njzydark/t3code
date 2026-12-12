@@ -24,6 +24,7 @@ import { livingAvatarTicker, type LivingAvatarTickerClient } from "./livingAvata
 interface BotAvatarProps {
   readonly avatar: BotAvatarConfig;
   readonly state?: BotAvatarVisualState;
+  readonly celebrateOnIdle?: boolean;
   readonly size?: number;
   readonly className?: string;
   readonly interactive?: boolean;
@@ -55,13 +56,16 @@ function isBusyState(state: BotAvatarVisualState): boolean {
   return state === "thinking" || state === "working";
 }
 
-function useEffectiveAvatarState(state: BotAvatarVisualState): BotAvatarVisualState {
+function useEffectiveAvatarState(
+  state: BotAvatarVisualState,
+  celebrateOnIdle: boolean,
+): BotAvatarVisualState {
   const [prevState, setPrevState] = useState<BotAvatarVisualState>(state);
   const [celebratingDone, setCelebratingDone] = useState(false);
 
   if (prevState !== state) {
     setPrevState(state);
-    if (isBusyState(prevState) && state === "idle") {
+    if (celebrateOnIdle && isBusyState(prevState) && state === "idle") {
       setCelebratingDone(true);
     } else if (state !== "idle") {
       setCelebratingDone(false);
@@ -751,6 +755,7 @@ function WinkfoldBotAvatar({
 export function BotAvatar({
   avatar,
   state = "idle",
+  celebrateOnIdle = true,
   size = 28,
   className,
   interactive,
@@ -758,7 +763,7 @@ export function BotAvatar({
   pointerContainerRef,
   showAura,
 }: BotAvatarProps) {
-  const effectiveState = useEffectiveAvatarState(state);
+  const effectiveState = useEffectiveAvatarState(state, celebrateOnIdle);
 
   if (avatar.kind === "living" || avatar.kind === "bloub") {
     return (
@@ -767,7 +772,7 @@ export function BotAvatar({
         className={className}
         effectiveState={effectiveState}
         interactive={interactive}
-        motion={motion}
+        motion={!celebrateOnIdle && effectiveState === "done" ? "off" : motion}
         pointerContainerRef={pointerContainerRef}
         showAura={showAura}
         size={size}

@@ -1,26 +1,17 @@
-import { useNavigation } from "@react-navigation/native";
 import { useGT } from "gt-react-native";
 
 import { SettingsScreen } from "../settings/components/SettingsScreen";
-import { openSettings } from "../settings/settings-navigation";
 import { BotHomeView } from "./BotHomeView";
+import { useBotHomeActions } from "./useBotHomeActions";
 
 export function BotHubRouteScreen() {
   const gt = useGT();
-  const navigation = useNavigation();
+  const botHome = useBotHomeActions(true);
 
   return (
-    <SettingsScreen
-      title={gt`T3 Bot`}
-      actions={[
-        {
-          accessibilityLabel: gt`Bots & channels settings`,
-          icon: "gearshape",
-          onPress: () => openSettings(navigation as never, "SettingsBots"),
-        },
-      ]}
-    >
+    <SettingsScreen title={gt`T3 Bot`} menus={botHome ? [botHome.menu] : undefined}>
       <BotHomeView />
+      {botHome?.sheet}
     </SettingsScreen>
   );
 }

@@ -8546,6 +8546,7 @@
     ]
   ],
   "5906e2d9c2a37c35": ["'", ["name"], "' превышает лимит вложений ", ["size"], "."],
+  "bfc434f49027837e": "Готово · Не прочитано",
   "7a852a806bf97a90": "Не удалось связаться с этим окружением через T3 Connect с этим аккаунтом.",
   "2cab5cc58b8bf952": "Версии инструментов устройств не проверены.",
   "faf9a54c3da0cfa0": "Device Hub",
@@ -12168,7 +12169,6 @@
       "v": "v"
     }
   ],
-  "c73a8d1e55a7d0ea": "Bots & channels settings",
   "897cd15f36da1016": [["names"], " replying…"],
   "86a54b5fcb1e78e9": [["count"], " members"],
   "3e3f1452b0a1290e": "Room history will be removed. Individual bot workspaces stay intact.",
@@ -12194,6 +12194,7 @@
       "v": "v"
     }
   ],
+  "c934da5324458f35": "Думает…",
   "76c7db717571ae61": "Thinking…",
   "1168d0b54232a485": "Failed",
   "9e6cc970d693dbd5": "Inspect thread",

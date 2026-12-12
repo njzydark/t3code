@@ -1,8 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { BotAvatarVisualState } from "@t3tools/client-runtime/bot-avatar";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
+  BOT_RESULT_LABELS,
+  resolveBotAvatarState,
+  getBotConversations,
   botScopedKey,
   mergeBotWorkspaceFileList,
   type ScopedBotCollaboration,
@@ -21,13 +23,16 @@ import {
 } from "@t3tools/contracts";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { useNavigate } from "@tanstack/react-router";
-import { T, useGT, useMessages, Var } from "gt-react";
+import { msg, T, useGT, useMessages, Var } from "gt-react";
 import {
   AlertTriangleIcon,
   ArrowLeftRightIcon,
   BotIcon,
   CalendarClockIcon,
   CheckIcon,
+  CircleCheckIcon,
+  CircleXIcon,
+  CircleStopIcon,
   ChevronDownIcon,
   FileTextIcon,
   Link2OffIcon,
@@ -55,7 +60,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
-import { formatRelativeTime } from "../../timestampFormat";
+import { RelativeTime } from "../RelativeTime";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { ThreadHoverCardPopup } from "../ThreadHoverCard";
 import { ThreadDetailsCard } from "../chat/ThreadDetailsCard";
@@ -102,14 +107,33 @@ function compactRuntimeModeLabel(gt: ReturnType<typeof useGT>, mode: RuntimeMode
   }
 }
 
-function isConversationRunActive(status: string | undefined): boolean {
-  return (
-    status === "queued" ||
-    status === "preparing" ||
-    status === "starting" ||
-    status === "running" ||
-    status === "waiting"
-  );
+function BotResultIcon({ status }: { status: string | undefined }) {
+  const messages = useMessages();
+  if (status === "completed")
+    return (
+      <CircleCheckIcon
+        role="img"
+        aria-label={threadRelationshipStatusLabel(status, messages)}
+        className="size-3.5 shrink-0 text-muted-foreground"
+      />
+    );
+  if (status === "failed")
+    return (
+      <CircleXIcon
+        role="img"
+        aria-label={threadRelationshipStatusLabel(status, messages)}
+        className="size-3.5 shrink-0 text-destructive"
+      />
+    );
+  if (status === "cancelled" || status === "interrupted")
+    return (
+      <CircleStopIcon
+        role="img"
+        aria-label={threadRelationshipStatusLabel(status, messages)}
+        className="size-3.5 shrink-0 text-muted-foreground"
+      />
+    );
+  return null;
 }
 
 function BotSectionStatusBadge({
@@ -167,7 +191,6 @@ function BotSectionStatusBadge({
 function BotCollaborationRow({
   activeThreadRef,
   collab,
-  effectiveStatus,
   environmentId,
   envLabelById,
   onOpenLocalCollab,
@@ -176,7 +199,6 @@ function BotCollaborationRow({
 }: {
   readonly activeThreadRef: ScopedThreadRef;
   readonly collab: ScopedBotCollaboration;
-  readonly effectiveStatus: ScopedBotCollaboration["status"];
   readonly environmentId: EnvironmentId;
   readonly envLabelById: ReadonlyMap<EnvironmentId, string>;
   readonly onOpenLocalCollab: (
@@ -187,6 +209,7 @@ function BotCollaborationRow({
   readonly shell: EnvironmentThreadShell | undefined;
 }) {
   const gt = useGT();
+  const messages = useMessages();
   const trigger = useSideThreadTrigger();
   const targetEnv = collab.targetEnvironmentId;
   const isRemote = targetEnv !== environmentId;
@@ -222,8 +245,8 @@ function BotCollaborationRow({
     ? shell?.hasPendingUserInput && !shell?.hasPendingApprovals
       ? gt`Input needed`
       : gt`Approval needed`
-    : threadRelationshipStatusLabel(effectiveStatus);
-  const isRunning = effectiveStatus === "running";
+    : threadRelationshipStatusLabel(collab.status, messages);
+  const isRunning = collab.status === "running";
   const panelAvailable = isRemote ? linkedOpener?.mode === "linked" : true;
   const openHandler = isRemote
     ? (intent: Parameters<typeof openSideThread>[0]["intent"]) => {
@@ -242,7 +265,7 @@ function BotCollaborationRow({
           delay={250}
           render={
             <ThreadDetailsControl
-              aria-label={gt`Open ${{ title: taskTitle }}`}
+              aria-label={`${gt`Open ${{ title: taskTitle }}`}, ${statusLabel}`}
               {...trigger(openHandler, {
                 panel: panelAvailable,
               })}
@@ -257,7 +280,7 @@ function BotCollaborationRow({
                 avatar={counterpartyAvatar}
                 className="shrink-0"
                 size={16}
-                state={isRunning ? "working" : effectiveStatus === "failed" ? "error" : "idle"}
+                state={isRunning ? "working" : collab.status === "failed" ? "error" : "idle"}
               />
             </span>
           ) : isRunning ? (
@@ -276,6 +299,7 @@ function BotCollaborationRow({
           >
             {needsAttention ? gt`Approval` : peerLabel}
           </span>
+          {!needsAttention ? <BotResultIcon status={collab.status} /> : null}
         </TooltipTrigger>
         <ThreadHoverCardPopup>
           <span className="block font-medium">{taskTitle}</span>
@@ -301,7 +325,6 @@ function BotCollaborationRow({
 
 function BotDispatchedTaskRow({
   activeThreadRef,
-  effectiveStatus,
   environmentId,
   envLabelById,
   onOpenLocalTask,
@@ -312,7 +335,6 @@ function BotDispatchedTaskRow({
   task,
 }: {
   readonly activeThreadRef: ScopedThreadRef;
-  readonly effectiveStatus: BotDispatchedThreadSummary["status"];
   readonly environmentId: EnvironmentId;
   readonly envLabelById: ReadonlyMap<EnvironmentId, string>;
   readonly onOpenLocalTask: (
@@ -326,6 +348,7 @@ function BotDispatchedTaskRow({
   readonly task: BotDispatchedThreadSummary;
 }) {
   const gt = useGT();
+  const messages = useMessages();
   const trigger = useSideThreadTrigger();
   const targetEnv = task.targetEnvironmentId ?? environmentId;
   const isRemote = targetEnv !== environmentId;
@@ -348,8 +371,8 @@ function BotDispatchedTaskRow({
     ? shell?.hasPendingApprovals
       ? gt`Approval needed`
       : gt`Input needed`
-    : threadRelationshipStatusLabel(effectiveStatus);
-  const isRunning = effectiveStatus === "running";
+    : threadRelationshipStatusLabel(task.status, messages);
+  const isRunning = task.status === "running";
   const panelAvailable = isRemote ? linkedOpener?.mode === "linked" : true;
   const openHandler = isRemote
     ? (intent: Parameters<typeof openSideThread>[0]["intent"]) => {
@@ -368,7 +391,7 @@ function BotDispatchedTaskRow({
           delay={250}
           render={
             <ThreadDetailsControl
-              aria-label={gt`Open ${{ title: taskTitle }}`}
+              aria-label={`${gt`Open ${{ title: taskTitle }}`}, ${statusLabel}`}
               {...trigger(openHandler, {
                 panel: panelAvailable,
               })}
@@ -383,7 +406,7 @@ function BotDispatchedTaskRow({
             <ThreadRelationshipIcon
               driver={provider?.driver}
               provider={provider}
-              status={effectiveStatus}
+              status={task.status}
             />
           )}
           <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "min-w-0 flex-1 truncate")}>
@@ -397,6 +420,7 @@ function BotDispatchedTaskRow({
           >
             {needsAttention ? gt`Approval` : sourceLabel}
           </span>
+          {!needsAttention ? <BotResultIcon status={task.status} /> : null}
         </TooltipTrigger>
         <ThreadHoverCardPopup>
           <span className="block font-medium">{taskTitle}</span>
@@ -469,7 +493,9 @@ export function BotDetailsPanel({
 
   const [collabsExpandedOverride, setCollabsExpandedOverride] = useState<boolean | null>(null);
   const [tasksExpanded, setTasksExpanded] = useState(true);
-  const [conversationsExpanded, setConversationsExpanded] = useState(false);
+  const [conversationsExpandedOverride, setConversationsExpandedOverride] = useState<
+    boolean | null
+  >(null);
   const [workspaceExpanded, setWorkspaceExpanded] = useState(false);
   const [schedulesExpanded, setSchedulesExpanded] = useState(false);
   const [editProfileOpen, setEditProfileOpen] = useState(false);
@@ -621,24 +647,6 @@ export function BotDetailsPanel({
         }),
   );
   const resolvedTitles = threadTitlesQuery.data ?? {};
-  const dispatchedChildIds = new Set([
-    ...tasks.map((task) => task.childThreadId),
-    ...collaborations.map((collab) => collab.childThreadId),
-  ]);
-
-  const resolveEffectiveStatus = (
-    status: BotDispatchedThreadSummary["status"],
-    targetEnv: EnvironmentId,
-    childThreadId: ThreadId,
-  ): BotDispatchedThreadSummary["status"] => {
-    if (status !== "running") return status;
-    const runStatus = shellByKey.get(`${targetEnv}:${childThreadId}`)?.latestRun?.status;
-    if (runStatus === "completed") return "completed";
-    if (runStatus === "failed") return "failed";
-    if (runStatus === "cancelled" || runStatus === "interrupted") return "cancelled";
-    return status;
-  };
-
   const collabWaitingCount = collaborations.filter((collab) => {
     const shell = shellByKey.get(`${collab.targetEnvironmentId}:${collab.childThreadId}`);
     return (
@@ -647,16 +655,8 @@ export function BotDetailsPanel({
       shell?.hasPendingUserInput === true
     );
   }).length;
-  const collabRunningCount = collaborations.filter(
-    (collab) =>
-      resolveEffectiveStatus(collab.status, collab.targetEnvironmentId, collab.childThreadId) ===
-      "running",
-  ).length;
-  const collabFailedCount = collaborations.filter(
-    (collab) =>
-      resolveEffectiveStatus(collab.status, collab.targetEnvironmentId, collab.childThreadId) ===
-      "failed",
-  ).length;
+  const collabRunningCount = collaborations.filter((collab) => collab.status === "running").length;
+  const collabFailedCount = collaborations.filter((collab) => collab.status === "failed").length;
   const collabsExpanded =
     collabsExpandedOverride ?? (collabRunningCount > 0 || collabWaitingCount > 0);
   const visibleCollaborations = collaborations.slice(0, visibleCollabCount);
@@ -671,56 +671,32 @@ export function BotDetailsPanel({
       shell?.hasPendingUserInput === true
     );
   }).length;
-  const runningCount = tasks.filter(
-    (task) =>
-      resolveEffectiveStatus(
-        task.status,
-        task.targetEnvironmentId ?? environmentId,
-        task.childThreadId,
-      ) === "running",
-  ).length;
-  const failedCount = tasks.filter(
-    (task) =>
-      resolveEffectiveStatus(
-        task.status,
-        task.targetEnvironmentId ?? environmentId,
-        task.childThreadId,
-      ) === "failed",
-  ).length;
+  const runningCount = tasks.filter((task) => task.status === "running").length;
+  const failedCount = tasks.filter((task) => task.status === "failed").length;
   const visibleTasks = tasks.slice(0, visibleCount);
   const hiddenCount = tasks.length - visibleTasks.length;
 
-  const rawConversations = visibleShells.filter(
-    (shell) =>
-      shell.environmentId === environmentId &&
-      shell.projectId === bot.profile.workspaceProjectId &&
-      shell.deletedAt === null &&
-      shell.lineage.parentThreadId === null &&
-      !String(shell.id).startsWith("bot-room:") &&
-      !String(shell.id).startsWith("bot-collab:") &&
-      !dispatchedChildIds.has(shell.id) &&
-      (shell.latestRun !== null || shell.id === threadId || bindingByThreadId.has(shell.id)),
-  );
+  const rawConversations = getBotConversations(bot, visibleShells, threadId);
   const oldestNativeHome = rawConversations.toSorted(
-    (a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt),
+    ({ shell: a }, { shell: b }) => Date.parse(a.createdAt) - Date.parse(b.createdAt),
   )[0];
-  const homeThreadId = activeDirectBinding?.threadId ?? oldestNativeHome?.id ?? null;
-  const botConversations = rawConversations.toSorted((a, b) => {
+  const homeThreadId = activeDirectBinding?.threadId ?? oldestNativeHome?.shell.id ?? null;
+  const botConversations = rawConversations.toSorted(({ shell: a }, { shell: b }) => {
     if (a.id === homeThreadId && b.id !== homeThreadId) return -1;
     if (b.id === homeThreadId && a.id !== homeThreadId) return 1;
     return Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
   });
+  const conversationsExpanded =
+    conversationsExpandedOverride ??
+    botConversations.some((conv) => conv.result?.status === "completed");
   const conversationsWaitingCount = botConversations.filter(
-    (conv) => conv.hasPendingApprovals || conv.hasPendingUserInput,
+    ({ status }) => status === "approval" || status === "input" || status === "request",
   ).length;
   const conversationsRunningCount = botConversations.filter(
-    (conv) =>
-      !conv.hasPendingApprovals &&
-      !conv.hasPendingUserInput &&
-      isConversationRunActive(conv.latestRun?.status),
+    (conv) => conv.status === "running",
   ).length;
   const conversationsFailedCount = botConversations.filter(
-    (conv) => conv.latestRun?.status === "failed",
+    (conv) => conv.status === "failed",
   ).length;
 
   const handleStartNewConversation = async () => {
@@ -799,20 +775,23 @@ export function BotDetailsPanel({
     );
   });
   const firstAttentionConv = botConversations.find(
-    (conv) => conv.id !== threadId && (conv.hasPendingApprovals || conv.hasPendingUserInput),
-  );
+    ({ shell: conv }) =>
+      conv.id !== threadId && (conv.hasPendingApprovals || conv.hasPendingUserInput),
+  )?.shell;
   const activeThreadShell = shellByKey.get(`${environmentId}:${threadId}`);
-  const botAvatarState: BotAvatarVisualState = !bot.profile.enabled
-    ? "sleep"
-    : totalAttentionCount > 0 || bot.pendingPairings.length > 0 || bot.pendingEscalations.length > 0
-      ? "alert"
-      : conversationsRunningCount > 0
-        ? "thinking"
-        : runningCount > 0 || collabRunningCount > 0
-          ? "working"
-          : activeThreadShell?.latestRun?.status === "failed"
-            ? "error"
-            : "idle";
+  const botAvatarState = resolveBotAvatarState(bot.profile, {
+    alert:
+      waitingApprovalCount + collabWaitingCount > 0 ||
+      botConversations.some(({ status }) => status === "approval" || status === "input") ||
+      bot.pendingPairings.length > 0 ||
+      bot.pendingEscalations.length > 0,
+    notify: botConversations.some(({ status }) => status === "request"),
+    working:
+      runningCount + collabRunningCount > 0 ||
+      botConversations.some(({ shell }) => shell.latestRun?.status === "running"),
+    thinking: conversationsRunningCount > 0,
+    status: activeThreadShell?.latestRun?.status,
+  });
   const allWorkspaceFiles = mergeBotWorkspaceFileList(workspaceFiles);
 
   const handleRunScheduleNow = async (
@@ -850,13 +829,15 @@ export function BotDetailsPanel({
             : "bg-success";
   const statusSummaryLabel = !bot.profile.enabled
     ? gt`Paused`
-    : totalAttentionCount > 0
+    : botAvatarState === "alert" || botAvatarState === "notify"
       ? gt`Needs attention`
       : totalRunningCount > 0
         ? gt`${{ count: totalRunningCount }} running`
         : botAvatarState === "error"
           ? gt`Failed`
-          : gt`Ready`;
+          : botAvatarState === "done"
+            ? messages(msg("Completed"))
+            : gt`Ready`;
 
   return (
     <>
@@ -896,6 +877,7 @@ export function BotDetailsPanel({
                     interactive
                     size={44}
                     state={botAvatarState}
+                    celebrateOnIdle={false}
                   />
                 </div>
                 <div className="min-w-0 flex-1 space-y-1">
@@ -1197,16 +1179,10 @@ export function BotDetailsPanel({
                         const shell = shellByKey.get(
                           `${collab.targetEnvironmentId}:${collab.childThreadId}`,
                         );
-                        const effectiveStatus = resolveEffectiveStatus(
-                          collab.status,
-                          collab.targetEnvironmentId,
-                          collab.childThreadId,
-                        );
                         return (
                           <BotCollaborationRow
                             activeThreadRef={activeThreadRef}
                             collab={collab}
-                            effectiveStatus={effectiveStatus}
                             envLabelById={envLabelById}
                             environmentId={environmentId}
                             key={`${collab.direction}:${collab.targetEnvironmentId}:${collab.childThreadId}`}
@@ -1274,11 +1250,6 @@ export function BotDetailsPanel({
                       {visibleTasks.map((task) => {
                         const targetEnv = task.targetEnvironmentId ?? environmentId;
                         const shell = shellByKey.get(`${targetEnv}:${task.childThreadId}`);
-                        const effectiveStatus = resolveEffectiveStatus(
-                          task.status,
-                          targetEnv,
-                          task.childThreadId,
-                        );
                         const envProviders = providersByEnv.get(targetEnv) ?? [];
                         const provider = shell
                           ? envProviders.find(
@@ -1289,7 +1260,6 @@ export function BotDetailsPanel({
                         return (
                           <BotDispatchedTaskRow
                             activeThreadRef={activeThreadRef}
-                            effectiveStatus={effectiveStatus}
                             envLabelById={envLabelById}
                             environmentId={environmentId}
                             key={task.childThreadId}
@@ -1329,7 +1299,7 @@ export function BotDetailsPanel({
             >
               <ThreadDetailsControl
                 aria-expanded={conversationsExpanded}
-                onClick={() => setConversationsExpanded((prev) => !prev)}
+                onClick={() => setConversationsExpandedOverride(!conversationsExpanded)}
               >
                 <MessageSquareIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
                 <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "min-w-0 flex-1 truncate")}>
@@ -1357,20 +1327,14 @@ export function BotDetailsPanel({
                     aria-label={gt`Bot conversations`}
                     className="m-0 max-h-[13rem] list-none overflow-y-auto p-0"
                   >
-                    {botConversations.map((conv) => {
+                    {botConversations.map(({ shell: conv, result, status }) => {
                       const isCurrent = conv.id === threadId;
                       const convBinding = bindingByThreadId.get(conv.id);
                       const isHome = conv.id === homeThreadId;
-                      const relTime = formatRelativeTime(
-                        conv.updatedAt,
-                        undefined,
-                        messages,
-                      )?.value;
-                      const convWaiting = conv.hasPendingApprovals || conv.hasPendingUserInput;
-                      const convRunning =
-                        !convWaiting && isConversationRunActive(conv.latestRun?.status);
-                      const convFailed =
-                        !convWaiting && !convRunning && conv.latestRun?.status === "failed";
+                      const convWaiting =
+                        status === "approval" || status === "input" || status === "request";
+                      const convRunning = status === "running";
+                      const showResult = result?.status === "completed";
                       const label =
                         conv.title.trim().length > 0 && conv.title !== bot.profile.name
                           ? conv.title
@@ -1381,6 +1345,8 @@ export function BotDetailsPanel({
                         <li key={conv.id}>
                           <ThreadDetailsControl
                             aria-current={isCurrent ? "page" : undefined}
+                            multiline={showResult}
+                            title={label}
                             onClick={() => {
                               if (isCurrent) return;
                               useSidebarWorkspaceModeStore.getState().setMode("bot");
@@ -1401,30 +1367,36 @@ export function BotDetailsPanel({
                                   className="size-3.5 shrink-0 text-muted-foreground/75"
                                 />
                               )}
-                              {convWaiting || convRunning || convFailed ? (
+                              {convWaiting || convRunning ? (
                                 <span
                                   aria-hidden="true"
                                   className={cn(
                                     "absolute -right-0.5 -bottom-0.5 size-2 rounded-full border-2 border-card",
                                     convWaiting
                                       ? "bg-warning motion-safe:animate-status-pulse"
-                                      : convRunning
-                                        ? "bg-info motion-safe:animate-status-pulse"
-                                        : "bg-destructive",
+                                      : "bg-info motion-safe:animate-status-pulse",
                                   )}
                                 />
                               ) : null}
                             </span>
-                            <span
-                              className={cn(
-                                THREAD_DETAILS_PANEL_LABEL_CLASS,
-                                "min-w-0 flex-1 truncate",
-                                isCurrent && "font-medium",
-                              )}
-                            >
-                              {label}
+                            <span className="min-w-0 flex-1">
+                              <span
+                                className={cn(
+                                  THREAD_DETAILS_PANEL_LABEL_CLASS,
+                                  "block truncate",
+                                  isCurrent && "font-medium",
+                                )}
+                              >
+                                {label}
+                              </span>
+                              {showResult ? (
+                                <span className="mt-1 block text-2xs font-medium whitespace-normal text-success-foreground">
+                                  {messages(BOT_RESULT_LABELS.completed)}
+                                </span>
+                              ) : null}
                             </span>
                             <span className="flex shrink-0 items-center gap-1.5 text-2xs font-normal text-muted-foreground tabular-nums">
+                              {!showResult ? <BotResultIcon status={status} /> : null}
                               {convBinding ? (
                                 <>
                                   <span
@@ -1438,7 +1410,7 @@ export function BotDetailsPanel({
                               ) : isHome ? (
                                 <span className="font-medium text-foreground/70">{gt`Home`}</span>
                               ) : null}
-                              {relTime ?? ""}
+                              <RelativeTime timestamp={result?.completedAt ?? conv.updatedAt} />
                             </span>
                           </ThreadDetailsControl>
                         </li>

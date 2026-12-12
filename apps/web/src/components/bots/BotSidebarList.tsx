@@ -1,9 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { BotAvatarVisualState } from "@t3tools/client-runtime/bot-avatar";
+import { BOT_RESULT_LABELS, botListActivity } from "@t3tools/client-runtime/state/bots";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { type BotProfile, type EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { T, useGT, Var } from "gt-react";
+import { msg, T, useGT, useMessages, Var } from "gt-react";
 import {
   BotIcon,
   CheckIcon,
@@ -19,6 +20,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 
+import { useThreadRouteRef } from "../../hooks/useThreadRouteTarget";
 import { cn } from "../../lib/utils";
 import { botClients } from "../../state/bots";
 import { useVisibleThreadShells } from "../../state/entities";
@@ -29,6 +31,7 @@ import {
 } from "../../state/environments";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
+import { RelativeTime } from "../RelativeTime";
 import { getDisplayModelName } from "../chat/providerIconUtils";
 import { SidebarHeaderIconButton } from "../sidebar/SidebarThreadHeader";
 import { Badge } from "../ui/badge";
@@ -208,6 +211,7 @@ export function BotSidebarList({ searchQuery = "" }: { readonly searchQuery?: st
   const gt = useGT();
   const navigate = useNavigate();
   const { isMobile, setOpenMobile } = useSidebarMobile();
+  const messages = useMessages();
   const pathname = useLocation({ select: (loc) => loc.pathname });
   const decodedPathname = (() => {
     try {
@@ -240,6 +244,10 @@ export function BotSidebarList({ searchQuery = "" }: { readonly searchQuery?: st
     visibleShells.map((shell) => [`${shell.environmentId}:${shell.id}`, shell] as const),
   );
 
+  const route = useThreadRouteRef();
+  const selectedShell = route
+    ? shellByKey.get(`${route.environmentId}:${route.threadId}`)
+    : undefined;
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const filteredBots =
     normalizedQuery.length === 0
@@ -261,15 +269,19 @@ export function BotSidebarList({ searchQuery = "" }: { readonly searchQuery?: st
   async function handleOpenBot(
     environmentId: (typeof state.bots)[number]["environmentId"],
     botId: (typeof state.bots)[number]["profile"]["id"],
+    resultThreadId?: ThreadId,
   ) {
-    const res = await openMainThread({ environmentId, input: { botId } });
-    if (res._tag === "Success") {
-      if (isMobile) setOpenMobile(false);
-      void navigate({
-        to: "/$environmentId/$threadId",
-        params: buildThreadRouteParams(scopeThreadRef(environmentId, res.value.threadId)),
-      });
+    let threadId = resultThreadId;
+    if (!threadId) {
+      const res = await openMainThread({ environmentId, input: { botId } });
+      if (res._tag !== "Success") return;
+      threadId = res.value.threadId;
     }
+    if (isMobile) setOpenMobile(false);
+    void navigate({
+      to: "/$environmentId/$threadId",
+      params: buildThreadRouteParams(scopeThreadRef(environmentId, threadId)),
+    });
   }
 
   return (
@@ -496,104 +508,20 @@ export function BotSidebarList({ searchQuery = "" }: { readonly searchQuery?: st
           ) : null}
 
           {filteredBots.map((item) => {
-            const bindingThreadIds = new Set(item.bindings.map((binding) => binding.threadId));
-            const botThreads = visibleShells.filter(
-              (shell) =>
-                shell.environmentId === item.environmentId &&
-                !String(shell.id).startsWith("bot-room:") &&
-                (shell.projectId === item.profile.workspaceProjectId ||
-                  bindingThreadIds.has(shell.id)),
-            );
-            const dispatchedShells = [
-              ...item.codingTasks.flatMap((task) => {
-                const targetEnv = task.targetEnvironmentId ?? item.environmentId;
-                const shell = shellByKey.get(`${targetEnv}:${task.childThreadId}`);
-                return shell ? [shell] : [];
-              }),
-              ...item.collaborations.flatMap((collab) => {
-                const shell = shellByKey.get(
-                  `${collab.targetEnvironmentId}:${collab.childThreadId}`,
-                );
-                return shell ? [shell] : [];
-              }),
-            ];
-            const relatedShells = [...botThreads, ...dispatchedShells];
-            const relatedShellByKey = new Map(
-              relatedShells.map((shell) => [`${shell.environmentId}:${shell.id}`, shell] as const),
-            );
-            const dedupedRelatedShells = [...relatedShellByKey.values()];
-            const approvalShellCount = dedupedRelatedShells.filter(
-              (shell) => shell.hasPendingApprovals,
-            ).length;
-            const userInputShellCount = dedupedRelatedShells.filter(
-              (shell) => !shell.hasPendingApprovals && shell.hasPendingUserInput,
-            ).length;
-            const remoteCollabAwaitingCount = item.collaborations.filter((collab) => {
-              if (!collab.awaitingInput) return false;
-              const shell = relatedShellByKey.get(
-                `${collab.targetEnvironmentId}:${collab.childThreadId}`,
-              );
-              return !(shell?.hasPendingApprovals || shell?.hasPendingUserInput);
-            }).length;
-            const pendingGovernanceCount =
-              item.pendingPairings.length + item.pendingEscalations.length;
-            const totalAlertCount =
-              approvalShellCount +
-              userInputShellCount +
-              remoteCollabAwaitingCount +
-              pendingGovernanceCount;
-
-            const isBotThreadWorking = botThreads.some((shell) => {
-              const runStatus = shell.latestRun?.status;
-              return (
-                runStatus === "queued" ||
-                runStatus === "preparing" ||
-                runStatus === "starting" ||
-                runStatus === "running" ||
-                runStatus === "waiting"
-              );
-            });
+            const {
+              avatarState,
+              approvals,
+              alertCount: totalAlertCount,
+              working: isBotThreadWorking,
+              runningTasks,
+              result,
+            } = botListActivity(item, visibleShells, shellByKey);
             const connectedChannels = item.channels.filter(
               (c) => c.status?.state === "connected",
             ).length;
-            const isActiveRunStatus = (
-              status: string | undefined,
-              fallbackRunning: boolean,
-            ): boolean => {
-              if (!fallbackRunning) return false;
-              return (
-                status !== "completed" &&
-                status !== "failed" &&
-                status !== "cancelled" &&
-                status !== "interrupted"
-              );
-            };
-            const runningCodingCount = item.codingTasks.filter((t) => {
-              const targetEnv = t.targetEnvironmentId ?? item.environmentId;
-              const runStatus = shellByKey.get(`${targetEnv}:${t.childThreadId}`)?.latestRun
-                ?.status;
-              return isActiveRunStatus(runStatus, t.status === "running");
-            }).length;
-            const runningCollabCount = item.collaborations.filter((collab) => {
-              const runStatus = shellByKey.get(
-                `${collab.targetEnvironmentId}:${collab.childThreadId}`,
-              )?.latestRun?.status;
-              return isActiveRunStatus(runStatus, collab.status === "running");
-            }).length;
-            const runningTasks = runningCodingCount + runningCollabCount;
             const isSelected =
-              item.profile.workspaceProjectId !== null &&
-              decodedPathname.includes(item.profile.workspaceProjectId);
-
-            const avatarState: BotAvatarVisualState = !item.profile.enabled
-              ? "sleep"
-              : totalAlertCount > 0
-                ? "alert"
-                : isBotThreadWorking
-                  ? "thinking"
-                  : runningTasks > 0
-                    ? "working"
-                    : "idle";
+              selectedShell?.environmentId === item.environmentId &&
+              selectedShell.projectId === item.profile.workspaceProjectId;
 
             const envProviders = providersByEnv.get(item.environmentId) ?? [];
             const selection = item.profile.defaultModelSelection;
@@ -618,19 +546,26 @@ export function BotSidebarList({ searchQuery = "" }: { readonly searchQuery?: st
               >
                 <button
                   className="flex min-w-0 flex-1 items-center gap-2.5 px-2 py-2 text-left"
-                  onClick={() => void handleOpenBot(item.environmentId, item.profile.id)}
+                  onClick={() =>
+                    void handleOpenBot(item.environmentId, item.profile.id, result?.threadId)
+                  }
                   type="button"
                 >
                   <BotAvatar
                     avatar={item.profile.avatar}
                     className="shrink-0"
-                    size={30}
+                    size={34}
                     state={avatarState}
+                    celebrateOnIdle={false}
                   />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
                       <span className="truncate text-sm font-medium">{item.profile.name}</span>
-                      {totalAlertCount > 0 ? (
+                      {result ? (
+                        <span className="ms-auto shrink-0 text-2xs tabular-nums text-muted-foreground">
+                          <RelativeTime timestamp={result.completedAt} />
+                        </span>
+                      ) : totalAlertCount > 0 ? (
                         <Badge className="ms-auto" size="sm" variant="warning">
                           {totalAlertCount}
                         </Badge>
@@ -641,16 +576,16 @@ export function BotSidebarList({ searchQuery = "" }: { readonly searchQuery?: st
                       ) : null}
                     </div>
                     <div className="flex items-center gap-1.5 text-2xs text-muted-foreground">
-                      {approvalShellCount > 0 ||
-                      remoteCollabAwaitingCount > 0 ||
-                      pendingGovernanceCount > 0 ? (
+                      {avatarState === "sleep" ? (
+                        <T>Paused</T>
+                      ) : approvals > 0 ? (
                         <>
                           <ShieldAlertIcon className="size-3 shrink-0 text-warning" />
                           <span className="truncate font-medium text-warning-foreground">
                             <T>Needs approval</T>
                           </span>
                         </>
-                      ) : userInputShellCount > 0 ? (
+                      ) : totalAlertCount > 0 ? (
                         <>
                           <MessageCircleQuestionIcon className="size-3 shrink-0 text-warning" />
                           <span className="truncate font-medium text-warning-foreground">
@@ -659,13 +594,28 @@ export function BotSidebarList({ searchQuery = "" }: { readonly searchQuery?: st
                         </>
                       ) : isBotThreadWorking ? (
                         <span className="truncate text-info">
-                          <T>Working…</T>
+                          {avatarState === "thinking" ? (
+                            messages(msg("Thinking…"))
+                          ) : (
+                            <T>Working…</T>
+                          )}
                         </span>
                       ) : runningTasks > 0 ? (
                         <span className="truncate text-info">
                           <T>
                             <Var>{runningTasks}</Var> running
                           </T>
+                        </span>
+                      ) : result ? (
+                        <span
+                          className={cn(
+                            "truncate font-medium",
+                            result.status === "completed"
+                              ? "text-success-foreground"
+                              : result.status === "failed" && "text-destructive",
+                          )}
+                        >
+                          {messages(BOT_RESULT_LABELS[result.status])}
                         </span>
                       ) : item.channels.length > 0 ? (
                         <>

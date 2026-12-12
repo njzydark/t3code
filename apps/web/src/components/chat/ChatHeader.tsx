@@ -16,7 +16,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { T, useGT, Var } from "gt-react";
+import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { ChevronDownIcon } from "lucide-react";
 import {
   memo,
@@ -100,6 +100,7 @@ export const ChatHeader = memo(function ChatHeader({
   onFindInThread,
 }: ChatHeaderProps) {
   const gt = useGT();
+  const messages = useMessages();
   const projects = useProjects();
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
   const activeProjectName = activeProject
@@ -289,13 +290,14 @@ export const ChatHeader = memo(function ChatHeader({
           <BotAvatar
             avatar={activeBot.profile.avatar}
             className="shrink-0"
-            size={24}
+            size={32}
+            celebrateOnIdle={false}
             state={activeBot.avatarState}
           />
           <span className="truncate text-sm font-medium text-foreground">
             {activeBot.profile.name}
           </span>
-          {activeBot.avatarState === "alert" ? (
+          {activeBot.avatarState === "alert" || activeBot.avatarState === "notify" ? (
             <span className="inline-flex shrink-0 items-center gap-1 text-2xs font-medium text-warning-foreground">
               <span
                 aria-hidden="true"
@@ -309,7 +311,11 @@ export const ChatHeader = memo(function ChatHeader({
                 aria-hidden="true"
                 className="size-1.5 rounded-full bg-info motion-safe:animate-status-pulse"
               />
-              <T>Working…</T>
+              {activeBot.avatarState === "thinking" ? messages(msg("Thinking…")) : <T>Working…</T>}
+            </span>
+          ) : activeBot.avatarState === "done" ? (
+            <span className="shrink-0 text-2xs text-muted-foreground">
+              {messages(msg("Completed"))}
             </span>
           ) : activeBot.avatarState === "error" ? (
             <span className="inline-flex shrink-0 items-center gap-1 text-2xs font-medium text-destructive">

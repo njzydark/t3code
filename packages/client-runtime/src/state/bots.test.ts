@@ -11,6 +11,7 @@ import {
   IsoDateTime,
   ProjectId,
   ProviderInstanceId,
+  RunId,
   ThreadId,
   type BotDispatchedThreadSummary,
   type BotProfile,
@@ -21,6 +22,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   aggregateBotSnapshots,
+  botListActivity,
+  getBotConversations,
   BOT_WORKSPACE_CORE_FILES,
   botScopedKey,
   formatBotWorkspaceBytes,
@@ -28,6 +31,8 @@ import {
   isPermittedBotWorkspaceFilePath,
   mergeBotWorkspaceFileList,
 } from "./bots.ts";
+import { presentThreadShell, type EnvironmentThreadShell } from "./models.ts";
+import { v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 
 const nowIso = IsoDateTime.make("2026-12-10T12:00:00.000Z");
 
@@ -64,6 +69,86 @@ const emptySnapshot = (
   pendingEscalations: [],
   dispatchedThreads,
   rooms: [],
+});
+
+describe("botListActivity", () => {
+  const environmentId = EnvironmentId.make("env:local");
+  const profile = makeProfile("bot:dev", "Dev", "project:bot:dev");
+  const bot = aggregateBotSnapshots([{ environmentId, snapshot: emptySnapshot([profile], []) }])
+    .bots[0]!;
+  const home = {
+    ...presentThreadShell(environmentId, {
+      ...v2ThreadShell,
+      projectId: profile.workspaceProjectId,
+      latestRunId: RunId.make("run:home"),
+      status: "completed",
+    }),
+    lastVisitedAt: "2026-06-19T23:58:00.000Z",
+  };
+  const side = {
+    ...home,
+    id: ThreadId.make("side"),
+    latestRun: { ...home.latestRun!, completedAt: "2026-06-20T00:01:00.000Z" },
+  };
+
+  it("opens each unseen result in completion order and does not revive history on reconnect", () => {
+    const history = [
+      { ...side, id: ThreadId.make("never-opened"), lastVisitedAt: null },
+      { ...side, id: ThreadId.make("bot-room:room:dev") },
+      { ...side, id: ThreadId.make("bot-collab:work") },
+      { ...side, environmentId: EnvironmentId.make("env:remote") },
+    ];
+    const readSide = { ...side, lastVisitedAt: side.latestRun.completedAt };
+    const readHome = { ...home, lastVisitedAt: home.latestRun!.completedAt };
+    const result = (threads: EnvironmentThreadShell[]) =>
+      botListActivity(bot, threads, new Map()).result;
+    expect(result([...history, home, side])?.threadId).toBe(side.id);
+    expect(botListActivity(bot, [side], new Map()).avatarState).toBe("done");
+    expect(botListActivity(bot, [readSide], new Map()).avatarState).toBe("idle");
+    expect(
+      getBotConversations(bot, [side, home], side.id).map((row) => row.result !== null),
+    ).toEqual([false, true]);
+    expect(result([...history, readSide, home])?.threadId).toBe(home.id);
+    expect(result([...history, readSide, readHome])).toBeNull();
+  });
+
+  it("keeps another conversation's result behind active work and approval requests", () => {
+    const busy = { ...home, runtime: { ...home.runtime!, status: "running" as const } };
+    expect(botListActivity(bot, [side, busy], new Map())).toMatchObject({
+      working: true,
+      avatarState: "working",
+      result: null,
+    });
+    expect(
+      botListActivity(bot, [side, { ...busy, hasPendingApprovals: true }], new Map()),
+    ).toMatchObject({ alertCount: 1, avatarState: "alert", result: null });
+    expect(
+      botListActivity(bot, [side, { ...home, pendingGuestMessageCount: 1 }], new Map()),
+    ).toMatchObject({
+      avatarState: "notify",
+      result: null,
+    });
+    const queued = { ...home, latestRun: { ...home.latestRun!, status: "queued" as const } };
+    expect(botListActivity(bot, [side, queued], new Map())).toMatchObject({
+      avatarState: "thinking",
+      result: null,
+    });
+    const paused = { ...bot, profile: { ...profile, enabled: false } };
+    expect(botListActivity(paused, [side], new Map())).toMatchObject({
+      avatarState: "sleep",
+      result: null,
+    });
+  });
+
+  it("does not celebrate a failed, cancelled or interrupted turn over an older success", () => {
+    for (const status of ["failed", "cancelled", "interrupted"] as const) {
+      const last = { ...side, latestRun: { ...side.latestRun, status } };
+      expect(botListActivity(bot, [last, home], new Map())).toMatchObject({
+        avatarState: status === "failed" ? "error" : "idle",
+        result: { threadId: last.id, status },
+      });
+    }
+  });
 });
 
 describe("aggregateBotSnapshots", () => {
@@ -209,6 +294,30 @@ describe("aggregateBotSnapshots", () => {
       crossProjectCodingTask.childThreadId,
     ]);
     expect(scoped.collaborations).toHaveLength(0);
+
+    const summary = {
+      ...presentThreadShell(envId, {
+        ...v2ThreadShell,
+        id: crossProjectCodingTask.rootThreadId,
+        projectId: bot.workspaceProjectId,
+        latestRunId: RunId.make("summary"),
+        status: "completed",
+      }),
+      lastVisitedAt: "2026-06-19T23:58:00.000Z",
+    };
+    const child = {
+      ...summary,
+      id: crossProjectCodingTask.childThreadId,
+      projectId: crossProjectCodingTask.targetProjectId,
+    };
+    const byKey = new Map([[`${envId}:${child.id}`, child]]);
+    expect(botListActivity(scoped, [summary, child], byKey).result).toBeNull();
+    const settled = {
+      ...scoped,
+      dispatchedThreads: [{ ...crossProjectCodingTask, status: "completed" as const }],
+    };
+    expect(botListActivity(settled, [child], byKey).result).toBeNull();
+    expect(botListActivity(settled, [summary, child], byKey).result?.threadId).toBe(summary.id);
   });
 
   it("preserves stored targetBotName for cross-machine collaborations even when target snapshot is absent", () => {

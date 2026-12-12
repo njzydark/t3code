@@ -15,6 +15,7 @@ import { Pressable, View } from "react-native";
 import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
 import { AndroidAnchoredMenu } from "./AndroidAnchoredMenu.android";
 import { AndroidHeaderIconButton } from "./AndroidScreenHeader.android";
+import type { AppSymbolName } from "./AppSymbol";
 import { AppText } from "./AppText";
 import { NativeAppBar } from "./NativeAppBar.android";
 import { useControlTheme } from "./useControlTheme";
@@ -41,6 +42,7 @@ export interface WorkspaceAppBarProps {
   readonly filter?: {
     readonly accessibilityLabel: string;
     readonly customized: boolean;
+    readonly customIcon?: AppSymbolName;
     readonly actions: MenuAction[];
     readonly onSelect: (id: string) => void;
   };
@@ -144,13 +146,14 @@ function WorkspaceAppBarView(props: WorkspaceAppBarProps) {
       onPressAction={({ nativeEvent }) => filter.onSelect(nativeEvent.event)}
     >
       {(open) =>
-        searching ? (
+        searching || filter.customIcon ? (
           <AndroidHeaderIconButton
             accessibilityLabel={filter.accessibilityLabel}
             icon={
-              filter.customized
+              filter.customIcon ??
+              (filter.customized
                 ? "line.3.horizontal.decrease.circle.fill"
-                : "line.3.horizontal.decrease.circle"
+                : "line.3.horizontal.decrease.circle")
             }
             onPress={open}
           />
@@ -220,7 +223,7 @@ function WorkspaceAppBarView(props: WorkspaceAppBarProps) {
                   <Icon
                     source={filter?.customized ? FILTER_FILLED_ICON : FILTER_ICON}
                     size={24}
-                    tint={filter ? tint : "transparent"}
+                    tint={filter && !filter.customIcon ? tint : "transparent"}
                   />
                 </Box>
               </>

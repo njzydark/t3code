@@ -15,18 +15,24 @@ function sfSymbolIcon(name: string): NativeHeaderIcon {
   return { type: "sfSymbol", name: name as never };
 }
 
-function toNativeHeaderMenuItems(items: ReadonlyArray<AppBarMenuItem>): NativeHeaderMenuItems {
+function toNativeHeaderMenuItems(
+  items: ReadonlyArray<AppBarMenuItem>,
+  showIcons: boolean,
+): NativeHeaderMenuItems {
   return items.map((item) =>
     "items" in item
       ? {
           type: "submenu" as const,
           label: item.title ?? "",
-          items: toNativeHeaderMenuItems(item.items),
+          icon: showIcons && item.icon ? sfSymbolIcon(item.icon) : undefined,
+          items: toNativeHeaderMenuItems(item.items, showIcons),
         }
       : {
           type: "action" as const,
           label: item.title,
           description: item.subtitle,
+          icon: showIcons && item.icon ? sfSymbolIcon(item.icon) : undefined,
+          disabled: item.disabled,
           onPress: item.onPress,
           state: item.selected ? ("on" as const) : undefined,
         },
@@ -35,8 +41,8 @@ function toNativeHeaderMenuItems(items: ReadonlyArray<AppBarMenuItem>): NativeHe
 
 /** The sidebar column's bar items, as native header items so the title can size around them. */
 export function createWorkspaceListHeaderItems(input: {
-  readonly filter: {
-    readonly accessibilityLabel: string;
+  readonly menu: {
+    readonly accessibilityLabel?: string;
     readonly icon: string;
     readonly title: string;
     readonly items: ReadonlyArray<AppBarMenuItem>;
@@ -50,11 +56,11 @@ export function createWorkspaceListHeaderItems(input: {
       type: "menu",
       axisBehavior: "horizontalOnly",
       label: "",
-      accessibilityLabel: input.filter.accessibilityLabel,
-      icon: sfSymbolIcon(input.filter.icon),
+      accessibilityLabel: input.menu.accessibilityLabel ?? input.menu.title,
+      icon: sfSymbolIcon(input.menu.icon),
       menu: {
-        title: input.filter.title,
-        items: toNativeHeaderMenuItems(input.filter.items),
+        title: input.menu.title,
+        items: toNativeHeaderMenuItems(input.menu.items, input.menu.icon === "plus"),
       },
     }),
     ...(input.onOpenSettings

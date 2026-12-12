@@ -7830,6 +7830,7 @@
     ]
   ],
   "5906e2d9c2a37c35": ["'", ["name"], "' supera el límite de adjuntos de ", ["size"], "."],
+  "bfc434f49027837e": "Completado · Sin leer",
   "7a852a806bf97a90": "No se pudo llegar a ese entorno a través de T3 Connect con esta cuenta.",
   "2cab5cc58b8bf952": "No se han comprobado las versiones de las herramientas del dispositivo.",
   "faf9a54c3da0cfa0": "Device hub",
@@ -11359,7 +11360,6 @@
       "v": "v"
     }
   ],
-  "c73a8d1e55a7d0ea": "Bots & channels settings",
   "897cd15f36da1016": [["names"], " replying…"],
   "86a54b5fcb1e78e9": [["count"], " members"],
   "3e3f1452b0a1290e": "Room history will be removed. Individual bot workspaces stay intact.",
@@ -11385,6 +11385,7 @@
       "v": "v"
     }
   ],
+  "c934da5324458f35": "Pensando…",
   "76c7db717571ae61": "Thinking…",
   "1168d0b54232a485": "Failed",
   "9e6cc970d693dbd5": "Inspect thread",

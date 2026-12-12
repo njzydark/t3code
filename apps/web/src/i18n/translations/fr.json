@@ -3175,6 +3175,7 @@
     ]
   ],
   "5906e2d9c2a37c35": ["« ", ["name"], " » dépasse la limite de ", ["size"], " par pièce jointe."],
+  "bfc434f49027837e": "Terminé · Non lu",
   "7a852a806bf97a90": "Impossible de joindre cet environnement via T3 Connect avec ce compte.",
   "2cab5cc58b8bf952": "Les versions des outils d’appareil n’ont pas été vérifiées.",
   "faf9a54c3da0cfa0": "Hub d’appareils",
@@ -9756,6 +9757,7 @@
       "v": "v"
     }
   ],
+  "c934da5324458f35": "Réflexion en cours…",
   "76c7db717571ae61": "Thinking…",
   "1168d0b54232a485": "Failed",
   "9e6cc970d693dbd5": "Inspect thread",

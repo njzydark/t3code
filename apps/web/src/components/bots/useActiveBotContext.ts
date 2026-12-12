@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import type { BotAvatarVisualState } from "@t3tools/client-runtime/bot-avatar";
 import {
   botScopedKey,
+  resolveBotAvatarState,
   type AggregatedBotState,
   type ScopedBotCollaboration,
   type ScopedBotProfile,
@@ -17,8 +18,6 @@ import type {
 import { botClients } from "../../state/bots";
 import { useVisibleThreadShells } from "../../state/entities";
 
-const SETTLED_RUN_STATUSES = new Set(["completed", "failed", "cancelled", "interrupted"]);
-
 export interface ActiveBotContextInput {
   readonly activeThread: {
     readonly id: ThreadId;
@@ -26,6 +25,7 @@ export interface ActiveBotContextInput {
     readonly projectId: ProjectId;
   } | null;
   readonly activeThreadShell: {
+    readonly pendingGuestMessageCount?: number | undefined;
     readonly hasPendingApprovals?: boolean | undefined;
     readonly hasPendingUserInput?: boolean | undefined;
     readonly latestRun?: { readonly status?: string | undefined } | null | undefined;
@@ -112,6 +112,7 @@ export function resolveActiveBotContext({
           matchedBotEntry.pendingPairings.length > 0 ||
           matchedBotEntry.pendingEscalations.length > 0 ||
           matchedBotEntry.codingTasks.some((task) => {
+            if (task.awaitingInput) return true;
             const targetEnv = task.targetEnvironmentId ?? matchedBotEntry.environmentId;
             const child = visibleBotChildShells.find(
               (shell) => shell.environmentId === targetEnv && shell.id === task.childThreadId,
@@ -127,28 +128,13 @@ export function resolveActiveBotContext({
             );
             return child?.hasPendingApprovals === true || child?.hasPendingUserInput === true;
           });
-        if (hasAlert) return "alert";
-
-        if (isWorking) return "thinking";
-
-        const hasRunningTask =
-          matchedBotEntry.codingTasks.some((task) => {
-            if (task.status !== "running") return false;
-            const targetEnv = task.targetEnvironmentId ?? matchedBotEntry.environmentId;
-            const child = visibleBotChildShells.find(
-              (shell) => shell.environmentId === targetEnv && shell.id === task.childThreadId,
-            );
-            const latestStatus = child?.latestRun?.status;
-            if (latestStatus && SETTLED_RUN_STATUSES.has(latestStatus)) {
-              return false;
-            }
-            return true;
-          }) || matchedBotEntry.collaborations.some((collab) => collab.status === "running");
-        if (hasRunningTask) return "working";
-
-        if (activeThreadShell?.latestRun?.status === "failed") return "error";
-
-        return "idle";
+        return resolveBotAvatarState(matchedBotEntry.profile, {
+          alert: hasAlert,
+          notify: (activeThreadShell?.pendingGuestMessageCount ?? 0) > 0,
+          working: matchedBotEntry.dispatchedThreads.some((task) => task.status === "running"),
+          thinking: isWorking,
+          status: activeThreadShell?.latestRun?.status,
+        });
       })()
     : "idle";
 
