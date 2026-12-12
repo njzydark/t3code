@@ -1658,30 +1658,42 @@ function ThreadRouteContent(
   const botConnectedChannels = matchedBot
     ? matchedBot.channels.filter((ch) => ch.status?.state === "connected").length
     : 0;
-  const botAvatarState: BotAvatarVisualState =
-    matchedBot && !matchedBot.profile.enabled
-      ? "sleep"
-      : botAttentionCount > 0
-        ? "alert"
-        : composer.activeThreadBusy
-          ? "thinking"
-          : botRunningCount > 0
-            ? "working"
-            : selectedThread.latestRun?.status === "failed"
-              ? "error"
-              : "idle";
-  const botStatusText = matchedBot
-    ? (threadStatusLabel ??
-      (botAttentionCount > 0
-        ? gt`Needs attention`
-        : composer.activeThreadBusy
-          ? gt`Working…`
-          : botRunningCount > 0
-            ? gt`${{ count: botRunningCount }} running`
-            : matchedBot.channels.length > 0
-              ? gt`${{ online: botConnectedChannels }}/${{ total: matchedBot.channels.length }} online`
-              : matchedBot.profile.defaultModelSelection.model))
-    : "";
+  const botAvatarState = matchedBot
+    ? resolveBotAvatarState(matchedBot.profile, {
+        alert: botAttentionCount > 0,
+        notify: (selectedThread.pendingGuestMessageCount ?? 0) > 0,
+        working: botRunningCount > 0 || selectedThread.runtime?.status === "running",
+        thinking: composer.activeThreadBusy,
+        status: selectedThread.latestRun?.status,
+      })
+    : "idle";
+  const botStatusText = (() => {
+    if (!matchedBot) return "";
+    if (threadStatusLabel) return threadStatusLabel;
+    switch (botAvatarState) {
+      case "sleep":
+        return gt`Paused`;
+      case "alert":
+      case "notify":
+        return gt`Needs attention`;
+      case "done":
+        return m(msg("Completed"));
+      case "error":
+        return gt`Failed`;
+      case "thinking":
+        return m(msg("Thinking…"));
+      case "working":
+        return botRunningCount && !composer.activeThreadBusy
+          ? gt`${{ count: botRunningCount }} running`
+          : gt`Working…`;
+      case "idle":
+        if (selectedThread.latestRun?.status === "cancelled") return m(msg("Cancelled"));
+        if (selectedThread.latestRun?.status === "interrupted") return m(msg("Interrupted"));
+        return matchedBot.channels.length > 0
+          ? gt`${{ online: botConnectedChannels }}/${{ total: matchedBot.channels.length }} online`
+          : matchedBot.profile.defaultModelSelection.model;
+    }
+  })();
   const botHeader = matchedBot
     ? {
         profile: matchedBot.profile,

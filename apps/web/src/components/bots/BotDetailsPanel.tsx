@@ -1,9 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { BotAvatarVisualState } from "@t3tools/client-runtime/bot-avatar";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   BOT_RESULT_LABELS,
+  resolveBotAvatarState,
   getBotConversations,
   botScopedKey,
   mergeBotWorkspaceFileList,
@@ -23,7 +23,7 @@ import {
 } from "@t3tools/contracts";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { useNavigate } from "@tanstack/react-router";
-import { T, useGT, useMessages, Var } from "gt-react";
+import { msg, T, useGT, useMessages, Var } from "gt-react";
 import {
   AlertTriangleIcon,
   ArrowLeftRightIcon,
@@ -779,17 +779,19 @@ export function BotDetailsPanel({
       conv.id !== threadId && (conv.hasPendingApprovals || conv.hasPendingUserInput),
   )?.shell;
   const activeThreadShell = shellByKey.get(`${environmentId}:${threadId}`);
-  const botAvatarState: BotAvatarVisualState = !bot.profile.enabled
-    ? "sleep"
-    : totalAttentionCount > 0 || bot.pendingPairings.length > 0 || bot.pendingEscalations.length > 0
-      ? "alert"
-      : conversationsRunningCount > 0
-        ? "thinking"
-        : runningCount > 0 || collabRunningCount > 0
-          ? "working"
-          : activeThreadShell?.latestRun?.status === "failed"
-            ? "error"
-            : "idle";
+  const botAvatarState = resolveBotAvatarState(bot.profile, {
+    alert:
+      waitingApprovalCount + collabWaitingCount > 0 ||
+      botConversations.some(({ status }) => status === "approval" || status === "input") ||
+      bot.pendingPairings.length > 0 ||
+      bot.pendingEscalations.length > 0,
+    notify: botConversations.some(({ status }) => status === "request"),
+    working:
+      runningCount + collabRunningCount > 0 ||
+      botConversations.some(({ shell }) => shell.latestRun?.status === "running"),
+    thinking: conversationsRunningCount > 0,
+    status: activeThreadShell?.latestRun?.status,
+  });
   const allWorkspaceFiles = mergeBotWorkspaceFileList(workspaceFiles);
 
   const handleRunScheduleNow = async (
@@ -827,13 +829,15 @@ export function BotDetailsPanel({
             : "bg-success";
   const statusSummaryLabel = !bot.profile.enabled
     ? gt`Paused`
-    : totalAttentionCount > 0
+    : botAvatarState === "alert" || botAvatarState === "notify"
       ? gt`Needs attention`
       : totalRunningCount > 0
         ? gt`${{ count: totalRunningCount }} running`
         : botAvatarState === "error"
           ? gt`Failed`
-          : gt`Ready`;
+          : botAvatarState === "done"
+            ? messages(msg("Completed"))
+            : gt`Ready`;
 
   return (
     <>
@@ -873,6 +877,7 @@ export function BotDetailsPanel({
                     interactive
                     size={44}
                     state={botAvatarState}
+                    celebrateOnIdle={false}
                   />
                 </div>
                 <div className="min-w-0 flex-1 space-y-1">
