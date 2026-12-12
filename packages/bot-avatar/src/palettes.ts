@@ -89,10 +89,8 @@ export const LIVING_AVATAR_PALETTE_IDS: ReadonlyArray<LivingAvatarPaletteId> =
 export const LIVING_AVATAR_SVG_COLORS = {
   gloss: "#FFFFFF",
   shine: "#FFFFFF",
-  shadow: "rgba(0,0,0,0.22)",
   lightPaletteInnerEdge: "rgba(15,23,42,0.16)",
   sparkGold: "#FBBF24",
-  sparkWhite: "#FFFFFF",
   alertStroke: "#F59E0B",
   errorStroke: "#EF4444",
 } as const;

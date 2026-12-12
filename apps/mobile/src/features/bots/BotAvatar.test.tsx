@@ -3,10 +3,34 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
+import type { LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent } from "react-native";
+import { BotRowMotion, createBotListMotion } from "./botListMotion";
 import { BotAvatar } from "./BotAvatar";
 
 const running = vi.hoisted(() => new Set<object>());
-vi.mock("react-native", () => ({ View: "div" }));
+const native = vi.hoisted(() => new Set<object>());
+vi.mock("react-native", () => ({
+  View: "div",
+  StyleSheet: {},
+  useAnimatedValue: () => ({ setValue() {}, interpolate() {} }),
+  Animated: {
+    View: () => null,
+    timing(value: object, options: { useNativeDriver: boolean }) {
+      expect(options.useNativeDriver).toBe(true);
+      return {
+        start: () => native.add(value),
+        stop: () => native.delete(value),
+      };
+    },
+    loop: (animation: object) => animation,
+  },
+}));
+vi.mock("../../lib/appState", () => ({
+  isAppActive: () => true,
+  readReduceMotionEnabled: () => false,
+  subscribeAppState: () => () => {},
+  subscribeReduceMotion: () => () => {},
+}));
 vi.mock("../../components/ui/useControlTheme", () => ({ useControlTheme: () => ({ colors: {} }) }));
 vi.mock("react-native-svg", () => ({
   default: () => null,
@@ -46,39 +70,64 @@ vi.mock("react-native-reanimated", async () => {
   };
 });
 
-it("keeps the mounted bot list and chat header free of animations across status updates", () => {
+it("keeps the chat header static and stops native motion on retained list rows before opening a chat", () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   using _globals = { [Symbol.dispose]: () => vi.unstubAllGlobals() };
   const root = createRoot(document.createElement("div"));
   using _root = { [Symbol.dispose]: () => act(() => root.unmount()) };
-  const render = (animated: boolean, state: "idle" | "working" | "done") =>
+  const list = createBotListMotion();
+  const row = list.bots.createRow();
+  const layout = (y: number, height: number) =>
+    ({ nativeEvent: { layout: { y, height } } }) as LayoutChangeEvent;
+  list.onLayout(layout(0, 300));
+  list.bots.onLayout(layout(100, 500));
+  row.onLayout(layout(240, 60));
+  const render = (state: "idle" | "working" | "done") =>
     act(() =>
       root.render(
         <>
-          <BotAvatar avatar={DEFAULT_BOT_AVATAR} size={48} animated={animated} />
-          <BotAvatar avatar={DEFAULT_BOT_AVATAR} size={32} state={state} animated={animated} />
-          <BotAvatar
-            avatar={{
-              kind: "winkfold",
-              seed: "test",
-              variant: "bloom",
-              avatarId: null,
-              shape: "circle",
-              palette: null,
-            }}
-            state={state}
-            animated={animated}
-          />
+          <BotAvatar avatar={DEFAULT_BOT_AVATAR} size={32} state={state} animated={false} />
+          <BotRowMotion value={row.observe}>
+            <BotAvatar avatar={DEFAULT_BOT_AVATAR} size={48} state={state} />
+            <BotAvatar
+              avatar={{
+                kind: "winkfold",
+                seed: "test",
+                variant: "bloom",
+                avatarId: null,
+                shape: "circle",
+                palette: null,
+              }}
+              state={state}
+            />
+          </BotRowMotion>
         </>,
       ),
     );
 
-  render(true, "idle");
-  expect(running.size).toBeGreaterThan(0);
-  render(false, "idle");
+  render("working");
+  list.setActive(true);
+  expect(native.size).toBe(0);
+  const scroll = (y: number) =>
+    list.onScroll({
+      nativeEvent: { contentOffset: { y }, layoutMeasurement: { height: 300 } },
+    } as NativeSyntheticEvent<NativeScrollEvent>);
+  scroll(100);
+  expect(native.size).toBe(1);
   expect(running.size).toBe(0);
-  render(false, "working");
+  scroll(400);
+  expect(native.size).toBe(0);
+  scroll(100);
+  list.setActive(false);
+  expect(native.size).toBe(0);
+  render("done");
+  render("idle");
+  expect(native.size).toBe(0);
   expect(running.size).toBe(0);
-  render(false, "done");
-  expect(running.size).toBe(0);
+  list.setActive(true);
+  expect(native.size).toBe(1);
+  act(() => root.render(null));
+  list.setActive(false);
+  list.setActive(true);
+  expect(native.size).toBe(0);
 });

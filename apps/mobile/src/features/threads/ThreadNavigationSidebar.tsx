@@ -933,7 +933,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         }}
       >
         {workspaceMode === "bot" ? (
-          <BotHomeView embedded searchQuery={props.searchQuery} />
+          <BotHomeView embedded sidebar visible={listActive} searchQuery={props.searchQuery} />
         ) : listItems.length === 0 ? (
           <View className="flex-1 items-center justify-center">{listEmpty}</View>
         ) : (
