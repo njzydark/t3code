@@ -3,6 +3,7 @@ import {
   hashSeedToUint32,
   LIVING_AVATAR_PALETTE_IDS,
   LIVING_AVATAR_SHAPES,
+  type LivingAvatarShape,
   type LivingAvatarState,
 } from "@t3tools/bot-avatar";
 import type {
@@ -10,7 +11,6 @@ import type {
   BotBloubAvatar,
   BotLivingAvatar,
   BotLivingPalette,
-  BotLivingShape,
   BotWinkfoldAvatar,
   BotWinkfoldPalette,
   BotWinkfoldShape,
@@ -19,7 +19,20 @@ import type {
 
 export type BotAvatarVisualState = LivingAvatarState;
 
-export const BOT_LIVING_SHAPES: ReadonlyArray<BotLivingShape> = LIVING_AVATAR_SHAPES;
+export const BOT_LIVING_SHAPES = LIVING_AVATAR_SHAPES;
+
+const primaryShapes = BOT_LIVING_SHAPES.filter((shape) => shape !== "squircle" && shape !== "star");
+const shapeVariants: readonly (readonly LivingAvatarShape[])[] = [
+  ["tiltedSquare", "squircle"],
+  ["spark", "star"],
+];
+
+export function livingShapeOptions(avatar: BotLivingAvatar) {
+  const { shape } = unpackLivingShape(avatar);
+  const variants = shapeVariants.find((group) => group.includes(shape));
+  const primary = { choices: primaryShapes, selected: variants?.[0] ?? shape };
+  return variants ? [primary, { choices: variants, selected: shape }] : [primary];
+}
 
 export const BOT_LIVING_PALETTES: ReadonlyArray<BotLivingPalette> = LIVING_AVATAR_PALETTE_IDS;
 
@@ -50,7 +63,7 @@ export const BOT_WINKFOLD_PALETTES: ReadonlyArray<BotWinkfoldPalette> = [
 ];
 
 export interface ResolvedLivingAvatarInput {
-  readonly shape: BotLivingShape;
+  readonly shape: LivingAvatarShape;
   readonly palette: BotLivingPalette;
   readonly seed: string;
 }
@@ -104,7 +117,7 @@ function closestLivingPaletteForHex(hex: string, fallbackSeed: string): BotLivin
   return bestId;
 }
 
-function mapLegacyBloubShape(shape: BotBloubAvatar["shape"]): BotLivingShape {
+function mapLegacyBloubShape(shape: BotBloubAvatar["shape"]): BotLivingAvatar["shape"] {
   switch (shape) {
     case "circle":
       return "circle";
@@ -125,15 +138,71 @@ function mapLegacyBloubShape(shape: BotBloubAvatar["shape"]): BotLivingShape {
   }
 }
 
+type Variant = Exclude<LivingAvatarShape, BotLivingAvatar["shape"]>;
+const baseShape = {
+  tiltedSquare: "squircle",
+  spark: "star",
+  clover: "cloud",
+  flower: "cloud",
+  triangle: "pebble",
+  pentagon: "hexagon",
+  burst: "star",
+} as const satisfies Record<Variant, BotLivingAvatar["shape"]>;
+const isVariant = (shape: string): shape is Variant => Object.hasOwn(baseShape, shape);
+
+// Older servers reject unknown shapes and strip extra fields. Qualify the
+// opaque seed, checking the payload so ordinary names stay untouched.
+function qualifySeed(shape: Variant, seed: string) {
+  const payload = `${shape}:${seed}`;
+  return `t3:living:v1:${hashSeedToUint32(payload).toString(36)}:${payload}`;
+}
+
+function unpackLivingShape(avatar: BotLivingAvatar) {
+  const match = /^t3:living:v1:[a-z0-9]+:([a-zA-Z]+):(.+)$/s.exec(avatar.seed);
+  const variant = match?.[1];
+  const seed = match?.[2];
+  if (variant && seed && isVariant(variant) && qualifySeed(variant, seed) === avatar.seed) {
+    // An old editor may have picked a different base without changing the seed.
+    return { shape: baseShape[variant] === avatar.shape ? variant : avatar.shape, seed };
+  }
+  return { shape: avatar.shape, seed: avatar.seed };
+}
+
+export function withLivingShape(
+  avatar: BotLivingAvatar,
+  shape: LivingAvatarShape,
+): BotLivingAvatar {
+  const { seed } = unpackLivingShape(avatar);
+  return isVariant(shape)
+    ? { ...avatar, shape: baseShape[shape], seed: qualifySeed(shape, seed) }
+    : { ...avatar, shape, seed };
+}
+
+export function shuffleLivingAvatar(avatar: BotLivingAvatar, seed: string): BotLivingAvatar {
+  const hash = hashSeedToUint32(seed);
+  const current = livingShapeOptions(avatar)[0]!.selected;
+  const shapes = primaryShapes.filter((shape) => shape !== current);
+  const palettes = BOT_LIVING_PALETTES.filter((palette) => palette !== avatar.palette);
+  return withLivingShape(
+    {
+      ...avatar,
+      palette: palettes[hash % palettes.length]!,
+      seed,
+    },
+    shapes[(hash >>> 16) % shapes.length]!,
+  );
+}
+
 export function resolveLivingAvatarInput(
   avatar: BotAvatar,
   fallbackSeed?: string,
 ): ResolvedLivingAvatarInput {
   if (avatar.kind === "living") {
+    const { shape, seed } = unpackLivingShape(avatar);
     return {
-      shape: avatar.shape,
+      shape,
       palette: avatar.palette,
-      seed: avatar.seed || fallbackSeed || "t3-bot",
+      seed: seed || fallbackSeed || "t3-bot",
     };
   }
   if (avatar.kind === "bloub") {
@@ -146,7 +215,7 @@ export function resolveLivingAvatarInput(
   }
   if (avatar.kind === "winkfold") {
     const seed = avatar.seed || fallbackSeed || "t3-bot";
-    const shape: BotLivingShape =
+    const shape: BotLivingAvatar["shape"] =
       avatar.shape === "circle"
         ? "circle"
         : avatar.shape === "squircle" || avatar.shape === "square"
@@ -175,12 +244,10 @@ export function toEditableLivingAvatar(
   if (avatar?.kind === "living") return avatar;
   if (avatar) {
     const resolved = resolveLivingAvatarInput(avatar, fallbackSeed);
-    return {
-      kind: "living",
-      shape: resolved.shape,
-      palette: resolved.palette,
-      seed: resolved.seed,
-    };
+    return withLivingShape(
+      { kind: "living", shape: "pebble", palette: resolved.palette, seed: resolved.seed },
+      resolved.shape,
+    );
   }
   return {
     kind: "living",
@@ -210,7 +277,7 @@ export function resolveWinkfoldAvatarInput(
   if (avatar.kind === "living") {
     return {
       variant: "bloom",
-      name: avatar.seed || fallbackName || "t3-bot",
+      name: unpackLivingShape(avatar).seed || fallbackName || "t3-bot",
       shape: avatar.shape === "squircle" ? "squircle" : "circle",
       colors: [getLivingAvatarPalette(avatar.palette).base],
     };
@@ -241,7 +308,7 @@ export function toEditableWinkfoldAvatar(
     return {
       kind: "winkfold",
       variant: "bloom",
-      seed: avatar.seed || fallbackSeed,
+      seed: unpackLivingShape(avatar).seed || fallbackSeed,
       avatarId: "bloom/peeking",
       shape: avatar.shape === "squircle" ? "squircle" : "circle",
       palette: null,

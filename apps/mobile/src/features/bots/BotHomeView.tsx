@@ -1,9 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import { BOT_RESULT_LABELS, botListActivity } from "@t3tools/client-runtime/state/bots";
 import type { BotId, EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { useNavigation } from "@react-navigation/native";
+import { useIsFocused, useNavigation } from "@react-navigation/native";
 import { msg, T, useGT, useMessages, Var } from "gt-react-native";
-import type { ComponentProps, ReactNode } from "react";
+import { useLayoutEffect, useReducer, useState, type ComponentProps, type ReactNode } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -22,9 +22,12 @@ import { useSavedEnvironmentLabels } from "../../state/use-remote-environment-re
 import { useWorkspaceTabControls } from "../layout/workspace/WorkspaceTabsContext";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { openSettings } from "../settings/settings-navigation";
+import { useAppActive, useReduceMotionEnabled } from "../../lib/appState";
+import { BotRowMotion, createBotListMotion } from "./botListMotion";
 import { BotAvatar } from "./BotAvatar";
 
 function ConversationRow(props: {
+  readonly section: ReturnType<typeof createBotListMotion>["bots"];
   readonly leading: ReactNode;
   readonly label: string;
   readonly description: string;
@@ -33,14 +36,18 @@ function ConversationRow(props: {
   readonly separated: boolean;
   readonly onPress: () => void;
 }) {
+  const [row] = useState(props.section.createRow);
   return (
     <RowPressable
+      onLayout={row.onLayout}
       accessibilityRole="button"
       accessibilityLabel={[props.label, props.description, props.detail].filter(Boolean).join(", ")}
       className="flex-row items-center gap-3 pl-4 active:bg-row-hover"
       onPress={props.onPress}
     >
-      <View className="w-12 items-center justify-center">{props.leading}</View>
+      <View className="w-12 items-center justify-center">
+        <BotRowMotion value={row.observe}>{props.leading}</BotRowMotion>
+      </View>
       <View
         className="min-w-0 flex-1 gap-1 border-border py-3.5 pr-4"
         style={{ borderTopWidth: props.separated ? StyleSheet.hairlineWidth : 0 }}
@@ -95,14 +102,36 @@ function Separated({ children }: { readonly children: ReactNode }) {
  * Unified T3 Bot home view (PC-parity): pending approvals, group rooms, and bots in one native list.
  * Rendered inside Home when workspace mode is "bot", and reused by the standalone BotHub route.
  */
-export function BotHomeView(props: { readonly searchQuery?: string; readonly embedded?: boolean }) {
+export function BotHomeView(props: {
+  readonly searchQuery?: string;
+  readonly embedded?: boolean;
+  readonly visible?: boolean;
+  readonly sidebar?: boolean;
+}) {
   const gt = useGT();
   const m = useMessages();
   const insets = useSafeAreaInsets();
   const contentTopInset = useContentTopInset();
   const workspace = useWorkspaceTabControls();
   const navigation = useNavigation();
-  const selectDetail = useSelectWorkspaceDetail();
+  const select = useSelectWorkspaceDetail();
+  const [motion] = useState(createBotListMotion);
+  const [, reconcileSelection] = useReducer((n: number) => n + 1, 0);
+  const focused = useIsFocused();
+  const active = useAppActive();
+  const reduced = useReduceMotionEnabled();
+  const play = active && !reduced && (props.visible ?? true) && (props.sidebar || focused);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reconcile native playback after dispatch, including cancelled selections that never blur
+  useLayoutEffect(() => {
+    motion.setActive(play);
+  });
+
+  function selectDetail(detail: Parameters<typeof select>[0]) {
+    // Selection starts loading cached Markdown synchronously, before Home blurs.
+    motion.setActive(false);
+    select(detail);
+    reconcileSelection();
+  }
   const state = useAtomValue(botClients.aggregated);
   const allShells = useAtomValue(environmentThreadShells.liveNavigationThreadShellsAtom);
   const shellByKey = new Map(
@@ -159,6 +188,9 @@ export function BotHomeView(props: { readonly searchQuery?: string; readonly emb
 
   return (
     <ScrollView
+      onLayout={motion.onLayout}
+      onScroll={motion.onScroll}
+      scrollEventThrottle={64}
       contentInsetAdjustmentBehavior="automatic"
       showsVerticalScrollIndicator={false}
       className="flex-1"
@@ -272,7 +304,7 @@ export function BotHomeView(props: { readonly searchQuery?: string; readonly emb
       ) : (
         <>
           {filteredRooms.length > 0 ? (
-            <View>
+            <View onLayout={motion.groups.onLayout}>
               <SectionHeading title={gt`Groups`} />
               {filteredRooms.map(({ environmentId, room, members }, index) => {
                 const roomShells = allShells.filter(
@@ -301,6 +333,7 @@ export function BotHomeView(props: { readonly searchQuery?: string; readonly emb
                 });
                 return (
                   <ConversationRow
+                    section={motion.groups}
                     key={`${environmentId}:${room.id}`}
                     separated={index > 0}
                     leading={
@@ -324,7 +357,7 @@ export function BotHomeView(props: { readonly searchQuery?: string; readonly emb
                             <View className={mIndex > 0 ? "-ml-2" : ""} key={member.id}>
                               <BotAvatar
                                 avatar={member.avatar}
-                                animated={false}
+                                celebrateOnIdle={false}
                                 size={members.length === 1 ? 48 : 28}
                                 state={memberState}
                               />
@@ -355,7 +388,7 @@ export function BotHomeView(props: { readonly searchQuery?: string; readonly emb
             </View>
           ) : null}
 
-          <View>
+          <View onLayout={motion.bots.onLayout}>
             {filteredRooms.length > 0 && filteredBots.length > 0 ? (
               <SectionHeading title={gt`Bots`} />
             ) : null}
@@ -398,6 +431,7 @@ export function BotHomeView(props: { readonly searchQuery?: string; readonly emb
                               : item.profile.defaultModelSelection.model;
               const description = hostLabel ? `${hostLabel} · ${statusText}` : statusText;
               const rowProps = {
+                section: motion.bots,
                 label: item.profile.name,
                 separated: index > 0,
                 description,
@@ -408,7 +442,7 @@ export function BotHomeView(props: { readonly searchQuery?: string; readonly emb
                     avatar={item.profile.avatar}
                     size={48}
                     state={avatarState}
-                    animated={false}
+                    celebrateOnIdle={false}
                   />
                 ),
               };

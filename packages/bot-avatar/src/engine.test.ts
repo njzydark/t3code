@@ -27,7 +27,7 @@ const ALL_STATES: ReadonlyArray<LivingAvatarState> = [
 ];
 
 describe("@t3tools/bot-avatar", () => {
-  it("generates closed cubic Bezier paths for all 8 shapes filling 88–95% of the viewBox without clipping", () => {
+  it("generates closed cubic Bezier paths for all shapes filling 88–95% of the viewBox without clipping", () => {
     for (const shape of LIVING_AVATAR_SHAPES) {
       const radii = sampleShapeRadii(shape, 48);
       expect(radii.length).toBe(48);
