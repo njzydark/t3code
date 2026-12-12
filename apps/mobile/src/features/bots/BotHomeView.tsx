@@ -324,6 +324,7 @@ export function BotHomeView(props: { readonly searchQuery?: string; readonly emb
                             <View className={mIndex > 0 ? "-ml-2" : ""} key={member.id}>
                               <BotAvatar
                                 avatar={member.avatar}
+                                animated={false}
                                 size={members.length === 1 ? 48 : 28}
                                 state={memberState}
                               />
@@ -407,7 +408,7 @@ export function BotHomeView(props: { readonly searchQuery?: string; readonly emb
                     avatar={item.profile.avatar}
                     size={48}
                     state={avatarState}
-                    celebrateOnIdle={false}
+                    animated={false}
                   />
                 ),
               };
