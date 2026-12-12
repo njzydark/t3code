@@ -145,8 +145,6 @@ function computeFxFrame(
   let doneSparksOpacity = 0;
   let spark1Transform = "translate(89, 13) scale(1)";
   let spark2Transform = "translate(11, 19) scale(0.85)";
-  let spark3Cx = 88;
-  let spark3Cy = 82;
   if (state === "done" && showAura) {
     if (reducedMotion) {
       doneSparksOpacity = 0.82;
@@ -156,8 +154,6 @@ function computeFxFrame(
       doneSparksOpacity = Math.max(pulse, keep) * 0.9;
       spark1Transform = `translate(89, 13) scale(${(0.85 + 0.25 * Math.sin(t * 4.5)).toFixed(2)})`;
       spark2Transform = `translate(11, 19) scale(${(0.75 + 0.25 * Math.cos(t * 4.2)).toFixed(2)})`;
-      spark3Cx = 88;
-      spark3Cy = 82 - 3 * Math.sin(t * 3.8);
     }
   }
 
@@ -188,8 +184,6 @@ function computeFxFrame(
     doneSparksOpacity,
     spark1Transform,
     spark2Transform,
-    spark3Cx,
-    spark3Cy,
     zzzOpacity,
     zzzX,
     zzzY,
@@ -678,10 +672,6 @@ export class LivingAvatarEngine {
     const glossCx = 38 - this.yaw.x * 5;
     const glossCy = 27 - this.pitch.x * 4;
 
-    const lift = Math.max(0, -this.offsetY.x);
-    const shadowRx = Math.max(12, 30 * scaleX - lift * 0.8);
-    const shadowOpacity = Math.max(0.2, 0.72 - lift * 0.05);
-
     const yawRad = this.eyeYaw.x * 0.44;
     const pitchRad = this.eyePitch.x * 0.38;
     const eyeL = computeEyeFrame(
@@ -722,8 +712,6 @@ export class LivingAvatarEngine {
       gradCy,
       glossCx,
       glossCy,
-      shadowRx,
-      shadowOpacity,
       eyeL,
       eyeR,
       fx,

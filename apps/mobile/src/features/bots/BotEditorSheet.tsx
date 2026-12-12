@@ -1,10 +1,17 @@
-import { getLivingAvatarPalette, getStaticShapePath } from "@t3tools/bot-avatar";
+import {
+  getLivingAvatarPalette,
+  getStaticShapePath,
+  type LivingAvatarShape,
+} from "@t3tools/bot-avatar";
 import {
   BOT_LIVING_PALETTES,
-  BOT_LIVING_SHAPES,
+  livingShapeOptions,
+  shuffleLivingAvatar,
   BOT_WINKFOLD_PALETTES,
   BOT_WINKFOLD_SHAPES,
   BOT_WINKFOLD_VARIANTS,
+  resolveLivingAvatarInput,
+  withLivingShape,
   toEditableLivingAvatar,
   toEditableWinkfoldAvatar,
   type BotAvatarVisualState,
@@ -12,7 +19,6 @@ import {
 import { changeModelOption, switchBotModel } from "@t3tools/client-runtime/model-traits";
 import {
   type BotLivingAvatar,
-  type BotLivingShape,
   type BotProfile,
   type BotWinkfoldAvatar,
   type BotWinkfoldShape,
@@ -63,7 +69,11 @@ const PREVIEW_STATES: ReadonlyArray<BotAvatarVisualState> = [
   "sleep",
 ];
 
-function livingShapeLabel(gt: ReturnType<typeof useGT>, shape: BotLivingShape): string {
+function livingShapeLabel(
+  gt: ReturnType<typeof useGT>,
+  shape: LivingAvatarShape,
+  primary = false,
+): string {
   switch (shape) {
     case "pebble":
       return gt`Pebble`;
@@ -80,7 +90,21 @@ function livingShapeLabel(gt: ReturnType<typeof useGT>, shape: BotLivingShape): 
     case "hexagon":
       return gt`Hexagon`;
     case "star":
-      return gt`Star`;
+      return gt`Five-point star`;
+    case "tiltedSquare":
+      return primary ? gt`Square` : gt`Tilted square`;
+    case "spark":
+      return primary ? gt`Star` : gt`Spark`;
+    case "clover":
+      return gt`Clover`;
+    case "flower":
+      return gt`Flower`;
+    case "triangle":
+      return gt`Triangle`;
+    case "pentagon":
+      return gt`Pentagon`;
+    case "burst":
+      return gt`Burst`;
   }
 }
 
@@ -324,18 +348,12 @@ export function BotEditorSheet({
 
   function handleRandomizeAvatar() {
     if (avatar.kind === "living") {
-      const shapeCandidates = BOT_LIVING_SHAPES.filter((entry) => entry !== avatar.shape);
-      const paletteCandidates = BOT_LIVING_PALETTES.filter((entry) => entry !== avatar.palette);
-      const nextShape =
-        shapeCandidates[Math.floor(Math.random() * shapeCandidates.length)] ?? avatar.shape;
-      const nextPalette =
-        paletteCandidates[Math.floor(Math.random() * paletteCandidates.length)] ?? avatar.palette;
-      setAvatar({
-        kind: "living",
-        shape: nextShape,
-        palette: nextPalette,
-        seed: `${name.trim() || "bot"}-${Math.random().toString(36).slice(2, 8)}`,
-      });
+      setAvatar(
+        shuffleLivingAvatar(
+          avatar,
+          `${name.trim() || "bot"}-${Math.random().toString(36).slice(2, 8)}`,
+        ),
+      );
       return;
     }
     setAvatar({
@@ -412,7 +430,7 @@ export function BotEditorSheet({
               label={gt`Customize avatar`}
               detail={
                 avatar.kind === "living"
-                  ? `${gt`Living`} · ${livingShapeLabel(gt, avatar.shape)}`
+                  ? livingShapeLabel(gt, resolveLivingAvatarInput(avatar).shape)
                   : `${variantLabel(gt, avatar.variant)} · ${shapeLabel(gt, avatar.shape)}`
               }
               onPress={() => setAvatarExpanded((prev) => !prev)}
@@ -485,34 +503,49 @@ export function BotEditorSheet({
                       <Text textRole="caption" className="text-foreground-muted">
                         {gt`Shape`}
                       </Text>
-                      <View className="flex-row flex-wrap gap-1.5">
-                        {BOT_LIVING_SHAPES.map((shape) => {
-                          const selected = avatar.shape === shape;
-                          const tintColor = getLivingAvatarPalette(avatar.palette).base;
-                          return (
-                            <Pressable
-                              className={`flex-row items-center gap-1.5 rounded-full px-2.5 py-1.5 ${
-                                selected ? "bg-primary" : "bg-subtle"
-                              }`}
-                              key={shape}
-                              onPress={() => setAvatar({ ...avatar, shape })}
-                            >
-                              <Svg height={14} viewBox="0 0 100 100" width={14}>
-                                <Path
-                                  d={getStaticShapePath(shape, 24)}
-                                  fill={selected ? "#ffffff" : tintColor}
-                                />
-                              </Svg>
-                              <Text
-                                textRole="caption"
-                                className={selected ? "text-primary-foreground" : "text-foreground"}
+                      {livingShapeOptions(avatar).map(({ choices, selected: current }, index) => (
+                        <View
+                          key={index === 0 ? "shapes" : "variants"}
+                          className={
+                            index === 0
+                              ? "flex-row flex-wrap gap-1.5"
+                              : "flex-row flex-wrap gap-1.5 border-t border-border-subtle pt-2"
+                          }
+                        >
+                          {choices.map((shape) => {
+                            const selected = current === shape;
+                            const label = livingShapeLabel(gt, shape, index === 0);
+                            const tintColor = getLivingAvatarPalette(avatar.palette).base;
+                            return (
+                              <Pressable
+                                className={`min-h-[44px] flex-row items-center gap-1.5 rounded-full px-2.5 py-1.5 android:min-h-[48px] ${
+                                  selected ? "bg-primary" : "bg-subtle"
+                                }`}
+                                key={shape}
+                                accessibilityRole="button"
+                                accessibilityState={{ selected }}
+                                accessibilityLabel={label}
+                                onPress={() => setAvatar(withLivingShape(avatar, shape))}
                               >
-                                {livingShapeLabel(gt, shape)}
-                              </Text>
-                            </Pressable>
-                          );
-                        })}
-                      </View>
+                                <Svg height={14} viewBox="0 0 100 100" width={14}>
+                                  <Path
+                                    d={getStaticShapePath(shape, 48)}
+                                    fill={selected ? "#ffffff" : tintColor}
+                                  />
+                                </Svg>
+                                <Text
+                                  textRole="caption"
+                                  className={
+                                    selected ? "text-primary-foreground" : "text-foreground"
+                                  }
+                                >
+                                  {label}
+                                </Text>
+                              </Pressable>
+                            );
+                          })}
+                        </View>
+                      ))}
                     </View>
 
                     <View className="gap-1.5">

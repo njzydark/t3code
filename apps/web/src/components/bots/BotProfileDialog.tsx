@@ -1,10 +1,16 @@
-import { getLivingAvatarPalette, getStaticShapePath } from "@t3tools/bot-avatar";
+import {
+  getLivingAvatarPalette,
+  getStaticShapePath,
+  type LivingAvatarShape,
+} from "@t3tools/bot-avatar";
 import {
   BOT_LIVING_PALETTES,
-  BOT_LIVING_SHAPES,
+  livingShapeOptions,
+  shuffleLivingAvatar,
   BOT_WINKFOLD_PALETTES,
   BOT_WINKFOLD_SHAPES,
   BOT_WINKFOLD_VARIANTS,
+  withLivingShape,
   toEditableLivingAvatar,
   toEditableWinkfoldAvatar,
   type BotAvatarVisualState,
@@ -15,7 +21,6 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   type BotLivingAvatar,
-  type BotLivingShape,
   type BotProfile,
   type BotWinkfoldAvatar,
   type BotWinkfoldShape,
@@ -92,7 +97,11 @@ const PREVIEW_STATES: ReadonlyArray<BotAvatarVisualState> = [
   "sleep",
 ];
 
-function livingShapeLabel(gt: ReturnType<typeof useGT>, shape: BotLivingShape): string {
+function livingShapeLabel(
+  gt: ReturnType<typeof useGT>,
+  shape: LivingAvatarShape,
+  primary = false,
+): string {
   switch (shape) {
     case "pebble":
       return gt`Pebble`;
@@ -109,7 +118,21 @@ function livingShapeLabel(gt: ReturnType<typeof useGT>, shape: BotLivingShape): 
     case "hexagon":
       return gt`Hexagon`;
     case "star":
-      return gt`Star`;
+      return gt`Five-point star`;
+    case "tiltedSquare":
+      return primary ? gt`Square` : gt`Tilted square`;
+    case "spark":
+      return primary ? gt`Star` : gt`Spark`;
+    case "clover":
+      return gt`Clover`;
+    case "flower":
+      return gt`Flower`;
+    case "triangle":
+      return gt`Triangle`;
+    case "pentagon":
+      return gt`Pentagon`;
+    case "burst":
+      return gt`Burst`;
   }
 }
 
@@ -296,11 +319,12 @@ export function BotEditorDialog({
   const [saving, setSaving] = useState(false);
 
   const [name, setName] = useState(profile?.name ?? "");
-  const [avatar, setAvatar] = useState<BotLivingAvatar | BotWinkfoldAvatar>(() =>
+  const [initialAvatar] = useState<BotLivingAvatar | BotWinkfoldAvatar>(() =>
     profile?.avatar.kind === "winkfold"
       ? profile.avatar
       : toEditableLivingAvatar(profile?.avatar, profile?.name ?? "t3-bot"),
   );
+  const [avatar, setAvatar] = useState(initialAvatar);
   const [previewState, setPreviewState] = useState<BotAvatarVisualState>("idle");
   const avatarStageRef = useRef<HTMLDivElement | null>(null);
   const [modelSelection, setModelSelection] = useState<ModelSelection>(() =>
@@ -382,7 +406,7 @@ export function BotEditorDialog({
       input: {
         ...(profile ? { id: profile.id } : {}),
         name: trimmedName,
-        avatar,
+        ...(!profile || avatar !== initialAvatar ? { avatar } : {}),
         defaultModelSelection: modelSelection,
         maxRuntimeMode,
         dispatchPolicy: {
@@ -431,19 +455,12 @@ export function BotEditorDialog({
 
   const handleShuffleAvatar = () => {
     if (avatar.kind === "living") {
-      const shapeCandidates = BOT_LIVING_SHAPES.filter((entry) => entry !== avatar.shape);
-      const paletteCandidates = BOT_LIVING_PALETTES.filter((entry) => entry !== avatar.palette);
-      const nextShape =
-        shapeCandidates[Math.floor(Math.random() * shapeCandidates.length)] ?? avatar.shape;
-      const nextPalette =
-        paletteCandidates[Math.floor(Math.random() * paletteCandidates.length)] ?? avatar.palette;
-      const nextSeed = `${name.trim() || "bot"}-${Math.random().toString(36).slice(2, 8)}`;
-      setAvatar({
-        kind: "living",
-        shape: nextShape,
-        palette: nextPalette,
-        seed: nextSeed,
-      });
+      setAvatar(
+        shuffleLivingAvatar(
+          avatar,
+          `${name.trim() || "bot"}-${Math.random().toString(36).slice(2, 8)}`,
+        ),
+      );
       return;
     }
     const candidates = activePackAvatars.filter(
@@ -644,33 +661,49 @@ export function BotEditorDialog({
                           <span className="text-xs font-medium text-muted-foreground">
                             <T>Shape</T>
                           </span>
-                          <div className="grid grid-cols-4 gap-1">
-                            {BOT_LIVING_SHAPES.map((shape) => {
-                              const selected = avatar.shape === shape;
-                              return (
-                                <button
-                                  className={cn(
-                                    "flex items-center justify-center gap-1 rounded-md border px-1.5 py-1 text-2xs font-medium transition-colors",
-                                    selected
-                                      ? "border-foreground bg-accent text-foreground"
-                                      : "border-border text-muted-foreground hover:bg-accent/60 hover:text-foreground",
-                                  )}
-                                  key={shape}
-                                  onClick={() => setAvatar({ ...avatar, shape })}
-                                  type="button"
-                                >
-                                  <svg
-                                    aria-hidden="true"
-                                    className="size-3.5 shrink-0"
-                                    viewBox="0 0 100 100"
-                                  >
-                                    <path d={getStaticShapePath(shape, 24)} fill="currentColor" />
-                                  </svg>
-                                  <span className="truncate">{livingShapeLabel(gt, shape)}</span>
-                                </button>
-                              );
-                            })}
-                          </div>
+                          {livingShapeOptions(avatar).map(
+                            ({ choices, selected: current }, index) => (
+                              <div
+                                key={index === 0 ? "shapes" : "variants"}
+                                className={
+                                  index === 0
+                                    ? "grid grid-cols-3 gap-1"
+                                    : "grid grid-cols-2 gap-1 border-t border-border pt-2"
+                                }
+                              >
+                                {choices.map((shape) => {
+                                  const selected = current === shape;
+                                  const label = livingShapeLabel(gt, shape, index === 0);
+                                  return (
+                                    <button
+                                      className={cn(
+                                        "flex items-center justify-center gap-1 rounded-md border px-1.5 py-1 text-2xs font-medium transition-colors",
+                                        selected
+                                          ? "border-foreground bg-accent text-foreground"
+                                          : "border-border text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+                                      )}
+                                      key={shape}
+                                      aria-pressed={selected}
+                                      onClick={() => setAvatar(withLivingShape(avatar, shape))}
+                                      type="button"
+                                    >
+                                      <svg
+                                        aria-hidden="true"
+                                        className="size-3.5 shrink-0"
+                                        viewBox="0 0 100 100"
+                                      >
+                                        <path
+                                          d={getStaticShapePath(shape, 48)}
+                                          fill="currentColor"
+                                        />
+                                      </svg>
+                                      <span className="min-w-0 break-words">{label}</span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            ),
+                          )}
                         </div>
 
                         <div className="space-y-1.5">

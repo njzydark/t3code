@@ -92,7 +92,6 @@ interface LivingSvgDomRefs {
   grad: SVGRadialGradientElement | null;
   gloss: SVGEllipseElement | null;
   innerGlow: SVGCircleElement | null;
-  shadow: SVGEllipseElement | null;
   eyeLPill: SVGRectElement | null;
   eyeLArc: SVGPathElement | null;
   eyeLShine: SVGCircleElement | null;
@@ -104,7 +103,6 @@ interface LivingSvgDomRefs {
   doneGroup: SVGGElement | null;
   spark1: SVGPathElement | null;
   spark2: SVGPathElement | null;
-  spark3: SVGCircleElement | null;
   zzz: SVGTextElement | null;
 }
 
@@ -155,10 +153,6 @@ function applyFrameToDom(dom: LivingSvgDomRefs, frame: LivingAvatarFrame) {
     dom.gloss.setAttribute("cx", frame.glossCx.toFixed(1));
     dom.gloss.setAttribute("cy", frame.glossCy.toFixed(1));
   }
-  if (dom.shadow) {
-    dom.shadow.setAttribute("rx", frame.shadowRx.toFixed(1));
-    dom.shadow.setAttribute("opacity", frame.shadowOpacity.toFixed(2));
-  }
 
   paintEye(dom.eyeLPill, dom.eyeLArc, dom.eyeLShine, frame.eyeL);
   paintEye(dom.eyeRPill, dom.eyeRArc, dom.eyeRShine, frame.eyeR);
@@ -180,8 +174,6 @@ function applyFrameToDom(dom: LivingSvgDomRefs, frame: LivingAvatarFrame) {
     if (fx.doneSparksOpacity > 0.01) {
       dom.spark1?.setAttribute("transform", fx.spark1Transform);
       dom.spark2?.setAttribute("transform", fx.spark2Transform);
-      dom.spark3?.setAttribute("cx", fx.spark3Cx.toFixed(1));
-      dom.spark3?.setAttribute("cy", fx.spark3Cy.toFixed(1));
     }
   }
   if (dom.zzz) {
@@ -202,7 +194,6 @@ function collectSvgDomRefs(svg: SVGSVGElement): LivingSvgDomRefs {
     grad: svg.querySelector<SVGRadialGradientElement>('[data-la="grad"]'),
     gloss: svg.querySelector<SVGEllipseElement>('[data-la="gloss"]'),
     innerGlow: svg.querySelector<SVGCircleElement>('[data-la="inner-glow"]'),
-    shadow: svg.querySelector<SVGEllipseElement>('[data-la="shadow"]'),
     eyeLPill: svg.querySelector<SVGRectElement>('[data-la="eye-l-pill"]'),
     eyeLArc: svg.querySelector<SVGPathElement>('[data-la="eye-l-arc"]'),
     eyeLShine: svg.querySelector<SVGCircleElement>('[data-la="eye-l-shine"]'),
@@ -214,7 +205,6 @@ function collectSvgDomRefs(svg: SVGSVGElement): LivingSvgDomRefs {
     doneGroup: svg.querySelector<SVGGElement>('[data-la="done-group"]'),
     spark1: svg.querySelector<SVGPathElement>('[data-la="spark-1"]'),
     spark2: svg.querySelector<SVGPathElement>('[data-la="spark-2"]'),
-    spark3: svg.querySelector<SVGCircleElement>('[data-la="spark-3"]'),
     zzz: svg.querySelector<SVGTextElement>('[data-la="zzz"]'),
   };
 }
@@ -243,9 +233,8 @@ function LivingBotAvatar({
   const resolved = resolveLivingAvatarInput(avatar);
   const palette = getLivingAvatarPalette(resolved.palette);
   const budgetTier = resolveBudgetTier(size);
-  const sampleCount = sampleCountForTier(budgetTier);
+  const sampleCount = sampleCountForTier(budgetTier, resolved.shape);
   const isMicro = budgetTier === "micro";
-  const isHero = budgetTier === "hero";
   const isLightPalette = palette.id === "cream";
   const resolvedInteractive = interactive ?? (motion !== "off" && size >= 24);
   const resolvedShowAura = showAura ?? !isMicro;
@@ -485,18 +474,6 @@ function LivingBotAvatar({
           ) : null}
         </defs>
 
-        {isHero ? (
-          <ellipse
-            cx="50"
-            cy="96.5"
-            data-la="shadow"
-            fill={LIVING_AVATAR_SVG_COLORS.shadow}
-            opacity={initialFrame.shadowOpacity}
-            rx={initialFrame.shadowRx}
-            ry="3"
-          />
-        ) : null}
-
         <circle
           cx="50"
           cy="50"
@@ -624,13 +601,6 @@ function LivingBotAvatar({
             data-la="spark-2"
             fill={palette.light}
             transform={initialFrame.fx.spark2Transform}
-          />
-          <circle
-            cx={initialFrame.fx.spark3Cx}
-            cy={initialFrame.fx.spark3Cy}
-            data-la="spark-3"
-            fill={LIVING_AVATAR_SVG_COLORS.sparkWhite}
-            r="2"
           />
         </g>
 

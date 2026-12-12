@@ -229,7 +229,7 @@ export function HomeRouteScreen() {
       />
 
       {workspaceMode === "bot" ? (
-        <BotHomeView embedded searchQuery={searchQuery} />
+        <BotHomeView embedded visible={visible} searchQuery={searchQuery} />
       ) : (
         <HomeScreen
           bulkActions={threadListActions}

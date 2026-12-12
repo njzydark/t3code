@@ -117,7 +117,15 @@ export function ThreadHeader(props: {
             </View>
           </Pressable>
         }
-        optionsVersion={`bot:${titleWidth}:${botHeader.profile.id}:${botHeader.profile.name}:${botHeader.avatarState}:${botHeader.statusText}`}
+        optionsVersion={[
+          "bot",
+          titleWidth,
+          botHeader.profile.id,
+          botHeader.profile.name,
+          botHeader.profile.avatar,
+          botHeader.avatarState,
+          botHeader.statusText,
+        ]}
         onBackToList={goBack}
         backInSplitView={
           props.onReturnToThread
