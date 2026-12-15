@@ -2,10 +2,10 @@ import type {
   NativeStackHeaderItem,
   NativeStackHeaderItemMenu,
 } from "@react-navigation/native-stack";
-import { msg } from "gt-react-native";
+import { mSource, msg } from "gt-react-native";
 
 import type { AppBarMenuItem } from "../../../components/ui/AppBar.types";
-import { m, type MessageResolver } from "../../../i18n/messages";
+import type { MessageResolver } from "../../../i18n/messages";
 import { withNativeGlassHeaderItem } from "../native-glass-header-items";
 
 type NativeHeaderMenuItems = NativeStackHeaderItemMenu["menu"]["items"];
@@ -15,23 +15,20 @@ function sfSymbolIcon(name: string): NativeHeaderIcon {
   return { type: "sfSymbol", name: name as never };
 }
 
-function toNativeHeaderMenuItems(
-  items: ReadonlyArray<AppBarMenuItem>,
-  showIcons: boolean,
-): NativeHeaderMenuItems {
+function toNativeHeaderMenuItems(items: ReadonlyArray<AppBarMenuItem>): NativeHeaderMenuItems {
   return items.map((item) =>
     "items" in item
       ? {
           type: "submenu" as const,
           label: item.title ?? "",
-          icon: showIcons && item.icon ? sfSymbolIcon(item.icon) : undefined,
-          items: toNativeHeaderMenuItems(item.items, showIcons),
+          icon: item.icon ? sfSymbolIcon(item.icon) : undefined,
+          items: toNativeHeaderMenuItems(item.items),
         }
       : {
           type: "action" as const,
           label: item.title,
           description: item.subtitle,
-          icon: showIcons && item.icon ? sfSymbolIcon(item.icon) : undefined,
+          icon: item.icon ? sfSymbolIcon(item.icon) : undefined,
           disabled: item.disabled,
           onPress: item.onPress,
           state: item.selected ? ("on" as const) : undefined,
@@ -50,7 +47,7 @@ export function createWorkspaceListHeaderItems(input: {
   readonly onOpenSettings?: () => void;
   readonly resolve?: MessageResolver;
 }): NativeStackHeaderItem[] {
-  const resolve = input.resolve ?? m;
+  const resolve = input.resolve ?? mSource;
   return [
     withNativeGlassHeaderItem({
       type: "menu",
@@ -60,7 +57,7 @@ export function createWorkspaceListHeaderItems(input: {
       icon: sfSymbolIcon(input.menu.icon),
       menu: {
         title: input.menu.title,
-        items: toNativeHeaderMenuItems(input.menu.items, input.menu.icon === "plus"),
+        items: toNativeHeaderMenuItems(input.menu.items),
       },
     }),
     ...(input.onOpenSettings

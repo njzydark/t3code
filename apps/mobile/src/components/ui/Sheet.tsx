@@ -8,6 +8,7 @@ import { nativeHeaderScrollEdgeEffects } from "../../native/StackHeader";
 import { formSheetDetents } from "../../native/sheet-surface";
 import { NativeHeader, NativeScreen } from "../../native/ThemedScreenStack";
 import type { AppSymbolName } from "./AppSymbol";
+import { SheetOpenContext } from "./SheetOpenContext";
 
 const HEADER_SCROLL_EDGE_EFFECTS = nativeHeaderScrollEdgeEffects(Platform.OS, Platform.Version);
 
@@ -69,7 +70,7 @@ export function Sheet(props: SheetProps) {
             scrollEdgeEffects={HEADER_SCROLL_EDGE_EFFECTS}
             className="flex-1 bg-sheet"
           >
-            {props.children}
+            <SheetOpenContext value={effectiveOpen}>{props.children}</SheetOpenContext>
             <NativeHeader
               backgroundColor="rgba(0,0,0,0)"
               tintColorClassName="accent-foreground"

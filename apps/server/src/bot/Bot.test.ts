@@ -1631,7 +1631,7 @@ describe("TelegramAdapter, BotRoomCoordinator & self-contained BotStore", () => 
           ),
           Layer.provide(
             Layer.mock(PeerLinks.PeerLinks)({
-              enabled: Effect.succeed(true),
+              disabled: undefined,
               names: Effect.succeed([
                 { environmentId: remoteEnvOk, label: "Work MacBook" },
                 { environmentId: remoteEnvDown, label: "Offline Mini" },

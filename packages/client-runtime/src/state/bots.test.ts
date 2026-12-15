@@ -1,3 +1,5 @@
+import { listedThreadGroups, threadGroupEditTargets } from "./threadGroups.ts";
+import { filterVisibleThreadListThreads } from "./threadList.ts";
 import {
   BotError,
   BotId,
@@ -133,6 +135,18 @@ describe("botListActivity", () => {
     ).toEqual([false, true]);
     expect(result([...history, readSide, home])?.threadId).toBe(home.id);
     expect(result([...history, readSide, readHome])).toBeNull();
+  });
+
+  it("keeps a mixed legacy group out of bot membership and code edits scoped to Code", () => {
+    const group = { id: "shared", name: "Launch" } as const;
+    const direct = { ...home, group };
+    const task = { ...side, projectId: ProjectId.make("project:code"), group };
+    const room = { ...task, id: ThreadId.make("bot-room:room:dev") };
+    const rows = [direct, task, room];
+    expect(listedThreadGroups([direct, room])).toEqual([]);
+    expect(filterVisibleThreadListThreads(rows)).toEqual([task]);
+    expect(threadGroupEditTargets(rows, group.id)).toEqual([task]);
+    expect(getBotConversations(bot, rows).map((entry) => entry.shell.id)).toEqual([direct.id]);
   });
 
   it("keeps another conversation's result behind active work and approval requests", () => {
