@@ -8,6 +8,7 @@ export function WorkspaceBrandTitle(props: {
 }) {
   return (
     <WorkspaceConnectionTitle
+      keepBrandVisible
       grow
       onPress={props.onOpenEnvironments}
       brand={

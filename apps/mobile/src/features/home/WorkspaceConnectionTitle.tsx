@@ -103,10 +103,10 @@ function StatusFadeIn(props: {
 
 export function WorkspaceConnectionTitle(props: {
   readonly brand: ReactNode;
+  readonly keepBrandVisible?: boolean;
   readonly onPress?: () => void;
   readonly grow?: boolean;
   readonly size?: "navbar" | "pageTitle";
-  readonly statusOffset?: number;
   readonly maxWidth?: number;
 }) {
   const status = use(ConnectionStatusContext);
@@ -126,6 +126,7 @@ export function WorkspaceConnectionTitle(props: {
 
   return (
     <StatusFadeIn animate={status.fadeIn} grow={props.grow} maxWidth={props.maxWidth}>
+      {props.keepBrandVisible ? <View style={{ marginRight: 12 }}>{props.brand}</View> : null}
       {/* Syncing clears by itself, so it is a status, not a button. */}
       <Pressable
         accessibilityHint={status.syncing ? undefined : gt`Opens environment settings`}
@@ -137,7 +138,8 @@ export function WorkspaceConnectionTitle(props: {
         onPress={status.syncing ? undefined : props.onPress}
         className="flex-row items-center gap-2"
         style={[
-          { flexShrink: 1, marginLeft: props.statusOffset ?? 0 },
+          { flexShrink: 1 },
+          props.keepBrandVisible && { marginRight: 8, minHeight: 44, minWidth: 44 },
           Platform.OS === "android" && { gap: 7 * scale },
         ]}
       >
