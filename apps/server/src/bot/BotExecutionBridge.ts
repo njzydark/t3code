@@ -94,7 +94,6 @@ export {
   hasActiveBotChildWork,
   MAX_BOT_COLLABORATION_HOPS,
   narrowRuntimeMode,
-  parseBotCollaborationHeader,
 } from "./BotExecutionHelpers.ts";
 
 const PROGRESS_THROTTLE_MS = 600;
