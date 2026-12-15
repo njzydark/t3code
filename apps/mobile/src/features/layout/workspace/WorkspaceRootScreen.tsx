@@ -87,6 +87,7 @@ function WorkspaceRootTitle(props: {
       }}
     >
       <WorkspaceConnectionTitle
+        keepBrandVisible={showModeSwitcher}
         brand={
           !settingsOpen && isSharedSlotTab(state.selectedTab) ? (
             <SharedSlotTitle tab={state.selectedTab} />
