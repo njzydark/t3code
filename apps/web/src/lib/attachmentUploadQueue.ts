@@ -1,4 +1,4 @@
-import { msg, type Msg } from "gt-react";
+import { mSource, getMessages, msg, type Msg } from "gt-react";
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
@@ -7,7 +7,7 @@ import {
   type EnvironmentId,
 } from "@t3tools/contracts";
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { translatableError, errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import {
   attachmentUploadError,
@@ -39,11 +39,10 @@ import { assetEnvironment } from "../state/assets";
 import { attachmentEnvironment } from "../state/attachments";
 import { readEnvironmentScope, readPreparedConnection } from "../state/session";
 import type { AttachmentUploadState, ReadyAttachmentUpload } from "./attachmentUploadState";
-import { m } from "../i18n/messages";
 import { relayNetwork } from "./selfHostedRelay";
 
 const MAX_UPLOADS_PER_ENVIRONMENT = 3;
-const UPLOAD_TIMEOUT_MS = 5 * 60_000;
+const UPLOAD_STALL_TIMEOUT_MS = 5 * 60_000;
 
 interface AttachmentUploadStore {
   readonly uploadsByImageId: Readonly<Record<string, AttachmentUploadState>>;
@@ -153,11 +152,16 @@ function uploadBytes(input: {
   readonly onTransportFailure: () => void;
 }): Promise<void> {
   if (relayNetwork.transport.routeForUrl(input.url)) {
-    const signal = AbortSignal.any([input.signal, AbortSignal.timeout(UPLOAD_TIMEOUT_MS)]);
+    const stalled = new AbortController();
+    const signal = AbortSignal.any([input.signal, stalled.signal]);
+    const timeout = () => stalled.abort(new DOMException("Upload timed out", "TimeoutError"));
+    let timer = setTimeout(timeout, UPLOAD_STALL_TIMEOUT_MS);
     let uploaded = 0;
     const body = input.file.stream().pipeThrough(
       new TransformStream<Uint8Array, Uint8Array>({
         transform(chunk, output) {
+          clearTimeout(timer);
+          timer = setTimeout(timeout, UPLOAD_STALL_TIMEOUT_MS);
           uploaded += chunk.length;
           input.onProgress(input.file.size === 0 ? 1 : uploaded / input.file.size);
           output.enqueue(chunk);
@@ -183,14 +187,23 @@ function uploadBytes(input: {
           reader.releaseLock();
         }
         input.onProgress(1);
-      });
+      })
+      .catch((error: unknown) => {
+        if (!input.signal.aborted) input.onTransportFailure();
+        throw error;
+      })
+      .finally(() => clearTimeout(timer));
   }
   const xhr = new XMLHttpRequest();
   return new Promise<void>((resolve, reject) => {
     xhr.open("POST", input.url, true);
-    xhr.timeout = UPLOAD_TIMEOUT_MS;
+    xhr.timeout = UPLOAD_STALL_TIMEOUT_MS;
     xhr.setRequestHeader("Content-Type", input.mimeType);
+    const startedAt = performance.now();
     xhr.upload.addEventListener("progress", (event) => {
+      // `timeout` counts from the start of the request. Moving it forward with each progress
+      // event lets a large file take as long as it needs and still ends one that stops moving.
+      xhr.timeout = Math.ceil(performance.now() - startedAt) + UPLOAD_STALL_TIMEOUT_MS;
       if (event.lengthComputable && event.total > 0) {
         input.onProgress(event.loaded / event.total);
       }
@@ -199,18 +212,18 @@ function uploadBytes(input: {
       if (xhr.status >= 200 && xhr.status < 300) {
         resolve();
       } else {
-        reject(new Error(m(msg`Upload rejected (${{ status: xhr.status }})`)));
+        reject(translatableError(msg`Upload rejected (${{ status: xhr.status }})`));
       }
     });
     xhr.addEventListener("error", () => {
       input.onTransportFailure();
-      reject(new Error(m(msg("Upload failed"))));
+      reject(translatableError(msg("Upload failed")));
     });
     xhr.addEventListener("timeout", () => {
       input.onTransportFailure();
-      reject(new Error(m(msg("Upload timed out"))));
+      reject(translatableError(msg("Upload timed out")));
     });
-    xhr.addEventListener("abort", () => reject(new Error(m(msg("Upload cancelled")))));
+    xhr.addEventListener("abort", () => reject(translatableError(msg("Upload cancelled"))));
     input.signal.addEventListener("abort", () => xhr.abort(), { once: true });
     xhr.send(input.file);
   });
@@ -220,7 +233,7 @@ const canOperate = (environmentId: EnvironmentId) =>
   readEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
 
 const uploadFailureReason = (reasonMessage: string) => ({
-  reason: m(reasonMessage),
+  reason: reasonMessage,
   reasonMessage,
 });
 
@@ -230,12 +243,12 @@ const failUpload = (job: UploadJob, reasonMessage: string | Msg, attachmentId?: 
     setUploadState(job.image.id, {
       status: "failed",
       environmentId: job.environmentId,
-      reason: m(reasonMessage),
+      reason: mSource(reasonMessage),
       reasonMessage,
       ...(attachmentId ? { attachmentId } : {}),
       ...(job.previous ? { previous: job.previous } : {}),
     }),
-  ).pipe(Effect.andThen(Effect.fail(attachmentUploadError(new Error(m(reasonMessage))))));
+  ).pipe(Effect.andThen(Effect.fail(attachmentUploadError(translatableError(reasonMessage)))));
 
 /** Uploads one composer attachment, writing the state its composer shows as it goes. */
 const uploadJob = Effect.fn("WebAttachmentUploads.upload")(function* (job: UploadJob) {
@@ -273,7 +286,7 @@ const uploadJob = Effect.fn("WebAttachmentUploads.upload")(function* (job: Uploa
       ) {
         // The draft now shows the file as missing, so the composer has no upload to show.
         clearUploadState(job.image.id);
-        return yield* attachmentUploadError(new Error(m(msg("Uploaded file expired."))));
+        return yield* attachmentUploadError(translatableError(msg("Uploaded file expired.")));
       }
     }
     if (verification.status === "failed" || !job.image.file) {
@@ -356,6 +369,7 @@ const uploadJob = Effect.fn("WebAttachmentUploads.upload")(function* (job: Uploa
     }
     return result.attachmentId;
   }
+  const m = yield* Effect.promise(() => getMessages());
   return yield* failUpload(
     job,
     result.step === "mint"

@@ -1,3 +1,4 @@
+import { isBotWorkspaceProjectId } from "@t3tools/contracts";
 import type { ProjectId, ThreadId } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Context from "effect/Context";
@@ -8,9 +9,7 @@ import * as Option from "effect/Option";
 import * as BotStore from "./BotStore.ts";
 import * as BotWorkspaceService from "./BotWorkspaceService.ts";
 
-export type BotTurnAppContext = NonNullable<
-  ProviderAdapter.ProviderAdapterV2TurnInput["appContext"]
->;
+export type BotTurnAppContext = NonNullable<ProviderAdapter.ProviderAdapterTurnInput["appContext"]>;
 
 export class BotTurnContext extends Context.Service<
   BotTurnContext,
@@ -21,11 +20,6 @@ export class BotTurnContext extends Context.Service<
     }) => Effect.Effect<BotTurnAppContext>;
   }
 >()("t3/bot/BotTurnContext") {}
-
-function isBotWorkspaceProjectId(projectId: ProjectId): boolean {
-  const raw = String(projectId);
-  return raw.startsWith("bot:") || raw.startsWith("project:bot:");
-}
 
 export const forThread = (
   service: Option.Option<BotTurnContext["Service"]>,

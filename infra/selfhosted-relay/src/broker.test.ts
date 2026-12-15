@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Network fixture for the standalone transport, not an Effect service.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Network fixture for the standalone transport, not an Effect service.
 import * as NodeHttp from "node:http";
 import * as NodeEvents from "node:events";
 import type * as NodeNet from "node:net";

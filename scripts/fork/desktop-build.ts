@@ -1,5 +1,5 @@
 /* oxlint-disable t3code/no-global-process-runtime -- Native packaging runs before the application runtime exists. */
-// @effect-diagnostics nodeBuiltinImport:off -- Packaging modifies only generated build output.
+// oxlint-disable effecttsgo/node-builtin-import -- Packaging modifies only generated build output.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { repoRoot, run, validateVersion, writeProvenance } from "./prepare-build.ts";

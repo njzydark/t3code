@@ -30,6 +30,8 @@ import android.view.inputmethod.InputMethodManager
 import android.webkit.MimeTypeMap
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -118,6 +120,7 @@ class HybridT3UIKit : HybridT3UIKitSpec(), ActivityAttachment {
     searchPlaceholder: String,
     onSearchTextChanged: Callback<(text: String) -> Unit>,
     onDismiss: Callback<() -> Unit>,
+    onConfirm: Callback<() -> Unit>?,
   ) {
     val controller = content as? HybridViewController ?: return
     mainHandler.post {
@@ -165,6 +168,15 @@ class HybridT3UIKit : HybridT3UIKitSpec(), ActivityAttachment {
         titleView,
         LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
       )
+      if (onConfirm != null) {
+        header.addView(
+          confirmButton(activity) {
+            onConfirm.callAndForget()
+            dialog.dismiss()
+          },
+          LinearLayout.LayoutParams(dp(40), dp(40)),
+        )
+      }
       root.addView(
         header,
         LinearLayout.LayoutParams(
@@ -252,6 +264,32 @@ class HybridT3UIKit : HybridT3UIKitSpec(), ActivityAttachment {
       }
       activeSheet = dialog
       dialog.show()
+    }
+  }
+
+  // apps/mobile's sheet confirm: a checkmark on a circle in the theme's prominent action color.
+  private fun confirmButton(context: Context, onPress: () -> Unit): ImageButton {
+    val isDark =
+      (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+        Configuration.UI_MODE_NIGHT_YES
+    val (bg, fg) = confirmColors
+      ?: if (isDark) 0xFFF5F5F5.toInt() to 0xFF18181B.toInt() else 0xFF27272A.toInt() to 0xFFFAFAFA.toInt()
+    return ImageButton(context).apply {
+      background = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setColor(bg)
+      }
+      scaleType = ImageView.ScaleType.CENTER_INSIDE
+      contentDescription = context.getString(android.R.string.ok)
+      val iconRes = context.resources.getIdentifier("ic_t3_check", "drawable", context.packageName)
+      if (iconRes != 0) {
+        setImageDrawable(
+          context.resources.getDrawable(iconRes, context.theme)?.mutate()?.apply {
+            setTint(fg)
+          },
+        )
+      }
+      setOnClickListener { onPress() }
     }
   }
 
@@ -809,6 +847,7 @@ class HybridT3UIKit : HybridT3UIKitSpec(), ActivityAttachment {
   override fun showToast(
     message: String,
     actionTitle: String,
+    inSidebar: Boolean,
     onAction: Callback<() -> Unit>,
     onDismiss: Callback<() -> Unit>,
   ) {
@@ -887,21 +926,40 @@ class HybridT3UIKit : HybridT3UIKitSpec(), ActivityAttachment {
     Promise.async {
       if (!requestCameraPermission().await()) throw Error("Camera access was denied.")
       val dir = File(AndroidHost.context.cacheDir, "t3code/camera").apply { mkdirs() }
-      val file = File(dir, "photo-${System.currentTimeMillis()}.jpg")
+      val id = System.currentTimeMillis()
+      val photo = File(dir, "photo-$id.jpg")
+      val video = File(dir, "video-$id.mp4")
       try {
-        val taken = suspendCancellableCoroutine<Boolean> { cont ->
+        val file = suspendCancellableCoroutine<File?> { cont ->
           mainHandler.post {
+            if (!cont.isActive) return@post
             val activity = runCatching { AndroidHost.activity }.getOrNull()
             if (activity == null) {
-              if (cont.isActive) cont.resume(false)
+              cont.resume(null)
               return@post
             }
-            // Both captures share one result key, so an older one can never be delivered; settle it.
+            composerCamera?.cancel()
             pendingCapture?.let { finishCapture(it, Result.success(false)) }
-            val capture = PendingCapture { result -> if (cont.isActive) cont.resumeWith(result) }
+            if (options.includeVideos && options.maxVideoBytes > 0) {
+              try {
+                val camera = ComposerCamera(activity, options, cancelTitle, photo, video) { result ->
+                  composerCamera = null
+                  if (cont.isActive) cont.resumeWith(result)
+                }
+                composerCamera = camera
+                cont.invokeOnCancellation { mainHandler.post { camera.cancel() } }
+                camera.show()
+              } catch (error: Exception) {
+                if (cont.isActive) cont.resumeWith(Result.failure(error))
+              }
+              return@post
+            }
+            val capture = PendingCapture { result ->
+              if (cont.isActive) cont.resumeWith(result.map { if (it) photo else null })
+            }
             cont.invokeOnCancellation { mainHandler.post { finishCapture(capture, Result.success(false)) } }
             try {
-              val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", file)
+              val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", photo)
               pendingCapture = capture
               registerCapture(activity, capture)
               capture.launcher?.launch(uri)
@@ -910,7 +968,7 @@ class HybridT3UIKit : HybridT3UIKitSpec(), ActivityAttachment {
             }
           }
         }
-        if (!taken || file.length() == 0L) return@async AttachmentPickResult(emptyArray(), emptyArray())
+        if (file == null || file.length() == 0L) return@async AttachmentPickResult(emptyArray(), emptyArray())
         withContext(Dispatchers.IO) {
           AttachmentImporter.importUris(
             AndroidHost.context,
@@ -920,7 +978,8 @@ class HybridT3UIKit : HybridT3UIKitSpec(), ActivityAttachment {
           )
         }
       } finally {
-        file.delete()
+        photo.delete()
+        video.delete()
       }
     }
 
@@ -1202,10 +1261,14 @@ class HybridT3UIKit : HybridT3UIKitSpec(), ActivityAttachment {
     val json = runCatching { JSONObject(config) }.getOrNull() ?: return
     val text = color(json, "inputText") ?: return
     val placeholder = color(json, "inputPlaceholder") ?: return
+    confirmColors = color(json, "prominentAction")?.let { bg ->
+      color(json, "prominentActionFg")?.let { fg -> bg to fg }
+    }
     val cursor = color(json, "inputCursor") ?: return
     val selection = (cursor and 0x00FFFFFF) or (0x52 shl 24)
     TextInputTheme.colors = TextInputColors(text, placeholder, cursor, selection)
   }
+
 
   override fun chromePosture(): String = "phone"
 
@@ -1232,7 +1295,13 @@ class HybridT3UIKit : HybridT3UIKitSpec(), ActivityAttachment {
   }
 
   companion object : HybridT3UIKitSpec.Companion {
+    /**
+     * The theme's prominent action background and foreground, for a sheet's confirm button.
+     * Shared: the theme reaches one T3UIKit instance and a sheet may open from another.
+     */
+    @Volatile private var confirmColors: Pair<Int, Int>? = null
     private const val CAPTURE_KEY = "t3_uikit_camera_photo"
+    private var composerCamera: ComposerCamera? = null
     @Volatile private var pendingCapture: PendingCapture? = null
     private const val PERMS_PREFS = "com.t3tools.nitrotrial.permissions"
     private const val KEY_ASKED_CAMERA = "asked_camera"

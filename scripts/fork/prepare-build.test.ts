@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Build tests exercise generated output in an isolated scratch directory.
+// oxlint-disable effecttsgo/node-builtin-import -- Build tests exercise generated output in an isolated scratch directory.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
