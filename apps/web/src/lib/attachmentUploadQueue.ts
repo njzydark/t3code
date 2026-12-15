@@ -176,10 +176,16 @@ function uploadBytes(input: {
         body,
         signal,
       })
+      .catch((error: unknown) => {
+        if (input.signal.aborted) throw translatableError(msg("Upload cancelled"));
+        input.onTransportFailure();
+        if (stalled.signal.aborted) throw translatableError(msg("Upload timed out"));
+        throw error;
+      })
       .then(async (response) => {
         if (response.status < 200 || response.status >= 300) {
           await response.body?.cancel();
-          throw new Error(`Upload rejected (${response.status})`);
+          throw translatableError(msg`Upload rejected (${{ status: response.status }})`);
         }
         const reader = response.body?.getReader();
         if (reader) {
@@ -187,10 +193,6 @@ function uploadBytes(input: {
           reader.releaseLock();
         }
         input.onProgress(1);
-      })
-      .catch((error: unknown) => {
-        if (!input.signal.aborted) input.onTransportFailure();
-        throw error;
       })
       .finally(() => clearTimeout(timer));
   }
