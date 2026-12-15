@@ -176,7 +176,7 @@ export function extractFinalAssistantText(
 const BOT_ENVELOPE_PREFIX =
   /^(?:\[bot_instructions\]\r?\n[\s\S]*?\r?\n\[\/bot_instructions\]\r?\n\r?\n)?(?:\[mentioned_bots:[^\r\n]*\]\r?\n\r?\n)?(?:\[(?:channel_sender|bot_collaboration|bot_room)[^\r\n]*\]\r?\n\r?\n)?(?:\[(?:recent_group_context|quoted_message|room_transcript|room_rules)\]\r?\n[\s\S]*?\r?\n\[\/(?:recent_group_context|quoted_message|room_transcript|room_rules)\]\r?\n\r?\n)*/i;
 
-export function stripBotEnvelopes(rawText: string): string {
+function stripBotEnvelopes(rawText: string): string {
   return rawText.replace(BOT_ENVELOPE_PREFIX, "").trim();
 }
 
