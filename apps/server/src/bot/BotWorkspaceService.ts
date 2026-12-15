@@ -51,12 +51,7 @@ const encodeJsonString = Schema.encodeSync(Schema.fromJsonString(Schema.String))
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
 
-export const BOT_CORE_WORKSPACE_FILES = [
-  "SOUL.md",
-  "IDENTITY.md",
-  "MEMORY.md",
-  "PREFERENCES.md",
-] as const;
+const BOT_CORE_WORKSPACE_FILES = ["SOUL.md", "IDENTITY.md", "MEMORY.md", "PREFERENCES.md"] as const;
 
 const BOT_WORKSPACE_FILE_PATH_PATTERN =
   /^(?:SOUL\.md|IDENTITY\.md|MEMORY\.md|PREFERENCES\.md|topics\/[a-z0-9][a-z0-9-_]{0,63}\.md)$/;
@@ -65,9 +60,9 @@ const CORE_FILE_SET: ReadonlySet<string> = new Set(BOT_CORE_WORKSPACE_FILES);
 
 const MAX_DISPATCHED_MEMORY_ENTRIES = 20;
 const MAX_SESSION_MEMORY_ENTRIES = 5;
-export const BOT_MEMORY_BYTE_BUDGET = 12_000;
+const BOT_MEMORY_BYTE_BUDGET = 12_000;
 /** Keep each appContext entry strictly below Codex's 4,000-byte truncation limit. */
-export const BOT_PROMPT_CONTEXT_ENTRY_MAX_BYTES = 3_900;
+const BOT_PROMPT_CONTEXT_ENTRY_MAX_BYTES = 3_900;
 const BOT_PROMPT_MEMORY_BYTES = 12_000;
 const BOT_PROMPT_FILE_BYTES = 6_000;
 const MEMORY_ARCHIVE_PATH = "topics/memory-archive.md";
@@ -133,7 +128,7 @@ function findUtf8SliceEnd(bytes: Uint8Array, start: number, maxBytes: number): n
   return end;
 }
 
-export function truncateUtf8(content: string, byteBudget: number): string {
+function truncateUtf8(content: string, byteBudget: number): string {
   const bytes = textEncoder.encode(content);
   if (bytes.length <= byteBudget) return content;
   const noticeBytes = textEncoder.encode(TRUNCATED_NOTICE);
