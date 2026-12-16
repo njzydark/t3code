@@ -271,6 +271,8 @@ import {
   useSidebarOutlines,
 } from "./sidebar/SidebarThreadGroup";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
+import { BotSidebarHeader, BotSidebarList, useBotSidebarSearchState } from "./bots/BotSidebarList";
+import { botClients, isBotWorkspaceProject, useSidebarWorkspaceModeStore } from "../state/bots";
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
@@ -1240,10 +1242,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const showRecentSearches = searchFocused && !isSearchingThreads && recentSearches.length > 0;
   const showThreadList = !isSearchingThreads && !showRecentSearches;
   const allThreads = useQuietThreadShells(isSearchingThreads);
-  const threads =
-    excludedEnvironmentIds.size === 0
-      ? allThreads
-      : allThreads.filter((thread) => !excludedEnvironmentIds.has(thread.environmentId));
+  const botWorkspaceKeys = useAtomValue(botClients.aggregated).workspaceProjectKeys;
+  const threads = allThreads.filter(
+    (thread) =>
+      !excludedEnvironmentIds.has(thread.environmentId) &&
+      !isBotWorkspaceProject(thread.environmentId, thread.projectId, botWorkspaceKeys),
+  );
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const listedThreads =
     promotingDraftThreadKeys.length === 0
@@ -3734,10 +3738,32 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     openCommandPalette({ open: "new-thread-in" });
   };
 
+  const workspaceMode = useSidebarWorkspaceModeStore((s) => s.mode);
+  const botSidebarSearch = useBotSidebarSearchState();
   const newThreadShortcutLabel =
     shortcutLabelForCommand(keybindings, "chat.new") ??
     (canReuseCurrentProject ? shortcutLabelForCommand(keybindings, "chat.newLocal") : undefined);
   const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
+  if (workspaceMode === "bot") {
+    return (
+      <SidebarFolderDrop>
+        <SidebarChromeHeader isElectron={isElectron} />
+        <SidebarContent
+          ref={sidebarContentRef}
+          className="min-h-full"
+          fixedHeader={
+            <BotSidebarHeader
+              onSearchQueryChange={botSidebarSearch.setSearchQuery}
+              searchQuery={botSidebarSearch.searchQuery}
+            />
+          }
+        >
+          <BotSidebarList searchQuery={botSidebarSearch.searchQuery} />
+        </SidebarContent>
+        <SidebarChromeFooter isElectron={isElectron} />
+      </SidebarFolderDrop>
+    );
+  }
   return (
     <SidebarFolderDrop>
       <SidebarChromeHeader isElectron={isElectron} />

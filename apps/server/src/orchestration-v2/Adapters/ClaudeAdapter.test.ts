@@ -1,3 +1,4 @@
+import { BotToolkit } from "../../mcp/toolkits/bot/tools.ts";
 // oxlint-disable effecttsgo/node-builtin-import -- workflow fixtures use files and the fake Claude CLI uses Node streams
 import * as NodeEvents from "node:events";
 import * as NodeFS from "node:fs";
@@ -775,6 +776,8 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
     const readOnlyToolNames = [
       ...Object.values(OrchestratorToolkit.tools),
       ...Object.values(ThreadToolkit.tools),
+      // Persistent memory can contain private notes. Only discovery is pre-approved.
+      BotToolkit.tools.t3_bot_list,
       ...Object.values(WorktreeToolkit.tools),
       ...Object.values(ProjectToolkit.tools),
       ...Object.values(EnvironmentToolkit.tools),
@@ -789,6 +792,10 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       .sort();
     // regression: #32022 Claude Plan mode asks before every non-read-only MCP call
     assert.include(readOnlyToolNames, "mcp__t3-code__t3_background_wait");
+    assert.notInclude(
+      ClaudeAdapter.CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS,
+      "mcp__t3-code__t3_bot_memory_read",
+    );
     assert.deepEqual(
       [...ClaudeAdapter.CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS].sort(),
       readOnlyToolNames,

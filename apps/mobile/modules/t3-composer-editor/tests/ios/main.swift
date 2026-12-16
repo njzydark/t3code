@@ -236,6 +236,9 @@ private final class ImmediateImageProvider: NSItemProvider {
   let image: UIImage
   private(set) var loadCount = 0
 
+  // UIKit also advertises HEIC on some hosts. Exercise the UIImage fallback regardless of the host codecs.
+  override var registeredTypeIdentifiers: [String] { [UTType.image.identifier] }
+
   init(image: UIImage) {
     self.image = image
     super.init()

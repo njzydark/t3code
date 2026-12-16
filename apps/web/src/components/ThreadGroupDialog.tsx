@@ -1,3 +1,4 @@
+import { isBotWorkspaceThread } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { randomUUID } from "../lib/utils";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -144,7 +145,10 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () => 
     request.kind === "rename"
       ? (request.group.icon ??
         readThreadShells().find(
-          (thread) => thread.group?.id === request.group.id && thread.group.icon,
+          (thread) =>
+            !isBotWorkspaceThread(thread) &&
+            thread.group?.id === request.group.id &&
+            thread.group.icon,
         )?.group?.icon)
       : undefined,
   );
@@ -169,7 +173,9 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () => 
     const targets =
       request.kind === "add"
         ? pendingThreads
-        : readThreadShells().filter((thread) => thread.group?.id === request.group.id);
+        : readThreadShells().filter(
+            (thread) => !isBotWorkspaceThread(thread) && thread.group?.id === request.group.id,
+          );
     const failed = await setGroups(targets.map((thread) => ({ thread, group: target })));
     if (failed.length === 0) {
       close();

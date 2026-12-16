@@ -1,17 +1,19 @@
+import type { BotAvatarVisualState } from "@t3tools/client-runtime/bot-avatar";
 import { useGT, useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
-import { View } from "react-native";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   threadTitleSnoozes,
   threadTitleActions,
   threadTitleDeadline,
 } from "@t3tools/client-runtime/state/thread-list";
-import { AuthOrchestrationOperateScope, EnvironmentId } from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope, type BotProfile, EnvironmentId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
+import { Pressable, View } from "react-native";
 
+import { AppText as Text } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
 import { serverEnvironment } from "../../state/server";
 import { shellEnvironment } from "../../state/shell";
@@ -28,6 +30,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 
 import { AppBar } from "../../components/ui/AppBar";
 import type { AppBarAction, AppBarMenu, AppBarMenuItem } from "../../components/ui/AppBar.types";
+import { BotAvatar } from "../bots/BotAvatar";
 import {
   useAdaptiveWorkspaceLayout,
   useWorkspacePaneState,
@@ -40,10 +43,18 @@ import {
   type ThreadGitControlsProps,
 } from "./ThreadGitControls";
 
+export interface ThreadHeaderBotInfo {
+  readonly profile: BotProfile;
+  readonly avatarState: BotAvatarVisualState;
+  readonly statusText: string;
+  readonly onOpenDetails: () => void;
+}
+
 export function ThreadHeader(props: {
   readonly thread?: EnvironmentThreadShell;
   readonly title: string;
   readonly subtitle: string;
+  readonly botHeader?: ThreadHeaderBotInfo | null | undefined;
   readonly subtitleAccent?: boolean;
   readonly gitControls: ThreadGitControlsProps;
   readonly activityMenu?: AppBarMenu | null;
@@ -126,6 +137,89 @@ export function ThreadHeader(props: {
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const openInEditor = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });
   const filesVisible = props.inspectorMode === "files" && panes.auxiliaryPaneVisible;
+
+  const botHeader = props.botHeader ?? null;
+  if (botHeader !== null) {
+    const titleWidth = Math.max(120, Math.min(320, panes.contentPaneWidth - 160));
+    const statusColorClass =
+      botHeader.avatarState === "alert"
+        ? "text-warning-foreground"
+        : botHeader.avatarState === "error"
+          ? "text-danger-foreground"
+          : botHeader.avatarState === "thinking" || botHeader.avatarState === "working"
+            ? "text-primary-text"
+            : "text-foreground-muted";
+    const botActions: AppBarAction[] = [
+      {
+        accessibilityLabel: gt`Bot details & actions`,
+        icon: "ellipsis",
+        tintColor: botHeader.avatarState === "alert" ? "#f59e0b" : undefined,
+        onPress: botHeader.onOpenDetails,
+      },
+    ];
+    return (
+      <AppBar
+        title={botHeader.profile.name}
+        titleContent={
+          <Pressable
+            accessibilityHint={gt`Open bot details, tasks, files, and settings`}
+            accessibilityLabel={`${botHeader.profile.name}, ${botHeader.statusText}`}
+            accessibilityRole="button"
+            className="min-h-[44px] flex-row items-center justify-center gap-2 self-center overflow-visible px-1"
+            style={{ maxWidth: titleWidth }}
+            onPress={botHeader.onOpenDetails}
+          >
+            <View className="shrink-0 items-center justify-center overflow-visible">
+              <BotAvatar
+                avatar={botHeader.profile.avatar}
+                size={32}
+                animated={false}
+                state={botHeader.avatarState}
+              />
+            </View>
+            <View className="min-w-0 shrink items-start">
+              <Text
+                className="font-t3-bold text-foreground"
+                numberOfLines={1}
+                style={{ fontSize: 15, lineHeight: 18 }}
+              >
+                {botHeader.profile.name}
+              </Text>
+              <Text
+                className={statusColorClass}
+                numberOfLines={1}
+                style={{ fontSize: 11, lineHeight: 13 }}
+              >
+                {botHeader.statusText}
+              </Text>
+            </View>
+          </Pressable>
+        }
+        optionsVersion={[
+          "bot",
+          titleWidth,
+          botHeader.profile.id,
+          botHeader.profile.name,
+          botHeader.profile.avatar,
+          botHeader.avatarState,
+          botHeader.statusText,
+        ]}
+        onBackToList={goBack}
+        backInSplitView={
+          props.onReturnToThread
+            ? {
+                accessibilityLabel: gt`Return to chat`,
+                icon: "chevron.left",
+                onPress: props.onReturnToThread,
+              }
+            : undefined
+        }
+        actions={botActions}
+        hideBottomBorder
+      />
+    );
+  }
+
   const actions: AppBarAction[] = [];
   if (props.hasThreadCwd) {
     actions.push({

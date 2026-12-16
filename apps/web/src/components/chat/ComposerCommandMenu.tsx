@@ -5,6 +5,8 @@ import {
   type ProviderSkillSourceKind,
 } from "@t3tools/client-runtime/providerSkills";
 import {
+  type BotAvatar as BotAvatarConfig,
+  type BotId,
   type EnvironmentId,
   type EnvironmentMachineKind,
   type ProjectEntry,
@@ -42,6 +44,7 @@ import { Badge } from "../ui/badge";
 import { Command, CommandGroup, CommandItem, CommandList } from "../ui/command";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
+import { BotAvatar } from "../bots/BotAvatar";
 import { PierreEntryIcon } from "./PierreEntryIcon";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ComposerBanner } from "./ComposerBanner";
@@ -99,6 +102,15 @@ export type ComposerCommandItem =
       type: "environment";
       environmentId: EnvironmentId;
       machine: EnvironmentMachineKind;
+      label: string;
+      description: string;
+    }
+  | {
+      id: string;
+      type: "bot";
+      botId: BotId;
+      botName: string;
+      avatar: BotAvatarConfig;
       label: string;
       description: string;
     }
@@ -376,6 +388,15 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
           kind={props.item.machine}
           aria-hidden="true"
           className="size-4 shrink-0 text-secondary-label"
+        />
+      ) : null}
+      {props.item.type === "bot" ? (
+        <BotAvatar
+          avatar={props.item.avatar}
+          className="shrink-0"
+          interactive={false}
+          motion="off"
+          size={16}
         />
       ) : null}
       {props.item.type === "model" ? (

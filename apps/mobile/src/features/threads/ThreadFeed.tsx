@@ -3637,6 +3637,24 @@ function PerfContentMark(props: { readonly probe: PerfProbe; readonly thread: st
   return null;
 }
 
+// LegendList invalidates every mounted row when extraData changes identity. Keep
+// the same token across layout commits, even when the compiler rebuilds the inputs.
+function createFeedExtraData() {
+  let previous: readonly unknown[] | undefined;
+  return (...inputs: readonly unknown[]) => {
+    const last = previous;
+    if (
+      last &&
+      last.length === inputs.length &&
+      inputs.every((value, i) => Object.is(value, last[i]))
+    ) {
+      return last;
+    }
+    previous = inputs;
+    return inputs;
+  };
+}
+
 export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const gt = useGT();
   const locale = useLocale();
@@ -4488,41 +4506,6 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const [setupDetailsThreadId, setSetupDetailsThreadId] = useState<string | null>(null);
   const setupDetailsOpen = setupDetailsThreadId === props.threadId && !!props.worktreeSetup;
   const openSetupDetails = () => setSetupDetailsThreadId(props.threadId);
-  // LegendList caches rows across renderItem changes. Keep their shared inputs current,
-  // including turn completion when the last message arrives before the turn settles.
-  const listAppearanceData = {
-    // Rows hold translated text, so a language switch has to invalidate them.
-    locale,
-    syncing: props.syncing,
-    setupDetailsOpen,
-    disclosureLayout,
-    onCiteAssistantText: props.onCiteAssistantText,
-    formatMessageTime,
-    worktreeSetup: props.worktreeSetup,
-    preparingWorktree: props.preparingWorktree,
-    dispatchingMessageId: props.dispatchingMessageId,
-    canEditPending: props.onEditPendingMessage !== null,
-    unsettledTurnId,
-    copiedRowId,
-    expandedWorkGroups,
-    expandedWorkRows,
-    workRowSizing,
-    screenColor,
-    previewTunnelOff,
-    windowsDrivePaths,
-    resolveImageSource,
-    workspaceRoot: props.workspaceRoot,
-    threadTitle: props.threadTitle,
-    iconSubtleColor,
-    markdownStyles,
-    reviewCommentColors,
-    themeAppearance,
-    userBubbleColor,
-    viewportWidth,
-    contentWidth,
-    skills: props.skills,
-    workflowOpening,
-  };
   const reportHeaderMaterialVisibility = (visible: boolean) => {
     if (headerMaterialVisibleRef.current === visible) {
       return;
@@ -4686,14 +4669,49 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   );
   const gapRowsKey = gapSeamsByRow.size === 0 ? "" : JSON.stringify([...gapSeamsByRow]);
   const historyLoading = props.historyControls?.loading ?? false;
-  const listExtraData = {
-    appearance: listAppearanceData,
+  const [getFeedExtraData] = useState(createFeedExtraData);
+  const listExtraData = getFeedExtraData(
+    // Rows hold translated text, so a language switch has to invalidate them.
+    locale,
+    props.syncing,
+    setupDetailsOpen,
+    disclosureLayout,
+    screenColor,
+    previewTunnelOff,
+    windowsDrivePaths,
+    resolveImageSource,
     pendingFoldMessageId,
-    setupAnchorId: presentedFeed[setupAnchorIndex]?.id,
+    presentedFeed[setupAnchorIndex]?.id,
     setupFoldRowId,
+    props.onCiteAssistantText,
+    props.onEditPendingMessage,
+    props.onUseArtifactTemplate,
+    props.workspaceRoot,
+    props.threadTitle,
+    props.feed,
+    props.latestRun?.status,
+    formatMessageTime,
+    props.worktreeSetup,
+    props.preparingWorktree,
+    props.dispatchingMessageId,
+    // The last message can precede turn completion, which reveals its footer.
+    unsettledTurnId,
+    copiedRowId,
+    expandedWorkGroups,
+    expandedWorkRows,
+    workRowSizing.textSizeKey,
+    iconSubtleColor,
+    markdownStyles,
+    reviewCommentColors,
+    themeAppearance,
+    userBubbleColor,
+    viewportWidth,
+    contentWidth,
+    props.skills,
+    workflowOpening,
     gapRowsKey,
-    gapLoading: gapSeamsByRow.size > 0 && historyLoading,
-  };
+    gapSeamsByRow.size > 0 && historyLoading,
+  );
   const onLoadGap = props.historyControls?.onLoadGap;
   const gapControls = (rowId: string | null) =>
     onLoadGap
@@ -5521,7 +5539,8 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
                 : `message:${entry.message.role}`;
             }}
             getFixedItemSize={getFixedItemSize}
-            drawDistance={500}
+            // Measure the visible Markdown first, then pre-render beyond the viewport.
+            drawDistance={settling ? 0 : 500}
             {...(retainedMediaRowId ? { alwaysRender: { keys: [retainedMediaRowId] } } : {})}
             keyboardShouldPersistTaps="always"
             keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "none"}

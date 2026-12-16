@@ -1,8 +1,11 @@
+import { useAtomValue } from "@effect/atom-react";
 import { useGT, useMessages } from "gt-react-native";
 import { useEffect, useRef } from "react";
 import type { SearchBarCommands } from "react-native-screens";
 
 import { NativeStackScreenOptions } from "../../../native/StackHeader";
+import { mobileWorkspaceModeAtom } from "../../../state/bots";
+import { useBotHomeActions } from "../../bots/useBotHomeActions";
 import { useHardwareKeyboardCommand } from "../../keyboard/hardwareKeyboardCommands";
 import { getConnectionAwareBrandHeaderOptions } from "./brand-header-options";
 import { createWorkspaceListHeaderItems } from "./workspace-list-header-items";
@@ -22,6 +25,8 @@ function SidebarColumnHeader(
   },
 ) {
   const gt = useGT();
+  const workspaceMode = useAtomValue(mobileWorkspaceModeAtom);
+  const botHome = useBotHomeActions(workspaceMode === "bot");
   const m = useMessages();
   const { search, sidebar } = props;
   const searchBarRef = useRef<SearchBarCommands>(null);
@@ -45,53 +50,56 @@ function SidebarColumnHeader(
     return true;
   });
   const items = createWorkspaceListHeaderItems({
-    filter: {
+    menu: botHome?.menu ?? {
       accessibilityLabel: gt`Filter threads`,
       icon: workspaceListFilterIcon(props.filter.customized),
       title: gt`Thread list options`,
       items: props.filter.items,
     },
-    onOpenSettings: props.onOpenSettings,
+    onOpenSettings: botHome ? undefined : props.onOpenSettings,
     resolve: m,
   });
 
   return (
-    <NativeStackScreenOptions
-      optionsVersion={[items, sidebar.width]}
-      options={{
-        ...getConnectionAwareBrandHeaderOptions({
-          headerWidth: sidebar.width,
-          trailingItemCount: items.length,
-          onOpenEnvironments: props.onOpenEnvironments,
-          fallbackTitleStyle: { fontSize: 18, fontWeight: "800" },
-          resolve: m,
-        }),
-        headerSearchBarOptions: {
-          ref: searchBarRef,
-          autoCapitalize: "none",
-          hideNavigationBar: false,
-          hideWhenScrolling: false,
-          obscureBackground: false,
-          placeholder: search.placeholder,
-          placement: "stacked",
-          onFocus: () => search.onActiveChange?.(true),
-          onBlur: () => {
-            if (lastNativeQueryRef.current.trim().length === 0) search.onActiveChange?.(false);
+    <>
+      <NativeStackScreenOptions
+        optionsVersion={[items, sidebar.width]}
+        options={{
+          ...getConnectionAwareBrandHeaderOptions({
+            headerWidth: sidebar.width,
+            trailingItemCount: items.length,
+            onOpenEnvironments: props.onOpenEnvironments,
+            fallbackTitleStyle: { fontSize: 18, fontWeight: "800" },
+            resolve: m,
+          }),
+          headerSearchBarOptions: {
+            ref: searchBarRef,
+            autoCapitalize: "none",
+            hideNavigationBar: false,
+            hideWhenScrolling: false,
+            obscureBackground: false,
+            placeholder: search.placeholder,
+            placement: "stacked",
+            onFocus: () => search.onActiveChange?.(true),
+            onBlur: () => {
+              if (lastNativeQueryRef.current.trim().length === 0) search.onActiveChange?.(false);
+            },
+            onCancelButtonPress: () => {
+              rememberSearch(search.value);
+              lastNativeQueryRef.current = "";
+              search.onChangeText("");
+              search.onActiveChange?.(false);
+            },
+            onChangeText: (event) => {
+              lastNativeQueryRef.current = event.nativeEvent.text;
+              search.onChangeText(event.nativeEvent.text);
+            },
+            onSearchButtonPress: () => rememberSearch(search.value),
           },
-          onCancelButtonPress: () => {
-            rememberSearch(search.value);
-            lastNativeQueryRef.current = "";
-            search.onChangeText("");
-            search.onActiveChange?.(false);
-          },
-          onChangeText: (event) => {
-            lastNativeQueryRef.current = event.nativeEvent.text;
-            search.onChangeText(event.nativeEvent.text);
-          },
-          onSearchButtonPress: () => rememberSearch(search.value),
-        },
-        unstable_headerRightItems: () => items,
-      }}
-    />
+          unstable_headerRightItems: () => items,
+        }}
+      />
+      {botHome?.sheet}
+    </>
   );
 }

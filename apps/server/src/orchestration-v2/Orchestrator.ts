@@ -1,5 +1,6 @@
 import { graphemeSegmenter } from "../utils/graphemePrefix.ts";
 
+import { isBotWorkspaceThread } from "@t3tools/contracts";
 import type {
   OrchestrationV2ThreadLinkMetadata,
   GuestShareId,
@@ -7363,6 +7364,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     // source joins a new one with it. A side chat does not, nor does a fork of a thread that is
     // deleted or listed under another, whose group may be stale. The source's lock is held here.
     const groupsFork =
+      !isBotWorkspaceThread(sourceProjection.thread) &&
       command.sideChat !== true &&
       !sourceDeleted &&
       canShareGroup(sourceProjection.thread) &&

@@ -325,6 +325,38 @@ describe("CodexAdapter runtime policy", () => {
         value: "Filtered to overdue",
       });
       assert.isDefined(withT3.additionalContext?.["t3_code_runtime"]);
+      const withBotAndMcp = yield* CodexAdapter.buildCodexTurnStartParams({
+        nativeThreadId: "native-bot-context",
+        codexInput: [{ type: "text", text: "Run a remote task" }],
+        runtimePolicy: policy,
+        modelSelection,
+        hasT3Mcp: true,
+        isBotThread: true,
+        appContext: [
+          { key: "mcp_app_external_1", text: "External data" },
+          {
+            key: "bot_dispatch_policy_bot:1",
+            text: "<bot_dispatch_policy>Use t3_thread_launch</bot_dispatch_policy>",
+            trust: "application",
+          },
+        ],
+      });
+      assert.deepEqual(withBotAndMcp.additionalContext?.["mcp_app_external_1"], {
+        kind: "untrusted",
+        value: "External data",
+      });
+      assert.deepEqual(withBotAndMcp.additionalContext?.["bot_dispatch_policy_bot:1"], {
+        kind: "application",
+        value: "<bot_dispatch_policy>Use t3_thread_launch</bot_dispatch_policy>",
+      });
+      assert.notInclude(
+        withBotAndMcp.additionalContext?.["t3_code_orchestration_02"]?.value ?? "",
+        "only when the user asks for a new thread",
+      );
+      assert.include(
+        withBotAndMcp.additionalContext?.["t3_code_orchestration_02"]?.value ?? "",
+        "Dispatch & Execution Policy",
+      );
     }),
   );
 });
