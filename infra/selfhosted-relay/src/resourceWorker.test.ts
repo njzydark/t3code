@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Exercise the shipped service worker at its resource-response boundary.
+// oxlint-disable effecttsgo/node-builtin-import -- Exercise the shipped service worker at its resource-response boundary.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeVM from "node:vm";
 import * as NodeWorkerThreads from "node:worker_threads";

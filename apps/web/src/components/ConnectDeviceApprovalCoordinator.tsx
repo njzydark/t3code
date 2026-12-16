@@ -15,10 +15,10 @@ import * as DateTime from "effect/DateTime";
 import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { useEffect, useRef, useState } from "react";
-import { msg, plural, part } from "gt-react";
+import { useMessages, getMessages, msg, plural, part } from "gt-react";
 
 import { readLocalStorageValue, writeLocalStorageValue } from "../hooks/useLocalStorage";
-import { m } from "../i18n/messages";
+
 import { authEnvironment } from "../state/auth";
 import { environmentAtomList, environmentIdsKey } from "../state/environmentAtomList";
 import { useEnvironments } from "../state/environments";
@@ -81,6 +81,7 @@ const ConnectDevicesSeenThrough = Schema.Record(Schema.String, Schema.Number);
  * by hand are already known, so hosts that require approval only move their watermark.
  */
 function NewConnectDeviceToast({ hosts }: { readonly hosts: ReadonlyArray<ManagedHost> }) {
+  const m = useMessages();
   const navigate = useNavigate();
   const access = useAtomValue(
     accessChangesAtom(environmentIdsKey(hosts.map((host) => host.environmentId))),
@@ -125,7 +126,7 @@ function NewConnectDeviceToast({ hosts }: { readonly hosts: ReadonlyArray<Manage
     const [firstHost] = notice.hosts;
     const [firstDevice] = notice.devices;
     if (!firstHost || !firstDevice) return close();
-    const device = describeConnectDeviceClient(firstDevice);
+    const device = describeConnectDeviceClient(firstDevice, m);
     // The watermark is part of the key: Dismiss and Review save the one they were built with.
     // So is the device text: a reconnect can change a known device's details.
     const renderedKey = [
@@ -207,6 +208,7 @@ async function reportFailure(
   title: string,
   action: () => Promise<AtomCommandResult<unknown, unknown>>,
 ): Promise<boolean> {
+  const m = await getMessages();
   const result = await action();
   if (result._tag !== "Failure") return false;
   if (!isAtomCommandInterrupted(result)) {
@@ -229,6 +231,7 @@ function ConnectDeviceRequestToasts({
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
 }) {
+  const m = useMessages();
   const navigate = useNavigate();
   const access = useEnvironmentQuery(authEnvironment.accessChanges({ environmentId, input: null }));
   const approve = useAtomCommand(authEnvironment.approveConnectDevice, { reportFailure: false });
@@ -249,7 +252,7 @@ function ConnectDeviceRequestToasts({
     if (requests === null) return;
     // The server publishes no event when a request expires, so the toast ends itself then.
     const now = Date.now();
-    const live = connectDeviceApprovalRequests(requests).flatMap((entry) => {
+    const live = connectDeviceApprovalRequests(requests, m).flatMap((entry) => {
       const remainingMs = DateTime.toEpochMillis(entry.expiresAt) - now;
       return remainingMs > 0 ? [{ ...entry, remainingMs }] : [];
     });

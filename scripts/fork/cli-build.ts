@@ -1,5 +1,5 @@
 /* oxlint-disable t3code/no-global-process-runtime -- Native packaging runs before the application runtime exists. */
-// @effect-diagnostics nodeBuiltinImport:off -- Native CLI packaging invokes the existing release scripts.
+// oxlint-disable effecttsgo/node-builtin-import -- Native CLI packaging invokes the existing release scripts.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { repoRoot, run, validateVersion, writeProvenance } from "./prepare-build.ts";

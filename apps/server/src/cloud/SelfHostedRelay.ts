@@ -175,6 +175,7 @@ const make = Effect.gen(function* () {
           "Self-hosted relay disconnected; retrying in 3 seconds. Check the relay URL, registration token and host availability.",
         ),
       ),
+      // oxlint-disable-next-line t3code/no-unbounded-retry -- keep the host connected until the relay scope is closed
       Effect.retry(Schedule.spaced("3 seconds")),
     );
   }, Effect.scoped);
