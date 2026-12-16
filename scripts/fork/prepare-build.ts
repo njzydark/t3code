@@ -1,5 +1,5 @@
 /* oxlint-disable t3code/no-global-process-runtime -- Native packaging runs before the application runtime exists. */
-// @effect-diagnostics nodeBuiltinImport:off -- Fork build bootstrap runs before the application runtime.
+// oxlint-disable effecttsgo/node-builtin-import -- Fork build bootstrap runs before the application runtime.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";

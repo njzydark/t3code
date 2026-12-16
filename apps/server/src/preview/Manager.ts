@@ -1,3 +1,4 @@
+import * as Option from "effect/Option";
 import {
   type PreviewCloseInput,
   type PreviewEvent,
@@ -142,9 +143,12 @@ const currentIsoTimestamp = DateTime.now.pipe(Effect.map(DateTime.formatIso));
 /** @public */
 export const make = Effect.gen(function* PreviewManagerMake() {
   const random = yield* SecureRandom.SecureRandom;
-  const { address } = yield* HttpServer.HttpServer;
+  const server = yield* Effect.serviceOption(HttpServer.HttpServer);
+  const address = Option.getOrUndefined(server)?.address;
   const assetOrigin =
-    "port" in address ? `http://${loopbackUrlHostForAddress(address)}:${address.port}` : undefined;
+    address && "port" in address
+      ? `http://${loopbackUrlHostForAddress(address)}:${address.port}`
+      : undefined;
   const serverEpoch = yield* random.uuidV4();
   const stateRef = yield* SynchronizedRef.make<ManagerState>(initialState);
   const eventsPubSub = yield* PubSub.unbounded<PreviewEvent>();
@@ -293,6 +297,8 @@ export const make = Effect.gen(function* PreviewManagerMake() {
                 ...(input.navStatus.download === undefined
                   ? {}
                   : { download: input.navStatus.download }),
+                canGoBack: input.canGoBack,
+                canGoForward: input.canGoForward,
               }
             : {
                 type: "navigated",

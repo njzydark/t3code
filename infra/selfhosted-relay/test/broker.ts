@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Subprocess fixture for the Rust broker interoperability tests.
+// oxlint-disable effecttsgo/node-builtin-import -- Subprocess fixture for the Rust broker interoperability tests.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeReadline from "node:readline";
 import * as NodeURL from "node:url";
