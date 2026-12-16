@@ -284,7 +284,7 @@ const make = Effect.gen(function* () {
   yield* forkParked(reconcile.pipe(Effect.repeat(Schedule.spaced("60 seconds"))));
   yield* forkParked(
     Stream.runForEach(threads.streamDomainEvents, (event) =>
-      available && shouldPublishAgentAwarenessEvent(event)
+      available && shouldPublishAgentAwarenessEvent(event, false)
         ? worker.enqueue(event.threadId)
         : Effect.void,
     ),

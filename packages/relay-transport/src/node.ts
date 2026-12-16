@@ -1,5 +1,5 @@
-// @effect-diagnostics globalTimers:off -- The Node socket adapter owns and clears its connection heartbeat timers.
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- This boundary proxies raw headers and streaming bodies without fetch decompression.
+// oxlint-disable effecttsgo/global-timers -- The Node socket adapter owns and clears its connection heartbeat timers.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- This boundary proxies raw headers and streaming bodies without fetch decompression.
 import * as NodeHttp from "node:http";
 import { WebSocket } from "ws";
 

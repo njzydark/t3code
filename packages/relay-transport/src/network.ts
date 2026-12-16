@@ -1,4 +1,4 @@
-// @effect-diagnostics globalFetch:off -- Application boundary dispatching fetch to the selected transport.
+// oxlint-disable effecttsgo/global-fetch -- Application boundary dispatching fetch to the selected transport.
 import { EncryptedRelayClient, RelayWebSocket } from "./client.ts";
 import type { RelayAddress } from "./protocol.ts";
 

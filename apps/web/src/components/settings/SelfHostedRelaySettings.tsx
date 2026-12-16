@@ -1,5 +1,4 @@
 import { T, msg, useGT, useMessages } from "gt-react";
-import { m } from "~/i18n/messages";
 import { useAtomValue } from "@effect/atom-react";
 import {
   AuthRelayReadScope,
@@ -36,7 +35,10 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
-function failureMessage(result: Parameters<typeof squashAtomCommandFailure>[0]) {
+function failureMessage(
+  m: ReturnType<typeof useMessages>,
+  result: Parameters<typeof squashAtomCommandFailure>[0],
+) {
   const cause = squashAtomCommandFailure(result);
   return cause instanceof Error ? cause.message : m(msg("The relay operation failed."));
 }
@@ -126,7 +128,7 @@ export function SelfHostedRelaySettings({
     if (result._tag === "Success") {
       setToken("");
       setOpen(false);
-    } else setError(failureMessage(result));
+    } else setError(failureMessage(resolveMessage, result));
     setBusy(false);
   };
   const clear = async () => {
@@ -142,7 +144,7 @@ export function SelfHostedRelaySettings({
     if (result._tag === "Success") {
       setToken("");
       setOpen(false);
-    } else setError(failureMessage(result));
+    } else setError(failureMessage(resolveMessage, result));
     setBusy(false);
   };
 
