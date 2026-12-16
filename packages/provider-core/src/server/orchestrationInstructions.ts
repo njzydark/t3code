@@ -5,6 +5,8 @@ import type { McpToolExposureMode } from "./mcpSession.ts";
 export interface T3CodeOrchestrationOptions {
   readonly nativeSubagents?: boolean | undefined;
   readonly isBotThread?: boolean | undefined;
+  readonly themeRouting?: boolean;
+  readonly widgetRouting?: boolean;
 }
 
 // In the evals only an OpenAI model (GPT-6 Luna) edited files when asked to restyle T3 Code, so
@@ -12,10 +14,21 @@ export interface T3CodeOrchestrationOptions {
 const THEME_ROUTING = `- A user who asks by name to restyle T3 Code itself means the app they run: \`t3_theme_read\`, then \`t3_theme_set\`. One who says they are working on T3 Code's source, or on a project's own styles, wants a file edit.
 `;
 
+// Without it Haiku wrote WidgetKit code into an empty project. Only servers with the
+// `home_widgets` feature flag serve `t3_widget_set`, so only they carry it.
+const WIDGET_ROUTING = `- A widget for the user's own phone Home Screen: \`t3_widget_set\`, never widget code. Code only for a widget their project's app ships.
+`;
+
 // Codex truncates entries over 4,000 bytes; keep each section self-contained and below that limit.
 export const t3CodeOrchestrationSections = (
   options: boolean | T3CodeOrchestrationOptions = true,
-  { themeRouting = false }: { readonly themeRouting?: boolean } = {},
+  {
+    themeRouting = false,
+    widgetRouting = false,
+  }: Pick<T3CodeOrchestrationOptions, "themeRouting" | "widgetRouting"> = typeof options ===
+  "boolean"
+    ? {}
+    : options,
 ): ReadonlyArray<string> => {
   const nativeSubagents =
     typeof options === "boolean" ? options : (options.nativeSubagents ?? true);
@@ -49,7 +62,7 @@ ${
 - In your reply, mention a thread by its \`link\`, verbatim, never a plain title or bare id.
 - A login, token, PIN, pairing code or sudo password only the user can give: call \`request_secret\`, not a chat ask or a handoff. Not for access you have. Sudo: if \`sudo -n <cmd>\` needs a password, use \`delivery: "file"\` and run \`sudo -S -p '' <cmd> < "$file"\`; the password takes stdin, so give other input as a file argument. Asked only to schedule: \`schedule_task\` without running its prompt.
 - Adding or changing an MCP server for T3 Code's agents: \`t3_mcp_server_update\`, never settings.json.
-${themeRouting ? THEME_ROUTING : ""}- ${
+${widgetRouting ? WIDGET_ROUTING : ""}${themeRouting ? THEME_ROUTING : ""}- ${
       // Leading with the tool makes a harness that reads its description peek at T3's theme before a project edit.
       themeRouting
         ? `Asked by name to change what T3 Code's own sidebar thread rows show: \`t3_theme_set\` does that too`
@@ -63,9 +76,7 @@ ${themeRouting ? THEME_ROUTING : ""}- ${
   ];
 };
 
-export const t3CodeOrchestrationInstructions = (
-  options: boolean | T3CodeOrchestrationOptions = true,
-): string => `
+export const t3CodeOrchestrationInstructions = (options: T3CodeOrchestrationOptions = {}) => `
 
 ${t3CodeOrchestrationSections(options).join("\n\n")}
 `;

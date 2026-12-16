@@ -7241,8 +7241,6 @@
     ["host"],
     ", a different machine. Add it as its own environment instead."
   ],
-  "6617389cf73f6aab": "Update this client and the remote T3 Code before connecting.",
-  "5c31e4dd26561ecd": "The connection request was denied or expired. Start Connect again.",
   "9e0bfb0117e752dd": "The environment URL is invalid.",
   "78b74c9039fcde9a": "Only saved bearer environments can be edited.",
   "3aebd53b885b54da": "The saved bearer credential is unavailable.",
@@ -7268,7 +7266,6 @@
   "dbd54874f8c4c135": "The route order must list every saved route once.",
   "35ae3cbd471897be": ["Connection profile ", ["connectionId"], " is not a bearer connection."],
   "da5aa1c1c5cb3638": ["Connection profile ", ["connectionId"], " is not an SSH connection."],
-  "9fc778a80f86bacb": "Self-hosted relay",
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "Remote link",
   "8e52844c1ee827e5": [["host"], " connection failed unexpectedly."],
@@ -11068,25 +11065,6 @@
   "db1e3734340dd332": "Could not save pull request routing permission",
   "f7b7925a1f069786": "Try again before leaving this screen.",
   "126e9cbfa92cec84": "Choose environments you trust to share PR data and use each other's source control access. Enable both environments. This applies only to this client.",
-  "8668eeffe8bbcc8d": [
-    "Waiting for approval on ",
-    ["host"],
-    ". Compare code ",
-    ["code"],
-    " on both devices."
-  ],
-  "349dcf1a87c80a62": "Could not connect. Check that both machines are online and running the latest T3 Code.",
-  "3bbc3c691f96630b": [
-    ["device"],
-    " wants to connect to ",
-    ["environment"],
-    " through ",
-    ["product"],
-    ". It shows code ",
-    ["code"],
-    ". Approve it only if that code matches. Requested access: ",
-    ["scopes"]
-  ],
   "98ea6718b81be04d": ["Permissions have changed for ", ["environment"]],
   "84e3d9146dd3e79f": "This connection still uses the old permissions, so some actions may no longer be available. Pair again using a new link with the permissions you need.",
   "c3aeaa45820bf6e8": "Got it",
@@ -11800,36 +11778,6 @@
   "2c5bf0d0534bc852": "Could not load diff. Select the file to retry.",
   "8787cd7cbc42d9c9": "Select a diff",
   "96e7eff0afd7ffac": "Refresh current diff",
-  "3537c92321fc1d02": "Self-hosted notifications unavailable",
-  "1ff75f86be09107d": "Check notification permissions, the Relay's APNs configuration, and this app's signing identity.",
-  "311a9a9e3d4d7351": "Self-hosted Relay",
-  "7bc5c73f4d66d2eb": "Push service",
-  "84f95dfe0fdcda04": "Allow notifications on this device",
-  "661ce26086834d17": "Use self-hosted push",
-  "aa630b26ad6b77fd": "Requires push to be enabled on your Relay with credentials matching this app. Independent of T3 Connect.",
-  "c2fda086c2635849": "Self-hosted Live Activities",
-  "140b9aeb38683f23": "iOS device",
-  "d5816760a67065e1": "Could not update device access.",
-  "a353886ba6693ab7": "Authorized clients",
-  "e2018a22d993d882": [
-    ["device"],
-    " wants to connect through ",
-    ["product"],
-    ". Approve only if it shows code ",
-    ["code"],
-    "."
-  ],
-  "74c6c079ba74fbe6": ["Requested access: ", ["scopes"]],
-  "2c4d1c1fb464b355": ["Waiting for approval · ", ["code"]],
-  "c19584a0d9d093de": ["Requested ", ["date"]],
-  "94ae9a4ba12d1397": "Automatically approved",
-  "b2bceaead05dc93b": "Manually approved",
-  "327d060c2cf9c51c": "Pairing link",
-  "c4955b010c0c6a0a": "Disconnected",
-  "c3634a39f8c033a6": "Revoke",
-  "9cadf972da80c2d7": ["Revoke ", ["name"], "?"],
-  "c1319e794bcbb385": "This client will lose access to this host.",
-  "e638c560cb338127": "No authorized clients.",
   "9c239cd8bbce4799": "Account name",
   "58e26374ba52ebca": [["provider"], " config folder"],
   "2ba0f280f63fb82d": ["Search ", ["provider"], " models"],
@@ -11866,24 +11814,6 @@
   "fb3e47fd490abb12": "Clear thread search",
   "73c444d8a301d049": "Open a scheduled task form first.",
   "82d19e72f239570e": "No matching threads",
-  "e82f00984fb15291": "Could not save device approval settings.",
-  "e628a179b38acc31": "Automatically approve new devices?",
-  "f1b0c3d76b56a5bf": "Hosts with the same registration token can grant file, command, and client-management access without confirmation. A stolen token or compromised peer can authorize devices.",
-  "078c777faaaa614c": "Enable automatic approval",
-  "2c0f0aa52285c4c0": "MCP client",
-  "9acee6be392be755": "Could not create MCP token.",
-  "324f2f5626db5728": "Automatically approve new devices",
-  "5a6b44b34c988fe3": "Update this host to manage device approvals.",
-  "d081e86d983b5814": "Automatic device approval is on. Hosts with the same registration token can authorize devices without confirmation.",
-  "df0aa60989e53af0": "New devices require approval. Existing clients retain access; revoke them in Authorized clients.",
-  "6d224f96dfb9d8b7": "This affects new requests only. Pending requests still require manual approval.",
-  "47fe7f308d5c6c26": "MCP token",
-  "bd86235312ffc8ed": "Connect an outside agent using a URL and token. Revoke access under Authorized clients.",
-  "4ba7a140f8a77036": "Choose what the agent may do. The token is shown only once.",
-  "e1fef0da34f6ea99": ["Expires: ", ["date"]],
-  "9dbbdb02023a5ee2": "Copy URL and token",
-  "3191a2717a59fdb5": "Could not copy MCP token.",
-  "23670db7bbe1323a": "Create token",
   "bff2cac3aec08574": "Downloading…",
   "e53efea34895f488": "Update ready",
   "e0f68c2e11d6a0a1": "Restarting…",
@@ -13606,6 +13536,7 @@
   "afbadb4e8f9cf280": "Finish signing in on OpenRouter, then come back here.",
   "394673f8222519ae": "or paste an API key",
   "e26f668651d90a25": "Could not load speech models. Check the environment connection and speech server setup.",
+  "929573e3cfc82ae9": "Only one model can be downloaded or changed at a time. Wait for the current one to finish, then try again.",
   "d36051f565e7adbe": "Could not download the model. Check the environment’s connection and disk space.",
   "0a75e07822f0a9dc": "Could not change the model. Try again.",
   "60558c23fb38674e": [
@@ -14144,6 +14075,180 @@
       }
     ]
   ],
+  "5743338afcf5b9ca": "Ask an agent in T3 Code to make a widget",
+  "16c8e9fab922a117": "This widget was deleted",
+  "78ec8705c8d14b46": "Updated {time}",
+  "90edb9eecfedfd91": "Home Screen widgets",
+  "ae51556a21bc11d2": "Ask an agent for a widget, such as “a widget with my open PRs”. Then add the T3 Code widget to your Home Screen and pick it.",
+  "c543325e531ea56f": "The connection dropped before the widgets loaded.",
+  "4d7489f5c0d58939": "This environment's server does not support Home Screen widgets yet.",
+  "1a6d5148c6afc7b2": "Loading widgets…",
+  "ddec2a75ea2105f3": "No widgets yet.",
+  "872dfeaefa15511e": "Delete widget?",
+  "d0851f9b44862d3e": "Could not delete widget",
+  "e4d992a3791defa9": "widget",
+  "b4ed5e8267765416": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Set a Home Screen widget ", ["count"], " time"],
+        "other": ["Set Home Screen widgets ", ["count"], " times"]
+      }
+    ]
+  ],
+  "47aa325158f38dbc": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to set a Home Screen widget ", ["count"], " time"],
+        "other": ["Tried to set Home Screen widgets ", ["count"], " times"]
+      }
+    ]
+  ],
+  "b987a78de71290c0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Listed Home Screen widgets ", ["count"], " time"],
+        "other": ["Listed Home Screen widgets ", ["count"], " times"]
+      }
+    ]
+  ],
+  "a08fea400d088350": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to list Home Screen widgets ", ["count"], " time"],
+        "other": ["Tried to list Home Screen widgets ", ["count"], " times"]
+      }
+    ]
+  ],
+  "08021c171417a26b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Deleted a Home Screen widget ", ["count"], " time"],
+        "other": ["Deleted Home Screen widgets ", ["count"], " times"]
+      }
+    ]
+  ],
+  "e80093ecda79faa5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to delete a Home Screen widget ", ["count"], " time"],
+        "other": ["Tried to delete Home Screen widgets ", ["count"], " times"]
+      }
+    ]
+  ],
+  "c2b9464a71145c2c": "Choose a widget",
+  "25bccb6a4e3571f5": "That thread didn't load. Check that its environment is connected.",
+  "159da61a487ae4d0": ["Sent to ", ["title"], "."],
+  "200b4b8a0e780bff": "That project didn't load. Check that its environment is connected.",
+  "bde35a67a94a3e42": [
+    "Saved a chat in ",
+    ["project"],
+    ". It starts when the environment connects."
+  ],
+  "6310de4b0aa9e385": ["Started a chat in ", ["project"], "."],
+  "af14d98ea14638ce": ["Started ", ["title"], "."],
+  "96443cf98fb8d972": "T3 Code couldn't do that.",
+  "d1ff4e050cceab22": "That took too long, so T3 Code didn't do it. Try again.",
+  "62fbb03140bb2a52": "T3 Code couldn't read the project's branches. Try again.",
+  "f4b11cba3f95acdb": "Home Screen widget",
+  "3de27c47288a73e8": "Loading widget…",
+  "79660b93d914e497": "This widget was deleted.",
+  "c9dfe145a351c5d0": "Home Screen widget",
+  "2c8c9a369371dbc7": "Home Screen widgets aren't supported in this app.",
+  "6759f4c70136add9": "Add to Home Screen",
+  "24efeff49e81ac53": [
+    "Touch and hold an empty spot on your Home Screen, tap Edit, then Add Widget. Search for T3 Code and add Custom Widget. Then touch and hold it, tap Edit Widget, and choose “",
+    ["title"],
+    "”."
+  ],
+  "4db0f99622091c2c": "This widget couldn't load. Check that its environment is connected.",
+  "443675ffe9650859": [
+    "Touch and hold an empty spot on your Home Screen, tap Widgets, and add Custom Widget from T3 Code. Then choose “",
+    ["title"],
+    "”."
+  ],
+  "1d39176684bf17b3": "Couldn't insert skill instructions. Choose a complete, readable local skill file.",
+  "184a922d82984a2b": "These skill instructions would make the message too long to send. Shorten the draft or choose a shorter skill.",
+  "6617389cf73f6aab": "Update this client and the remote T3 Code before connecting.",
+  "5c31e4dd26561ecd": "The connection request was denied or expired. Start Connect again.",
+  "9fc778a80f86bacb": "Self-hosted relay",
+  "8668eeffe8bbcc8d": [
+    "Waiting for approval on ",
+    ["host"],
+    ". Compare code ",
+    ["code"],
+    " on both devices."
+  ],
+  "349dcf1a87c80a62": "Could not connect. Check that both machines are online and running the latest T3 Code.",
+  "3bbc3c691f96630b": [
+    ["device"],
+    " wants to connect to ",
+    ["environment"],
+    " through ",
+    ["product"],
+    ". It shows code ",
+    ["code"],
+    ". Approve it only if that code matches. Requested access: ",
+    ["scopes"]
+  ],
+  "3537c92321fc1d02": "Self-hosted notifications unavailable",
+  "1ff75f86be09107d": "Check notification permissions, the Relay's APNs configuration, and this app's signing identity.",
+  "311a9a9e3d4d7351": "Self-hosted Relay",
+  "7bc5c73f4d66d2eb": "Push service",
+  "84f95dfe0fdcda04": "Allow notifications on this device",
+  "661ce26086834d17": "Use self-hosted push",
+  "aa630b26ad6b77fd": "Requires push to be enabled on your Relay with credentials matching this app. Independent of T3 Connect.",
+  "c2fda086c2635849": "Self-hosted Live Activities",
+  "140b9aeb38683f23": "iOS device",
+  "d5816760a67065e1": "Could not update device access.",
+  "a353886ba6693ab7": "Authorized clients",
+  "e2018a22d993d882": [
+    ["device"],
+    " wants to connect through ",
+    ["product"],
+    ". Approve only if it shows code ",
+    ["code"],
+    "."
+  ],
+  "74c6c079ba74fbe6": ["Requested access: ", ["scopes"]],
+  "2c4d1c1fb464b355": ["Waiting for approval · ", ["code"]],
+  "c19584a0d9d093de": ["Requested ", ["date"]],
+  "94ae9a4ba12d1397": "Automatically approved",
+  "b2bceaead05dc93b": "Manually approved",
+  "327d060c2cf9c51c": "Pairing link",
+  "c4955b010c0c6a0a": "Disconnected",
+  "9cadf972da80c2d7": ["Revoke ", ["name"], "?"],
+  "c1319e794bcbb385": "This client will lose access to this host.",
+  "e638c560cb338127": "No authorized clients.",
+  "e82f00984fb15291": "Could not save device approval settings.",
+  "e628a179b38acc31": "Automatically approve new devices?",
+  "f1b0c3d76b56a5bf": "Hosts with the same registration token can grant file, command, and client-management access without confirmation. A stolen token or compromised peer can authorize devices.",
+  "078c777faaaa614c": "Enable automatic approval",
+  "2c0f0aa52285c4c0": "MCP client",
+  "9acee6be392be755": "Could not create MCP token.",
+  "324f2f5626db5728": "Automatically approve new devices",
+  "5a6b44b34c988fe3": "Update this host to manage device approvals.",
+  "d081e86d983b5814": "Automatic device approval is on. Hosts with the same registration token can authorize devices without confirmation.",
+  "df0aa60989e53af0": "New devices require approval. Existing clients retain access; revoke them in Authorized clients.",
+  "6d224f96dfb9d8b7": "This affects new requests only. Pending requests still require manual approval.",
+  "47fe7f308d5c6c26": "MCP token",
+  "bd86235312ffc8ed": "Connect an outside agent using a URL and token. Revoke access under Authorized clients.",
+  "4ba7a140f8a77036": "Choose what the agent may do. The token is shown only once.",
+  "e1fef0da34f6ea99": ["Expires: ", ["date"]],
+  "9dbbdb02023a5ee2": "Copy URL and token",
+  "3191a2717a59fdb5": "Could not copy MCP token.",
+  "23670db7bbe1323a": "Create token",
   "1965e4a5e94432e2": "Bots & channels",
   "d7ffdb5802166a68": "Connect an environment to configure bots and Feishu channels.",
   "ab4347886f19c4cf": "Could not open bot chat",

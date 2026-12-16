@@ -2917,7 +2917,7 @@
   "330452831840724c": "Между окружениями",
   "3a974b8cdd5bd597": "Auto-settle defaults differ",
   "5c596848e31e0797": "Применить настройки авторазбора по умолчанию",
-  "c3634a39f8c033a6": "Отозвать",
+  "c3634a39f8c033a6": "Revoke",
   "fffe0c4762768026": "Сбросить все",
   "87fb3f6be3f8e816": ["Отозвать разрешение для ", ["tool"]],
   "e2c145d54ad3df58": "Удалять авторство агентов при слиянии",
@@ -8060,8 +8060,6 @@
     ["host"],
     ", другому компьютеру. Добавьте его как отдельное окружение."
   ],
-  "6617389cf73f6aab": "Перед подключением обновите этот клиент и удалённый T3 Code.",
-  "5c31e4dd26561ecd": "The connection request was denied or expired. Start Connect again.",
   "9e0bfb0117e752dd": "URL окружения недействителен.",
   "78b74c9039fcde9a": "Изменять можно только сохранённые окружения с bearer-токеном.",
   "3aebd53b885b54da": "Сохранённые bearer-учётные данные недоступны.",
@@ -8091,7 +8089,6 @@
     " не является bearer-подключением."
   ],
   "da5aa1c1c5cb3638": ["Профиль подключения ", ["connectionId"], " не является SSH-подключением."],
-  "9fc778a80f86bacb": "Self-hosted relay",
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "Удалённая ссылка",
   "8e52844c1ee827e5": ["Неожиданная ошибка подключения к ", ["host"], "."],
@@ -12077,25 +12074,6 @@
   "db1e3734340dd332": "Не удалось сохранить разрешение маршрутизации пул-реквестов",
   "f7b7925a1f069786": "Попробуйте ещё раз, прежде чем уходить с этого экрана.",
   "126e9cbfa92cec84": "Выберите доверенные окружения, которые делятся данными PR и используют доступ друг друга к контролю версий. Включите оба окружения. Действует только для этого клиента.",
-  "8668eeffe8bbcc8d": [
-    "Waiting for approval on ",
-    ["host"],
-    ". Compare code ",
-    ["code"],
-    " on both devices."
-  ],
-  "349dcf1a87c80a62": "Не удалось подключиться. Убедитесь, что обе машины в сети и используют последнюю версию T3 Code.",
-  "3bbc3c691f96630b": [
-    ["device"],
-    " wants to connect to ",
-    ["environment"],
-    " through ",
-    ["product"],
-    ". It shows code ",
-    ["code"],
-    ". Approve it only if that code matches. Requested access: ",
-    ["scopes"]
-  ],
   "98ea6718b81be04d": ["Разрешения для ", ["environment"], " изменились"],
   "84e3d9146dd3e79f": "Это подключение всё ещё использует старые разрешения, поэтому некоторые действия могут быть недоступны. Выполните сопряжение заново по новой ссылке с нужными разрешениями.",
   "c3aeaa45820bf6e8": "Понятно",
@@ -12765,36 +12743,6 @@
   "2c5bf0d0534bc852": "Не удалось загрузить дифф. Выберите файл, чтобы повторить.",
   "8787cd7cbc42d9c9": "Выберите дифф",
   "96e7eff0afd7ffac": "Обновить текущий дифф",
-  "3537c92321fc1d02": "Self-hosted notifications unavailable",
-  "1ff75f86be09107d": "Check notification permissions, the Relay's APNs configuration, and this app's signing identity.",
-  "311a9a9e3d4d7351": "Self-hosted Relay",
-  "7bc5c73f4d66d2eb": "Push service",
-  "84f95dfe0fdcda04": "Allow notifications on this device",
-  "661ce26086834d17": "Use self-hosted push",
-  "aa630b26ad6b77fd": "Requires push to be enabled on your Relay with credentials matching this app. Independent of T3 Connect.",
-  "c2fda086c2635849": "Self-hosted Live Activities",
-  "140b9aeb38683f23": "iOS device",
-  "d5816760a67065e1": "Could not update device access.",
-  "a353886ba6693ab7": "Authorized clients",
-  "e2018a22d993d882": [
-    ["device"],
-    " wants to connect through ",
-    ["product"],
-    ". Approve only if it shows code ",
-    ["code"],
-    "."
-  ],
-  "74c6c079ba74fbe6": ["Requested access: ", ["scopes"]],
-  "2c4d1c1fb464b355": ["Waiting for approval · ", ["code"]],
-  "c19584a0d9d093de": ["Requested ", ["date"]],
-  "94ae9a4ba12d1397": "Automatically approved",
-  "b2bceaead05dc93b": "Manually approved",
-  "327d060c2cf9c51c": "Pairing link",
-  "c4955b010c0c6a0a": "Disconnected",
-  "c3634a39f8c033a6": "Revoke",
-  "9cadf972da80c2d7": ["Revoke ", ["name"], "?"],
-  "c1319e794bcbb385": "This client will lose access to this host.",
-  "e638c560cb338127": "No authorized clients.",
   "9c239cd8bbce4799": "Название аккаунта",
   "58e26374ba52ebca": ["Папка конфигурации ", ["provider"]],
   "2ba0f280f63fb82d": ["Поиск моделей ", ["provider"]],
@@ -12831,24 +12779,6 @@
   "fb3e47fd490abb12": "Очистить поиск тредов",
   "73c444d8a301d049": "Сначала откройте форму запланированной задачи.",
   "82d19e72f239570e": "Нет подходящих тредов",
-  "e82f00984fb15291": "Could not save device approval settings.",
-  "e628a179b38acc31": "Automatically approve new devices?",
-  "f1b0c3d76b56a5bf": "Hosts with the same registration token can grant file, command, and client-management access without confirmation. A stolen token or compromised peer can authorize devices.",
-  "078c777faaaa614c": "Enable automatic approval",
-  "2c0f0aa52285c4c0": "Клиент MCP",
-  "9acee6be392be755": "Не удалось создать токен MCP.",
-  "324f2f5626db5728": "Automatically approve new devices",
-  "5a6b44b34c988fe3": "Update this host to manage device approvals.",
-  "d081e86d983b5814": "Automatic device approval is on. Hosts with the same registration token can authorize devices without confirmation.",
-  "df0aa60989e53af0": "New devices require approval. Existing clients retain access; revoke them in Authorized clients.",
-  "6d224f96dfb9d8b7": "This affects new requests only. Pending requests still require manual approval.",
-  "47fe7f308d5c6c26": "Токен MCP",
-  "bd86235312ffc8ed": "Подключите внешнего агента с помощью URL и токена. Отозвать доступ можно в разделе авторизованных клиентов.",
-  "4ba7a140f8a77036": "Выберите права агента. Токен будет показан только один раз.",
-  "e1fef0da34f6ea99": ["Expires: ", ["date"]],
-  "9dbbdb02023a5ee2": "Скопировать URL и токен",
-  "3191a2717a59fdb5": "Не удалось скопировать токен MCP.",
-  "23670db7bbe1323a": "Создать токен",
   "bff2cac3aec08574": "Загрузка…",
   "e53efea34895f488": "Обновление готово",
   "e0f68c2e11d6a0a1": "Перезапуск…",
@@ -14652,6 +14582,7 @@
   "afbadb4e8f9cf280": "Завершите вход в OpenRouter и вернитесь сюда.",
   "394673f8222519ae": "или вставьте ключ API",
   "e26f668651d90a25": "Не удалось загрузить речевые модели. Проверьте подключение к окружению и настройку речевого сервера.",
+  "929573e3cfc82ae9": "Одновременно можно скачивать или изменять только одну модель. Дождитесь завершения текущей операции и повторите попытку.",
   "d36051f565e7adbe": "Не удалось скачать модель. Проверьте подключение и свободное место в окружении.",
   "0a75e07822f0a9dc": "Не удалось изменить модель. Попробуйте ещё раз.",
   "60558c23fb38674e": [
@@ -15236,6 +15167,192 @@
       }
     ]
   ],
+  "5743338afcf5b9ca": "Попросите агента в T3 Code сделать виджет",
+  "16c8e9fab922a117": "Этот виджет удалён",
+  "78ec8705c8d14b46": "Обновлено {time}",
+  "90edb9eecfedfd91": "Виджеты экрана «Домой»",
+  "ae51556a21bc11d2": "Попросите агента сделать виджет, например «виджет с моими открытыми PR». Затем добавьте виджет T3 Code на экран «Домой» и выберите его.",
+  "c543325e531ea56f": "Соединение прервалось до загрузки виджетов.",
+  "4d7489f5c0d58939": "Сервер этого окружения пока не поддерживает виджеты экрана «Домой».",
+  "1a6d5148c6afc7b2": "Загрузка виджетов…",
+  "ddec2a75ea2105f3": "Виджетов пока нет.",
+  "872dfeaefa15511e": "Удалить виджет?",
+  "d0851f9b44862d3e": "Не удалось удалить виджет",
+  "e4d992a3791defa9": "виджет",
+  "b4ed5e8267765416": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Виджеты экрана «Домой» заданы ", ["count"], " раза"],
+        "many": ["Виджеты экрана «Домой» заданы ", ["count"], " раз"],
+        "one": ["Виджет экрана «Домой» задан ", ["count"], " раз"],
+        "other": ["Виджеты экрана «Домой» заданы ", ["count"], " раза"]
+      }
+    ]
+  ],
+  "47aa325158f38dbc": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Попытка задать виджеты экрана «Домой»: ", ["count"], " раза"],
+        "many": ["Попытка задать виджеты экрана «Домой»: ", ["count"], " раз"],
+        "one": ["Попытка задать виджет экрана «Домой»: ", ["count"], " раз"],
+        "other": ["Попытка задать виджеты экрана «Домой»: ", ["count"], " раза"]
+      }
+    ]
+  ],
+  "b987a78de71290c0": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Список виджетов экрана «Домой» получен ", ["count"], " раза"],
+        "many": ["Список виджетов экрана «Домой» получен ", ["count"], " раз"],
+        "one": ["Список виджетов экрана «Домой» получен ", ["count"], " раз"],
+        "other": ["Список виджетов экрана «Домой» получен ", ["count"], " раза"]
+      }
+    ]
+  ],
+  "a08fea400d088350": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Попытка получить список виджетов экрана «Домой»: ", ["count"], " раза"],
+        "many": ["Попытка получить список виджетов экрана «Домой»: ", ["count"], " раз"],
+        "one": ["Попытка получить список виджетов экрана «Домой»: ", ["count"], " раз"],
+        "other": ["Попытка получить список виджетов экрана «Домой»: ", ["count"], " раза"]
+      }
+    ]
+  ],
+  "08021c171417a26b": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Виджеты экрана «Домой» удалены ", ["count"], " раза"],
+        "many": ["Виджеты экрана «Домой» удалены ", ["count"], " раз"],
+        "one": ["Виджет экрана «Домой» удалён ", ["count"], " раз"],
+        "other": ["Виджеты экрана «Домой» удалены ", ["count"], " раза"]
+      }
+    ]
+  ],
+  "e80093ecda79faa5": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Попытка удалить виджеты экрана «Домой»: ", ["count"], " раза"],
+        "many": ["Попытка удалить виджеты экрана «Домой»: ", ["count"], " раз"],
+        "one": ["Попытка удалить виджет экрана «Домой»: ", ["count"], " раз"],
+        "other": ["Попытка удалить виджеты экрана «Домой»: ", ["count"], " раза"]
+      }
+    ]
+  ],
+  "c2b9464a71145c2c": "Выберите виджет",
+  "25bccb6a4e3571f5": "Не удалось загрузить этот тред. Проверьте, что его окружение подключено.",
+  "159da61a487ae4d0": ["Отправлено в «", ["title"], "»."],
+  "200b4b8a0e780bff": "Не удалось загрузить этот проект. Проверьте, что его окружение подключено.",
+  "bde35a67a94a3e42": [
+    "Чат сохранён в «",
+    ["project"],
+    "». Он начнётся, когда окружение подключится."
+  ],
+  "6310de4b0aa9e385": ["Чат начат в «", ["project"], "»."],
+  "af14d98ea14638ce": ["Запущено: ", ["title"], "."],
+  "96443cf98fb8d972": "T3 Code не смог это сделать.",
+  "d1ff4e050cceab22": "Это заняло слишком много времени, поэтому T3 Code не выполнил действие. Попробуйте ещё раз.",
+  "62fbb03140bb2a52": "T3 Code не удалось прочитать ветки проекта. Попробуйте ещё раз.",
+  "f4b11cba3f95acdb": "Виджет экрана «Домой»",
+  "3de27c47288a73e8": "Загрузка виджета…",
+  "79660b93d914e497": "Этот виджет удалён.",
+  "c9dfe145a351c5d0": "Виджет экрана «Домой»",
+  "2c8c9a369371dbc7": "Виджеты экрана «Домой» не поддерживаются в этом приложении.",
+  "6759f4c70136add9": "Добавить на экран «Домой»",
+  "24efeff49e81ac53": [
+    "Нажмите и удерживайте пустое место на экране «Домой», нажмите «Изменить», затем «Добавить виджет». Найдите T3 Code и добавьте Custom Widget. Затем нажмите и удерживайте его, нажмите «Изменить виджет» и выберите «",
+    ["title"],
+    "»."
+  ],
+  "4db0f99622091c2c": "Не удалось загрузить этот виджет. Проверьте, что его окружение подключено.",
+  "443675ffe9650859": [
+    "Нажмите и удерживайте пустое место на главном экране, нажмите «Виджеты» и добавьте Custom Widget из T3 Code. Затем выберите «",
+    ["title"],
+    "»."
+  ],
+  "1d39176684bf17b3": "Не удалось вставить инструкции навыка. Выберите полный локальный файл навыка, доступный для чтения.",
+  "184a922d82984a2b": "С этими инструкциями навыка сообщение станет слишком длинным для отправки. Сократите черновик или выберите навык покороче.",
+  "6617389cf73f6aab": "Перед подключением обновите этот клиент и удалённый T3 Code.",
+  "5c31e4dd26561ecd": "The connection request was denied or expired. Start Connect again.",
+  "9fc778a80f86bacb": "Self-hosted relay",
+  "8668eeffe8bbcc8d": [
+    "Waiting for approval on ",
+    ["host"],
+    ". Compare code ",
+    ["code"],
+    " on both devices."
+  ],
+  "349dcf1a87c80a62": "Не удалось подключиться. Убедитесь, что обе машины в сети и используют последнюю версию T3 Code.",
+  "3bbc3c691f96630b": [
+    ["device"],
+    " wants to connect to ",
+    ["environment"],
+    " through ",
+    ["product"],
+    ". It shows code ",
+    ["code"],
+    ". Approve it only if that code matches. Requested access: ",
+    ["scopes"]
+  ],
+  "3537c92321fc1d02": "Self-hosted notifications unavailable",
+  "1ff75f86be09107d": "Check notification permissions, the Relay's APNs configuration, and this app's signing identity.",
+  "311a9a9e3d4d7351": "Self-hosted Relay",
+  "7bc5c73f4d66d2eb": "Push service",
+  "84f95dfe0fdcda04": "Allow notifications on this device",
+  "661ce26086834d17": "Use self-hosted push",
+  "aa630b26ad6b77fd": "Requires push to be enabled on your Relay with credentials matching this app. Independent of T3 Connect.",
+  "c2fda086c2635849": "Self-hosted Live Activities",
+  "140b9aeb38683f23": "iOS device",
+  "d5816760a67065e1": "Could not update device access.",
+  "a353886ba6693ab7": "Authorized clients",
+  "e2018a22d993d882": [
+    ["device"],
+    " wants to connect through ",
+    ["product"],
+    ". Approve only if it shows code ",
+    ["code"],
+    "."
+  ],
+  "74c6c079ba74fbe6": ["Requested access: ", ["scopes"]],
+  "2c4d1c1fb464b355": ["Waiting for approval · ", ["code"]],
+  "c19584a0d9d093de": ["Requested ", ["date"]],
+  "94ae9a4ba12d1397": "Automatically approved",
+  "b2bceaead05dc93b": "Manually approved",
+  "327d060c2cf9c51c": "Pairing link",
+  "c4955b010c0c6a0a": "Disconnected",
+  "9cadf972da80c2d7": ["Revoke ", ["name"], "?"],
+  "c1319e794bcbb385": "This client will lose access to this host.",
+  "e638c560cb338127": "No authorized clients.",
+  "e82f00984fb15291": "Could not save device approval settings.",
+  "e628a179b38acc31": "Automatically approve new devices?",
+  "f1b0c3d76b56a5bf": "Hosts with the same registration token can grant file, command, and client-management access without confirmation. A stolen token or compromised peer can authorize devices.",
+  "078c777faaaa614c": "Enable automatic approval",
+  "2c0f0aa52285c4c0": "Клиент MCP",
+  "9acee6be392be755": "Не удалось создать токен MCP.",
+  "324f2f5626db5728": "Automatically approve new devices",
+  "5a6b44b34c988fe3": "Update this host to manage device approvals.",
+  "d081e86d983b5814": "Automatic device approval is on. Hosts with the same registration token can authorize devices without confirmation.",
+  "df0aa60989e53af0": "New devices require approval. Existing clients retain access; revoke them in Authorized clients.",
+  "6d224f96dfb9d8b7": "This affects new requests only. Pending requests still require manual approval.",
+  "47fe7f308d5c6c26": "Токен MCP",
+  "bd86235312ffc8ed": "Подключите внешнего агента с помощью URL и токена. Отозвать доступ можно в разделе авторизованных клиентов.",
+  "4ba7a140f8a77036": "Выберите права агента. Токен будет показан только один раз.",
+  "e1fef0da34f6ea99": ["Expires: ", ["date"]],
+  "9dbbdb02023a5ee2": "Скопировать URL и токен",
+  "3191a2717a59fdb5": "Не удалось скопировать токен MCP.",
+  "23670db7bbe1323a": "Создать токен",
   "1965e4a5e94432e2": "Bots & channels",
   "d7ffdb5802166a68": "Connect an environment to configure bots and Feishu channels.",
   "ab4347886f19c4cf": "Could not open bot chat",

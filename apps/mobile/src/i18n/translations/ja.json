@@ -2737,7 +2737,7 @@
   "330452831840724c": "環境をまたいで",
   "3a974b8cdd5bd597": "Auto-settle defaults differ",
   "5c596848e31e0797": "自動で対応済みにするデフォルトを適用",
-  "c3634a39f8c033a6": "取り消す",
+  "c3634a39f8c033a6": "Revoke",
   "fffe0c4762768026": "すべてリセット",
   "87fb3f6be3f8e816": [["tool"], " の承認を取り消す"],
   "e2c145d54ad3df58": "マージ時にエージェントのクレジットを削除",
@@ -6915,8 +6915,6 @@
     ["host"],
     " につながります。代わりに独立した環境として追加してください。"
   ],
-  "6617389cf73f6aab": "接続する前に、このクライアントとリモートの T3 Code を更新してください。",
-  "5c31e4dd26561ecd": "The connection request was denied or expired. Start Connect again.",
   "9e0bfb0117e752dd": "環境の URL が無効です。",
   "78b74c9039fcde9a": "編集できるのは保存済みのベアラー環境のみです。",
   "3aebd53b885b54da": "保存済みのベアラー資格情報は利用できません。",
@@ -6942,7 +6940,6 @@
   "dbd54874f8c4c135": "ルートの順序には、保存されたすべてのルートを 1 回ずつ含める必要があります。",
   "35ae3cbd471897be": ["接続プロファイル ", ["connectionId"], " はベアラー接続ではありません。"],
   "da5aa1c1c5cb3638": ["接続プロファイル ", ["connectionId"], " は SSH 接続ではありません。"],
-  "9fc778a80f86bacb": "Self-hosted relay",
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "リモートリンク",
   "8e52844c1ee827e5": [["host"], " への接続が予期せず失敗しました。"],
@@ -10685,25 +10682,6 @@
   "db1e3734340dd332": "プルリクエストのルーティング権限を保存できませんでした",
   "f7b7925a1f069786": "この画面を離れる前にもう一度お試しください。",
   "126e9cbfa92cec84": "PR のデータを共有し、互いのソース管理のアクセス権を使用することを信頼する環境を選択してください。両方の環境で有効にしてください。この設定はこのクライアントにのみ適用されます。",
-  "8668eeffe8bbcc8d": [
-    "Waiting for approval on ",
-    ["host"],
-    ". Compare code ",
-    ["code"],
-    " on both devices."
-  ],
-  "349dcf1a87c80a62": "接続できませんでした。両方のマシンがオンラインで、最新の T3 Code を実行しているか確認してください。",
-  "3bbc3c691f96630b": [
-    ["device"],
-    " wants to connect to ",
-    ["environment"],
-    " through ",
-    ["product"],
-    ". It shows code ",
-    ["code"],
-    ". Approve it only if that code matches. Requested access: ",
-    ["scopes"]
-  ],
   "98ea6718b81be04d": [["environment"], " の権限が変更されました"],
   "84e3d9146dd3e79f": "この接続は以前の権限を使用しているため、一部の操作が利用できなくなっている可能性があります。必要な権限を持つ新しいリンクで、もう一度ペアリングしてください。",
   "c3aeaa45820bf6e8": "了解",
@@ -11346,36 +11324,6 @@
   "2c5bf0d0534bc852": "差分を読み込めませんでした。再試行するにはファイルを選択してください。",
   "8787cd7cbc42d9c9": "差分を選択",
   "96e7eff0afd7ffac": "現在の差分を更新",
-  "3537c92321fc1d02": "Self-hosted notifications unavailable",
-  "1ff75f86be09107d": "Check notification permissions, the Relay's APNs configuration, and this app's signing identity.",
-  "311a9a9e3d4d7351": "Self-hosted Relay",
-  "7bc5c73f4d66d2eb": "Push service",
-  "84f95dfe0fdcda04": "Allow notifications on this device",
-  "661ce26086834d17": "Use self-hosted push",
-  "aa630b26ad6b77fd": "Requires push to be enabled on your Relay with credentials matching this app. Independent of T3 Connect.",
-  "c2fda086c2635849": "Self-hosted Live Activities",
-  "140b9aeb38683f23": "iOS device",
-  "d5816760a67065e1": "Could not update device access.",
-  "a353886ba6693ab7": "Authorized clients",
-  "e2018a22d993d882": [
-    ["device"],
-    " wants to connect through ",
-    ["product"],
-    ". Approve only if it shows code ",
-    ["code"],
-    "."
-  ],
-  "74c6c079ba74fbe6": ["Requested access: ", ["scopes"]],
-  "2c4d1c1fb464b355": ["Waiting for approval · ", ["code"]],
-  "c19584a0d9d093de": ["Requested ", ["date"]],
-  "94ae9a4ba12d1397": "Automatically approved",
-  "b2bceaead05dc93b": "Manually approved",
-  "327d060c2cf9c51c": "Pairing link",
-  "c4955b010c0c6a0a": "Disconnected",
-  "c3634a39f8c033a6": "Revoke",
-  "9cadf972da80c2d7": ["Revoke ", ["name"], "?"],
-  "c1319e794bcbb385": "This client will lose access to this host.",
-  "e638c560cb338127": "No authorized clients.",
   "9c239cd8bbce4799": "アカウント名",
   "58e26374ba52ebca": [["provider"], " の設定フォルダー"],
   "2ba0f280f63fb82d": [["provider"], " のモデルを検索"],
@@ -11411,24 +11359,6 @@
   "fb3e47fd490abb12": "スレッドの検索をクリア",
   "73c444d8a301d049": "先にスケジュールタスクのフォームを開いてください。",
   "82d19e72f239570e": "一致するスレッドはありません",
-  "e82f00984fb15291": "Could not save device approval settings.",
-  "e628a179b38acc31": "Automatically approve new devices?",
-  "f1b0c3d76b56a5bf": "Hosts with the same registration token can grant file, command, and client-management access without confirmation. A stolen token or compromised peer can authorize devices.",
-  "078c777faaaa614c": "Enable automatic approval",
-  "2c0f0aa52285c4c0": "MCP クライアント",
-  "9acee6be392be755": "MCP トークンを作成できませんでした。",
-  "324f2f5626db5728": "Automatically approve new devices",
-  "5a6b44b34c988fe3": "Update this host to manage device approvals.",
-  "d081e86d983b5814": "Automatic device approval is on. Hosts with the same registration token can authorize devices without confirmation.",
-  "df0aa60989e53af0": "New devices require approval. Existing clients retain access; revoke them in Authorized clients.",
-  "6d224f96dfb9d8b7": "This affects new requests only. Pending requests still require manual approval.",
-  "47fe7f308d5c6c26": "MCP トークン",
-  "bd86235312ffc8ed": "URL とトークンで外部エージェントに接続します。「承認済みクライアント」でアクセスを取り消せます。",
-  "4ba7a140f8a77036": "エージェントの権限を選択してください。トークンは一度だけ表示されます。",
-  "e1fef0da34f6ea99": ["Expires: ", ["date"]],
-  "9dbbdb02023a5ee2": "URL とトークンをコピー",
-  "3191a2717a59fdb5": "MCP トークンをコピーできませんでした。",
-  "23670db7bbe1323a": "トークンを作成",
   "bff2cac3aec08574": "ダウンロードしています…",
   "e53efea34895f488": "更新の準備ができました",
   "e0f68c2e11d6a0a1": "再起動しています…",
@@ -13107,6 +13037,7 @@
   "afbadb4e8f9cf280": "OpenRouter でサインインを完了してから、ここに戻ってください。",
   "394673f8222519ae": "または API キーを貼り付ける",
   "e26f668651d90a25": "音声モデルを読み込めませんでした。環境への接続と音声サーバーの設定を確認してください。",
+  "929573e3cfc82ae9": "一度にダウンロードまたは変更できるモデルは1つだけです。現在の処理が完了してから、もう一度お試しください。",
   "d36051f565e7adbe": "モデルをダウンロードできませんでした。環境の接続とディスク容量を確認してください。",
   "0a75e07822f0a9dc": "モデルを変更できませんでした。もう一度お試しください。",
   "60558c23fb38674e": [
@@ -13613,6 +13544,170 @@
       }
     ]
   ],
+  "5743338afcf5b9ca": "T3 Code でエージェントにウィジェットの作成を依頼してください",
+  "16c8e9fab922a117": "このウィジェットは削除されました",
+  "78ec8705c8d14b46": "更新: {time}",
+  "90edb9eecfedfd91": "ホーム画面ウィジェット",
+  "ae51556a21bc11d2": "「自分のオープンな PR を表示するウィジェット」のように、エージェントにウィジェットを依頼してください。その後、T3 Code ウィジェットをホーム画面に追加して選択します。",
+  "c543325e531ea56f": "ウィジェットの読み込み前に接続が切れました。",
+  "4d7489f5c0d58939": "この環境のサーバーはまだホーム画面ウィジェットに対応していません。",
+  "1a6d5148c6afc7b2": "ウィジェットを読み込んでいます…",
+  "ddec2a75ea2105f3": "ウィジェットはまだありません。",
+  "872dfeaefa15511e": "ウィジェットを削除しますか？",
+  "d0851f9b44862d3e": "ウィジェットを削除できませんでした",
+  "e4d992a3791defa9": "ウィジェット",
+  "b4ed5e8267765416": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["ホーム画面ウィジェットを ", ["count"], " 回設定しました"]
+      }
+    ]
+  ],
+  "47aa325158f38dbc": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["ホーム画面ウィジェットを ", ["count"], " 回設定しようとしました"]
+      }
+    ]
+  ],
+  "b987a78de71290c0": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["ホーム画面ウィジェットを ", ["count"], " 回一覧表示しました"]
+      }
+    ]
+  ],
+  "a08fea400d088350": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["ホーム画面ウィジェットを ", ["count"], " 回一覧表示しようとしました"]
+      }
+    ]
+  ],
+  "08021c171417a26b": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["ホーム画面ウィジェットを ", ["count"], " 回削除しました"]
+      }
+    ]
+  ],
+  "e80093ecda79faa5": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["ホーム画面ウィジェットを ", ["count"], " 回削除しようとしました"]
+      }
+    ]
+  ],
+  "c2b9464a71145c2c": "ウィジェットを選択",
+  "25bccb6a4e3571f5": "そのスレッドを読み込めませんでした。環境が接続されているか確認してください。",
+  "159da61a487ae4d0": [["title"], "に送信しました。"],
+  "200b4b8a0e780bff": "そのプロジェクトを読み込めませんでした。環境が接続されているか確認してください。",
+  "bde35a67a94a3e42": [["project"], "にチャットを保存しました。環境が接続されると開始します。"],
+  "6310de4b0aa9e385": [["project"], "でチャットを開始しました。"],
+  "af14d98ea14638ce": [["title"], "を開始しました。"],
+  "96443cf98fb8d972": "T3 Code ではそれを実行できませんでした。",
+  "d1ff4e050cceab22": "時間がかかりすぎたため、T3 Code は実行しませんでした。もう一度お試しください。",
+  "62fbb03140bb2a52": "T3 Code がプロジェクトのブランチを読み込めませんでした。もう一度お試しください。",
+  "f4b11cba3f95acdb": "ホーム画面ウィジェット",
+  "3de27c47288a73e8": "ウィジェットを読み込み中…",
+  "79660b93d914e497": "このウィジェットは削除されました。",
+  "c9dfe145a351c5d0": "ホーム画面ウィジェット",
+  "2c8c9a369371dbc7": "このアプリではホーム画面ウィジェットに対応していません。",
+  "6759f4c70136add9": "ホーム画面に追加",
+  "24efeff49e81ac53": [
+    "ホーム画面の空いている場所を長押しし、「編集」→「ウィジェットを追加」をタップします。T3 Code を検索して Custom Widget を追加します。追加したウィジェットを長押しし、「ウィジェットを編集」をタップして「",
+    ["title"],
+    "」を選びます。"
+  ],
+  "4db0f99622091c2c": "このウィジェットを読み込めませんでした。環境が接続されているか確認してください。",
+  "443675ffe9650859": [
+    "ホーム画面の空いている場所を長押しし、「ウィジェット」をタップして T3 Code の Custom Widget を追加します。次に「",
+    ["title"],
+    "」を選びます。"
+  ],
+  "1d39176684bf17b3": "スキルの指示を挿入できませんでした。読み取り可能な完全なローカルスキルファイルを選択してください。",
+  "184a922d82984a2b": "このスキルの指示を挿入すると、メッセージが長すぎて送信できなくなります。下書きを短くするか、短いスキルを選んでください。",
+  "6617389cf73f6aab": "接続する前に、このクライアントとリモートの T3 Code を更新してください。",
+  "5c31e4dd26561ecd": "The connection request was denied or expired. Start Connect again.",
+  "9fc778a80f86bacb": "Self-hosted relay",
+  "8668eeffe8bbcc8d": [
+    "Waiting for approval on ",
+    ["host"],
+    ". Compare code ",
+    ["code"],
+    " on both devices."
+  ],
+  "349dcf1a87c80a62": "接続できませんでした。両方のマシンがオンラインで、最新の T3 Code を実行しているか確認してください。",
+  "3bbc3c691f96630b": [
+    ["device"],
+    " wants to connect to ",
+    ["environment"],
+    " through ",
+    ["product"],
+    ". It shows code ",
+    ["code"],
+    ". Approve it only if that code matches. Requested access: ",
+    ["scopes"]
+  ],
+  "3537c92321fc1d02": "Self-hosted notifications unavailable",
+  "1ff75f86be09107d": "Check notification permissions, the Relay's APNs configuration, and this app's signing identity.",
+  "311a9a9e3d4d7351": "Self-hosted Relay",
+  "7bc5c73f4d66d2eb": "Push service",
+  "84f95dfe0fdcda04": "Allow notifications on this device",
+  "661ce26086834d17": "Use self-hosted push",
+  "aa630b26ad6b77fd": "Requires push to be enabled on your Relay with credentials matching this app. Independent of T3 Connect.",
+  "c2fda086c2635849": "Self-hosted Live Activities",
+  "140b9aeb38683f23": "iOS device",
+  "d5816760a67065e1": "Could not update device access.",
+  "a353886ba6693ab7": "Authorized clients",
+  "e2018a22d993d882": [
+    ["device"],
+    " wants to connect through ",
+    ["product"],
+    ". Approve only if it shows code ",
+    ["code"],
+    "."
+  ],
+  "74c6c079ba74fbe6": ["Requested access: ", ["scopes"]],
+  "2c4d1c1fb464b355": ["Waiting for approval · ", ["code"]],
+  "c19584a0d9d093de": ["Requested ", ["date"]],
+  "94ae9a4ba12d1397": "Automatically approved",
+  "b2bceaead05dc93b": "Manually approved",
+  "327d060c2cf9c51c": "Pairing link",
+  "c4955b010c0c6a0a": "Disconnected",
+  "9cadf972da80c2d7": ["Revoke ", ["name"], "?"],
+  "c1319e794bcbb385": "This client will lose access to this host.",
+  "e638c560cb338127": "No authorized clients.",
+  "e82f00984fb15291": "Could not save device approval settings.",
+  "e628a179b38acc31": "Automatically approve new devices?",
+  "f1b0c3d76b56a5bf": "Hosts with the same registration token can grant file, command, and client-management access without confirmation. A stolen token or compromised peer can authorize devices.",
+  "078c777faaaa614c": "Enable automatic approval",
+  "2c0f0aa52285c4c0": "MCP クライアント",
+  "9acee6be392be755": "MCP トークンを作成できませんでした。",
+  "324f2f5626db5728": "Automatically approve new devices",
+  "5a6b44b34c988fe3": "Update this host to manage device approvals.",
+  "d081e86d983b5814": "Automatic device approval is on. Hosts with the same registration token can authorize devices without confirmation.",
+  "df0aa60989e53af0": "New devices require approval. Existing clients retain access; revoke them in Authorized clients.",
+  "6d224f96dfb9d8b7": "This affects new requests only. Pending requests still require manual approval.",
+  "47fe7f308d5c6c26": "MCP トークン",
+  "bd86235312ffc8ed": "URL とトークンで外部エージェントに接続します。「承認済みクライアント」でアクセスを取り消せます。",
+  "4ba7a140f8a77036": "エージェントの権限を選択してください。トークンは一度だけ表示されます。",
+  "e1fef0da34f6ea99": ["Expires: ", ["date"]],
+  "9dbbdb02023a5ee2": "URL とトークンをコピー",
+  "3191a2717a59fdb5": "MCP トークンをコピーできませんでした。",
+  "23670db7bbe1323a": "トークンを作成",
   "1965e4a5e94432e2": "Bots & channels",
   "d7ffdb5802166a68": "Connect an environment to configure bots and Feishu channels.",
   "ab4347886f19c4cf": "Could not open bot chat",

@@ -2870,7 +2870,7 @@
   "330452831840724c": "Entre environnements",
   "3a974b8cdd5bd597": "Auto-settle defaults differ",
   "5c596848e31e0797": "Appliquer les valeurs par défaut de clôture automatique",
-  "c3634a39f8c033a6": "Révoquer",
+  "c3634a39f8c033a6": "Revoke",
   "fffe0c4762768026": "Tout réinitialiser",
   "87fb3f6be3f8e816": ["Révoquer l’autorisation de ", ["tool"]],
   "e2c145d54ad3df58": "Retirer les crédits d’agent lors de la fusion",
@@ -7384,8 +7384,6 @@
     ["host"],
     ", une autre machine. Ajoutez-la plutôt comme environnement distinct."
   ],
-  "6617389cf73f6aab": "Mettez à jour ce client et le T3 Code distant avant de vous connecter.",
-  "5c31e4dd26561ecd": "The connection request was denied or expired. Start Connect again.",
   "9e0bfb0117e752dd": "L’URL de l’environnement n’est pas valide.",
   "78b74c9039fcde9a": "Seuls les environnements bearer enregistrés peuvent être modifiés.",
   "3aebd53b885b54da": "Les identifiants bearer enregistrés ne sont pas disponibles.",
@@ -7423,7 +7421,6 @@
     ["connectionId"],
     " n’est pas une connexion SSH."
   ],
-  "9fc778a80f86bacb": "Self-hosted relay",
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "Lien distant",
   "8e52844c1ee827e5": ["La connexion à ", ["host"], " a échoué de manière inattendue."],
@@ -11321,25 +11318,6 @@
   "db1e3734340dd332": "Impossible d’enregistrer l’autorisation de routage des pull requests",
   "f7b7925a1f069786": "Réessayez avant de quitter cet écran.",
   "126e9cbfa92cec84": "Choisissez les environnements auxquels vous faites confiance pour partager les données des PR et utiliser l’accès à la gestion de versions des uns et des autres. Activez les deux environnements. Ne s’applique qu’à ce client.",
-  "8668eeffe8bbcc8d": [
-    "Waiting for approval on ",
-    ["host"],
-    ". Compare code ",
-    ["code"],
-    " on both devices."
-  ],
-  "349dcf1a87c80a62": "Connexion impossible. Vérifiez que les deux machines sont en ligne et utilisent la dernière version de T3 Code.",
-  "3bbc3c691f96630b": [
-    ["device"],
-    " wants to connect to ",
-    ["environment"],
-    " through ",
-    ["product"],
-    ". It shows code ",
-    ["code"],
-    ". Approve it only if that code matches. Requested access: ",
-    ["scopes"]
-  ],
   "98ea6718b81be04d": ["Les autorisations ont changé pour ", ["environment"]],
   "84e3d9146dd3e79f": "Cette connexion utilise encore les anciennes autorisations ; certaines actions peuvent donc ne plus être disponibles. Appairez-la à nouveau avec un nouveau lien qui a les autorisations nécessaires.",
   "c3aeaa45820bf6e8": "Compris",
@@ -12046,36 +12024,6 @@
   "2c5bf0d0534bc852": "Impossible de charger le diff. Sélectionnez le fichier pour réessayer.",
   "8787cd7cbc42d9c9": "Sélectionnez un diff",
   "96e7eff0afd7ffac": "Actualiser le diff actuel",
-  "3537c92321fc1d02": "Self-hosted notifications unavailable",
-  "1ff75f86be09107d": "Check notification permissions, the Relay's APNs configuration, and this app's signing identity.",
-  "311a9a9e3d4d7351": "Self-hosted Relay",
-  "7bc5c73f4d66d2eb": "Push service",
-  "84f95dfe0fdcda04": "Allow notifications on this device",
-  "661ce26086834d17": "Use self-hosted push",
-  "aa630b26ad6b77fd": "Requires push to be enabled on your Relay with credentials matching this app. Independent of T3 Connect.",
-  "c2fda086c2635849": "Self-hosted Live Activities",
-  "140b9aeb38683f23": "iOS device",
-  "d5816760a67065e1": "Could not update device access.",
-  "a353886ba6693ab7": "Authorized clients",
-  "e2018a22d993d882": [
-    ["device"],
-    " wants to connect through ",
-    ["product"],
-    ". Approve only if it shows code ",
-    ["code"],
-    "."
-  ],
-  "74c6c079ba74fbe6": ["Requested access: ", ["scopes"]],
-  "2c4d1c1fb464b355": ["Waiting for approval · ", ["code"]],
-  "c19584a0d9d093de": ["Requested ", ["date"]],
-  "94ae9a4ba12d1397": "Automatically approved",
-  "b2bceaead05dc93b": "Manually approved",
-  "327d060c2cf9c51c": "Pairing link",
-  "c4955b010c0c6a0a": "Disconnected",
-  "c3634a39f8c033a6": "Revoke",
-  "9cadf972da80c2d7": ["Revoke ", ["name"], "?"],
-  "c1319e794bcbb385": "This client will lose access to this host.",
-  "e638c560cb338127": "No authorized clients.",
   "9c239cd8bbce4799": "Nom du compte",
   "58e26374ba52ebca": ["Dossier de configuration ", ["provider"]],
   "2ba0f280f63fb82d": ["Rechercher des modèles ", ["provider"]],
@@ -12112,24 +12060,6 @@
   "fb3e47fd490abb12": "Effacer la recherche de fils",
   "73c444d8a301d049": "Ouvrez d’abord un formulaire de tâche planifiée.",
   "82d19e72f239570e": "Aucun fil correspondant",
-  "e82f00984fb15291": "Could not save device approval settings.",
-  "e628a179b38acc31": "Automatically approve new devices?",
-  "f1b0c3d76b56a5bf": "Hosts with the same registration token can grant file, command, and client-management access without confirmation. A stolen token or compromised peer can authorize devices.",
-  "078c777faaaa614c": "Enable automatic approval",
-  "2c0f0aa52285c4c0": "Client MCP",
-  "9acee6be392be755": "Impossible de créer le jeton MCP.",
-  "324f2f5626db5728": "Automatically approve new devices",
-  "5a6b44b34c988fe3": "Update this host to manage device approvals.",
-  "d081e86d983b5814": "Automatic device approval is on. Hosts with the same registration token can authorize devices without confirmation.",
-  "df0aa60989e53af0": "New devices require approval. Existing clients retain access; revoke them in Authorized clients.",
-  "6d224f96dfb9d8b7": "This affects new requests only. Pending requests still require manual approval.",
-  "47fe7f308d5c6c26": "Jeton MCP",
-  "bd86235312ffc8ed": "Connectez un agent externe avec une URL et un jeton. Révoquez l’accès dans Clients autorisés.",
-  "4ba7a140f8a77036": "Choisissez les droits de l’agent. Le jeton ne sera affiché qu’une fois.",
-  "e1fef0da34f6ea99": ["Expires: ", ["date"]],
-  "9dbbdb02023a5ee2": "Copier l’URL et le jeton",
-  "3191a2717a59fdb5": "Impossible de copier le jeton MCP.",
-  "23670db7bbe1323a": "Créer un jeton",
   "bff2cac3aec08574": "Téléchargement…",
   "e53efea34895f488": "Mise à jour prête",
   "e0f68c2e11d6a0a1": "Redémarrage…",
@@ -13876,6 +13806,7 @@
   "afbadb4e8f9cf280": "Terminez la connexion sur OpenRouter, puis revenez ici.",
   "394673f8222519ae": "ou collez une clé d’API",
   "e26f668651d90a25": "Impossible de charger les modèles vocaux. Vérifiez la connexion à l’environnement et la configuration du serveur vocal.",
+  "929573e3cfc82ae9": "Un seul modèle peut être téléchargé ou modifié à la fois. Attendez la fin de l’opération en cours, puis réessayez.",
   "d36051f565e7adbe": "Impossible de télécharger le modèle. Vérifiez la connexion et l’espace disque de l’environnement.",
   "0a75e07822f0a9dc": "Impossible de modifier le modèle. Réessayez.",
   "60558c23fb38674e": [
@@ -14422,6 +14353,180 @@
       }
     ]
   ],
+  "5743338afcf5b9ca": "Demandez à un agent dans T3 Code de créer un widget",
+  "16c8e9fab922a117": "Ce widget a été supprimé",
+  "78ec8705c8d14b46": "Mis à jour {time}",
+  "90edb9eecfedfd91": "Widgets de l’écran d’accueil",
+  "ae51556a21bc11d2": "Demandez un widget à un agent, par exemple « un widget avec mes PR ouvertes ». Ajoutez ensuite le widget T3 Code à votre écran d’accueil et sélectionnez-le.",
+  "c543325e531ea56f": "La connexion a été interrompue avant le chargement des widgets.",
+  "4d7489f5c0d58939": "Le serveur de cet environnement ne prend pas encore en charge les widgets de l’écran d’accueil.",
+  "1a6d5148c6afc7b2": "Chargement des widgets…",
+  "ddec2a75ea2105f3": "Aucun widget pour l’instant.",
+  "872dfeaefa15511e": "Supprimer le widget ?",
+  "d0851f9b44862d3e": "Impossible de supprimer le widget",
+  "e4d992a3791defa9": "widget",
+  "b4ed5e8267765416": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Widget de l’écran d’accueil défini ", ["count"], " fois"],
+        "other": ["Widgets de l’écran d’accueil définis ", ["count"], " fois"]
+      }
+    ]
+  ],
+  "47aa325158f38dbc": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative de définir un widget de l’écran d’accueil ", ["count"], " fois"],
+        "other": ["Tentative de définir des widgets de l’écran d’accueil ", ["count"], " fois"]
+      }
+    ]
+  ],
+  "b987a78de71290c0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Widgets de l’écran d’accueil listés ", ["count"], " fois"],
+        "other": ["Widgets de l’écran d’accueil listés ", ["count"], " fois"]
+      }
+    ]
+  ],
+  "a08fea400d088350": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative de lister les widgets de l’écran d’accueil ", ["count"], " fois"],
+        "other": ["Tentative de lister les widgets de l’écran d’accueil ", ["count"], " fois"]
+      }
+    ]
+  ],
+  "08021c171417a26b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Widget de l’écran d’accueil supprimé ", ["count"], " fois"],
+        "other": ["Widgets de l’écran d’accueil supprimés ", ["count"], " fois"]
+      }
+    ]
+  ],
+  "e80093ecda79faa5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative de supprimer un widget de l’écran d’accueil ", ["count"], " fois"],
+        "other": ["Tentative de supprimer des widgets de l’écran d’accueil ", ["count"], " fois"]
+      }
+    ]
+  ],
+  "c2b9464a71145c2c": "Choisir un widget",
+  "25bccb6a4e3571f5": "Ce fil n'a pas été chargé. Vérifiez que son environnement est connecté.",
+  "159da61a487ae4d0": ["Envoyé à ", ["title"], "."],
+  "200b4b8a0e780bff": "Ce projet n'a pas été chargé. Vérifiez que son environnement est connecté.",
+  "bde35a67a94a3e42": [
+    "Discussion enregistrée dans ",
+    ["project"],
+    ". Elle démarrera lorsque l'environnement sera connecté."
+  ],
+  "6310de4b0aa9e385": ["Discussion démarrée dans ", ["project"], "."],
+  "af14d98ea14638ce": [["title"], ": démarré."],
+  "96443cf98fb8d972": "T3 Code n'a pas pu le faire.",
+  "d1ff4e050cceab22": "Cela a pris trop de temps, donc T3 Code ne l’a pas fait. Réessayez.",
+  "62fbb03140bb2a52": "T3 Code n’a pas pu lire les branches du projet. Réessayez.",
+  "f4b11cba3f95acdb": "Widget de l’écran d’accueil",
+  "3de27c47288a73e8": "Chargement du widget…",
+  "79660b93d914e497": "Ce widget a été supprimé.",
+  "c9dfe145a351c5d0": "Widget de l’écran d’accueil",
+  "2c8c9a369371dbc7": "Les widgets de l’écran d’accueil ne sont pas pris en charge dans cette app.",
+  "6759f4c70136add9": "Ajouter à l’écran d’accueil",
+  "24efeff49e81ac53": [
+    "Maintenez le doigt sur un espace vide de l’écran d’accueil, touchez Modifier, puis Ajouter un widget. Recherchez T3 Code et ajoutez Custom Widget. Maintenez ensuite le doigt dessus, touchez Modifier le widget et choisissez « ",
+    ["title"],
+    " »."
+  ],
+  "4db0f99622091c2c": "Impossible de charger ce widget. Vérifiez que son environnement est connecté.",
+  "443675ffe9650859": [
+    "Maintenez le doigt sur un espace vide de l’écran d’accueil, touchez Widgets et ajoutez Custom Widget de T3 Code. Choisissez ensuite « ",
+    ["title"],
+    " »."
+  ],
+  "1d39176684bf17b3": "Impossible d'insérer les instructions de la compétence. Choisissez un fichier de compétence local complet et lisible.",
+  "184a922d82984a2b": "Ces instructions de la compétence rendraient le message trop long pour être envoyé. Raccourcissez le brouillon ou choisissez une compétence plus courte.",
+  "6617389cf73f6aab": "Mettez à jour ce client et le T3 Code distant avant de vous connecter.",
+  "5c31e4dd26561ecd": "The connection request was denied or expired. Start Connect again.",
+  "9fc778a80f86bacb": "Self-hosted relay",
+  "8668eeffe8bbcc8d": [
+    "Waiting for approval on ",
+    ["host"],
+    ". Compare code ",
+    ["code"],
+    " on both devices."
+  ],
+  "349dcf1a87c80a62": "Connexion impossible. Vérifiez que les deux machines sont en ligne et utilisent la dernière version de T3 Code.",
+  "3bbc3c691f96630b": [
+    ["device"],
+    " wants to connect to ",
+    ["environment"],
+    " through ",
+    ["product"],
+    ". It shows code ",
+    ["code"],
+    ". Approve it only if that code matches. Requested access: ",
+    ["scopes"]
+  ],
+  "3537c92321fc1d02": "Self-hosted notifications unavailable",
+  "1ff75f86be09107d": "Check notification permissions, the Relay's APNs configuration, and this app's signing identity.",
+  "311a9a9e3d4d7351": "Self-hosted Relay",
+  "7bc5c73f4d66d2eb": "Push service",
+  "84f95dfe0fdcda04": "Allow notifications on this device",
+  "661ce26086834d17": "Use self-hosted push",
+  "aa630b26ad6b77fd": "Requires push to be enabled on your Relay with credentials matching this app. Independent of T3 Connect.",
+  "c2fda086c2635849": "Self-hosted Live Activities",
+  "140b9aeb38683f23": "iOS device",
+  "d5816760a67065e1": "Could not update device access.",
+  "a353886ba6693ab7": "Authorized clients",
+  "e2018a22d993d882": [
+    ["device"],
+    " wants to connect through ",
+    ["product"],
+    ". Approve only if it shows code ",
+    ["code"],
+    "."
+  ],
+  "74c6c079ba74fbe6": ["Requested access: ", ["scopes"]],
+  "2c4d1c1fb464b355": ["Waiting for approval · ", ["code"]],
+  "c19584a0d9d093de": ["Requested ", ["date"]],
+  "94ae9a4ba12d1397": "Automatically approved",
+  "b2bceaead05dc93b": "Manually approved",
+  "327d060c2cf9c51c": "Pairing link",
+  "c4955b010c0c6a0a": "Disconnected",
+  "9cadf972da80c2d7": ["Revoke ", ["name"], "?"],
+  "c1319e794bcbb385": "This client will lose access to this host.",
+  "e638c560cb338127": "No authorized clients.",
+  "e82f00984fb15291": "Could not save device approval settings.",
+  "e628a179b38acc31": "Automatically approve new devices?",
+  "f1b0c3d76b56a5bf": "Hosts with the same registration token can grant file, command, and client-management access without confirmation. A stolen token or compromised peer can authorize devices.",
+  "078c777faaaa614c": "Enable automatic approval",
+  "2c0f0aa52285c4c0": "Client MCP",
+  "9acee6be392be755": "Impossible de créer le jeton MCP.",
+  "324f2f5626db5728": "Automatically approve new devices",
+  "5a6b44b34c988fe3": "Update this host to manage device approvals.",
+  "d081e86d983b5814": "Automatic device approval is on. Hosts with the same registration token can authorize devices without confirmation.",
+  "df0aa60989e53af0": "New devices require approval. Existing clients retain access; revoke them in Authorized clients.",
+  "6d224f96dfb9d8b7": "This affects new requests only. Pending requests still require manual approval.",
+  "47fe7f308d5c6c26": "Jeton MCP",
+  "bd86235312ffc8ed": "Connectez un agent externe avec une URL et un jeton. Révoquez l’accès dans Clients autorisés.",
+  "4ba7a140f8a77036": "Choisissez les droits de l’agent. Le jeton ne sera affiché qu’une fois.",
+  "e1fef0da34f6ea99": ["Expires: ", ["date"]],
+  "9dbbdb02023a5ee2": "Copier l’URL et le jeton",
+  "3191a2717a59fdb5": "Impossible de copier le jeton MCP.",
+  "23670db7bbe1323a": "Créer un jeton",
   "1965e4a5e94432e2": "Bots & channels",
   "d7ffdb5802166a68": "Connect an environment to configure bots and Feishu channels.",
   "ab4347886f19c4cf": "Could not open bot chat",
