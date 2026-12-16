@@ -212,20 +212,27 @@ const make = Effect.gen(function* () {
       catch: () => new SelfHostedRelayOperationError({ operation: "configuration" }),
     });
     const encoded = yield* encodeStoredConfig(value).pipe(
+      // oxlint-disable-next-line t3code/require-error-cause -- relay failures can include private credentials and must stay out of RPC errors and logs
       Effect.mapError(() => new SelfHostedRelayOperationError({ operation: "storage" })),
     );
-    yield* secrets
-      .set(CONFIG_SECRET, new TextEncoder().encode(encoded))
-      .pipe(Effect.mapError(() => new SelfHostedRelayOperationError({ operation: "storage" })));
+    yield* (
+      secrets
+        .set(CONFIG_SECRET, new TextEncoder().encode(encoded))
+        // oxlint-disable-next-line t3code/require-error-cause -- relay failures can include private credentials and must stay out of RPC errors and logs
+        .pipe(Effect.mapError(() => new SelfHostedRelayOperationError({ operation: "storage" })))
+    );
     saved = value;
     yield* start(value);
     return yield* SubscriptionRef.get(state);
   }, lock.withPermit);
 
   const forget = Effect.gen(function* () {
-    yield* secrets
-      .remove(CONFIG_SECRET)
-      .pipe(Effect.mapError(() => new SelfHostedRelayOperationError({ operation: "storage" })));
+    yield* (
+      secrets
+        .remove(CONFIG_SECRET)
+        // oxlint-disable-next-line t3code/require-error-cause -- relay failures can include private credentials and must stay out of RPC errors and logs
+        .pipe(Effect.mapError(() => new SelfHostedRelayOperationError({ operation: "storage" })))
+    );
     yield* stop();
     saved = undefined;
     yield* SubscriptionRef.set(state, emptyStatus);
@@ -249,13 +256,16 @@ const make = Effect.gen(function* () {
       !delegated.every((permission) => scopes.includes(permission))
     )
       return yield* new SelfHostedRelayOperationError({ operation: "permissions" });
-    const issued = yield* auth
-      .createPairingLink({
-        label: input?.label ?? "Self-hosted relay",
-        ttl: Duration.minutes(10),
-        scopes: delegated,
-      })
-      .pipe(Effect.mapError(() => new SelfHostedRelayOperationError({ operation: "pairing" })));
+    const issued = yield* (
+      auth
+        .createPairingLink({
+          label: input?.label ?? "Self-hosted relay",
+          ttl: Duration.minutes(10),
+          scopes: delegated,
+        })
+        // oxlint-disable-next-line t3code/require-error-cause -- relay failures can include private credentials and must stay out of RPC errors and logs
+        .pipe(Effect.mapError(() => new SelfHostedRelayOperationError({ operation: "pairing" })))
+    );
     const url = yield* relay
       .pairingUrl({ relayUrl: saved.relayUrl, identityFile, credential: issued.credential })
       .pipe(
@@ -279,14 +289,17 @@ const make = Effect.gen(function* () {
       return yield* new SelfHostedRelayOperationError({ operation: "unavailable" });
     if (!mcpClientScopes(input.access).every((scope) => scopes.includes(scope)))
       return yield* new SelfHostedRelayOperationError({ operation: "permissions" });
-    const issued = yield* auth
-      .issueMcpClientSession({
-        label: input.label,
-        access: input.access,
-        peerLink: false,
-        client: { deviceType: "bot" },
-      })
-      .pipe(Effect.mapError(() => new SelfHostedRelayOperationError({ operation: "storage" })));
+    const issued = yield* (
+      auth
+        .issueMcpClientSession({
+          label: input.label,
+          access: input.access,
+          peerLink: false,
+          client: { deviceType: "bot" },
+        })
+        // oxlint-disable-next-line t3code/require-error-cause -- relay failures can include private credentials and must stay out of RPC errors and logs
+        .pipe(Effect.mapError(() => new SelfHostedRelayOperationError({ operation: "storage" })))
+    );
     return {
       url: `${relayPublicBaseUrl(saved.relayUrl, yield* environment.getEnvironmentId)}/mcp`,
       token: issued.token,
@@ -355,6 +368,7 @@ const make = Effect.gen(function* () {
           catch: () => new SelfHostedRelayOperationError({ operation: "pairing" }),
         }).pipe(
           Effect.timeout("15 seconds"),
+          // oxlint-disable-next-line t3code/require-error-cause -- relay failures can include private credentials and must stay out of RPC errors and logs
           Effect.mapError(() => new SelfHostedRelayOperationError({ operation: "pairing" })),
         ),
       (client) => Effect.sync(() => client.dispose()),
@@ -399,6 +413,7 @@ const make = Effect.gen(function* () {
     Effect.provideService(Mac.Mac, mac),
     Effect.provideService(Digest.Digest, digest),
     Effect.provideService(ServerSecretStore.ServerSecretStore, secrets),
+    // oxlint-disable-next-line t3code/require-error-cause -- relay failures can include private credentials and must stay out of RPC errors and logs
     Effect.mapError(() => new SelfHostedRelayOperationError({ operation: "pairing" })),
     lock.withPermit,
   );

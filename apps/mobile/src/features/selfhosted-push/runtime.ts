@@ -1,5 +1,4 @@
-import { msg } from "gt-react-native";
-import { m } from "../../i18n/messages";
+import { getMessages, msg } from "gt-react-native";
 import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
 import * as Option from "effect/Option";
@@ -136,7 +135,7 @@ async function reconcileActivityNow(relayUrl: string, expectedGeneration: number
       selfHostedActivity.start(
         snapshot.aggregate ?? {
           title: "T3 Code",
-          subtitle: m(msg("Agent work in progress")),
+          subtitle: (await getMessages())(msg("Agent work in progress")),
           activeCount: 1,
           updatedAt: new Date().toISOString(),
           activities: [],
@@ -218,7 +217,7 @@ async function refresh(expectedGeneration: number) {
     token?.type === "ios" && typeof token.data === "string" ? token.data : undefined;
   const payload = makeRelayDeviceRegistrationRequest({
     deviceId,
-    label: Constants.deviceName ?? m(msg("iOS device")),
+    label: Constants.deviceName ?? (await getMessages())(msg("iOS device")),
     platform: "ios",
     iosMajorVersion: Number.parseInt(String(Platform.Version), 10),
     appVersion: Constants.expoConfig?.version,

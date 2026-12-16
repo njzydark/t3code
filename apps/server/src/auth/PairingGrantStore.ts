@@ -802,31 +802,16 @@ const make = Effect.gen(function* () {
     "PairingGrantStore.approveConnectRequest",
   )(function* (pairingLinkId) {
     const now = yield* DateTime.now;
-    const row = yield* pairingLinks
-      .getActiveById({ id: pairingLinkId, now })
-      .pipe(Effect.mapError((cause) => new BootstrapCredentialLookupError({ cause })));
-    if (
-      Option.isNone(row) ||
-      row.value.requiresConnectApproval !== 1 ||
-      row.value.proofKeyThumbprint === null
-    ) {
-      return false;
-    }
-    if (row.value.subject === "one-time-token") {
-      const approved = yield* pairingLinks
+    const approved = yield* connectDevices
+      .trustFromActiveConnectRequest({ pairingLinkId, approvedAt: now })
+      .pipe(Effect.mapError((cause) => new ConnectDevicesError({ operation: "trust", cause })));
+    if (!approved) {
+      const relayApproved = yield* pairingLinks
         .approvePending({ id: pairingLinkId, now })
         .pipe(Effect.mapError((cause) => new ConnectDevicesError({ operation: "trust", cause })));
-      if (approved) yield* emitRemoved(pairingLinkId);
-      return approved;
+      if (relayApproved) yield* emitRemoved(pairingLinkId);
+      return relayApproved;
     }
-    if (row.value.subject !== "cloud-connect") return false;
-    yield* connectDevices
-      .trust({
-        proofKeyThumbprint: row.value.proofKeyThumbprint,
-        client: row.value.requestedClient,
-        approvedAt: now,
-      })
-      .pipe(Effect.mapError((cause) => new ConnectDevicesError({ operation: "trust", cause })));
     yield* emitRemoved(pairingLinkId);
     yield* emitConnectDevicesChanged;
     return true;

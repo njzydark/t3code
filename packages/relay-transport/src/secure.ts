@@ -1,4 +1,4 @@
-// @effect-diagnostics globalTimers:off -- The socket adapter owns and clears its handshake and drain timers.
+// oxlint-disable effecttsgo/global-timers -- The socket adapter owns and clears its handshake and drain timers.
 import { generateKeyPair, privateKeyFromProtobuf, privateKeyToProtobuf } from "@libp2p/crypto/keys";
 import type { PrivateKey, MessageStream, Upgrader } from "@libp2p/interface";
 import { defaultLogger } from "@libp2p/logger";

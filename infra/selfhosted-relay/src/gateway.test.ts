@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off -- A real host, public HTTP client and Rust relay exercise the adapter boundary.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch -- A real host, public HTTP client and Rust relay exercise the adapter boundary.
 import * as NodeHttp from "node:http";
 import type * as NodeNet from "node:net";
 import { describe, expect, it } from "vite-plus/test";

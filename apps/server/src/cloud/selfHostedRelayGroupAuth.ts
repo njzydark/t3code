@@ -47,6 +47,7 @@ export const verifyGroupGrant = Effect.fn("selfHostedRelayGroupAuth.verify")(fun
   if (!Mac.timingSafeEqual(utf8(yield* signature(secret, signed.payload)), utf8(signed.signature)))
     return yield* new SelfHostedRelayOperationError({ operation: "permissions" });
   return yield* decodeGrant(signed.payload).pipe(
+    // oxlint-disable-next-line t3code/require-error-cause -- relay failures can include private credentials and must stay out of RPC errors and logs
     Effect.mapError(() => new SelfHostedRelayOperationError({ operation: "permissions" })),
   );
 });
