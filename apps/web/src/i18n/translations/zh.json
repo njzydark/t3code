@@ -19780,6 +19780,7 @@
   "f07b905ec4f8c3cb": "未在 PATH 中找到 CLI。",
   "08edaeb8f59af541": ["未认证 · ", ["method"]],
   "95ed222ecd6d69b3": "已安装 · 未检查登录状态",
+  "969c6dfdfacd5f51": "需要处理",
   "847d799e8022d258": "提供方已安装，但服务器无法完成验证。",
   "93195db6f63012c0": "不可用",
   "0beaafddbbdc15ea": "提供方未通过启动检查。",
@@ -21219,6 +21220,7 @@
   "16001dc86b606203": "经过",
   "7ac83c5d3de4625e": [["names"], " 等另外 ", ["count"], " 个"],
   "2b2b26d531b9208f": [["count"], " 个并行"],
+  "fcec2af28d2309e2": [["count"], " 个运行中"],
   "d705a8ecb8581a52": "向你提问",
   "59242bf7656eda70": "已暂停",
   "8abb35a2b7c99f0a": "目前的步骤",
@@ -22228,7 +22230,7 @@
     },
     "）"
   ],
-  "affaa9baf4210546": "默认",
+  "affaa9baf4210546": "Default",
   "9074ac3bf0bf490a": [
     "此登录账户已不再登录，因此 ",
     {
@@ -22373,6 +22375,525 @@
   "af82430ae1f4707a": "当计算机请求加入时显示通知。关闭通知或拒绝请求后，24 小时内不再显示新通知。",
   "01a419e11bbdf6df": "添加计算机",
   "db97f5806fa2df30": "设备自报名称",
+  "b447d6cc43e835b5": "开启",
+  "bfc434f49027837e": "已完成 · 未读",
+  "05bc71b3eee7a171": "Switch sidebar to T3 Code",
+  "32521f536391388e": "Switch sidebar to T3 Bot",
+  "9eb1cf28f4ed2af8": "已切换到 T3 Bot",
+  "2b8966392f829a62": "已切换到 T3 Code",
+  "feb95d35461c639f": "发起方",
+  "3d8ceb2ca639f6b2": "忽略协作提示",
+  "9a96983ce94a1a81": [
+    "来自 ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " 的 Bot 协作"
+  ],
+  "5dbd1b627e08bf8d": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " 主会话"
+  ],
+  "09dbf938c95adaf1": [
+    "来自 ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " 的协作等待审批"
+  ],
+  "6fe7f125fcf21a5e": [
+    "来自 ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " 的协作进行中"
+  ],
+  "412af60ecff3d827": [
+    "来自 ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " 的协作失败"
+  ],
+  "450db4baf1102fdb": [
+    "来自 ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " 的协作已完成"
+  ],
+  "e38d7884a365678a": [
+    "（另有 ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " 条）"
+  ],
+  "00513a3b28638818": "查看",
+  "7303b338d28708e9": ["机器人 ", ["label"]],
+  "96ac26b81736a376": "打开 Bot",
+  "fdb07d6509f37d90": "Bot",
+  "a400c4040bb2a105": "Approval",
+  "fc0e27daedef017b": ["已开始执行“", ["title"], "”"],
+  "33c1c64b13b7c2ba": "Edit bot",
+  "a0d15a596fa4acb4": "Manage bot channels",
+  "2be4791c4a74efb8": ["Mirror replies to ", ["channel"]],
+  "7700393d622812ed": ["Unbind ", ["channel"]],
+  "bb730510ccb807ee": "Bot 协作",
+  "e45b4d9ca9e7f6bf": "Dispatched tasks",
+  "6d2537bcb225589c": "Conversations",
+  "1103690bb29e22be": "Bot conversations",
+  "a2be1b2b273dc571": "新建话题",
+  "79bf832715a9b6f2": "已同步至 IM 渠道",
+  "5e4ba6ce03a0548c": "群聊",
+  "82a3df936f84a7e2": "Workspace files",
+  "ef06ea94f5676566": "重试加载工作区文件",
+  "89257a5d2d21ec89": "定时任务",
+  "a5ad3d09b674df3b": "Bot 定时任务",
+  "5fcf9ec50ded19b5": ["切换 ", ["title"]],
+  "891b5a9ab2a457fa": "Auto-accept",
+  "f050591adda94690": [
+    "Bot 协作 · ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "873aadf648e66268": "Click to inspect side by side",
+  "be640f1fae759eb5": [
+    "运行于 ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "6d0ff14d60e84032": "编辑 Bot",
+  "4b1a7798d8c57eed": "更新模型、角色指令或派发策略",
+  "1341e09423457c1f": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " 个任务等待处理"
+  ],
+  "3c866e8627318229": [
+    "宿主机 · 派发编码任务至",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "6d8ebbfe9eb5b9fa": "运行此 Bot 工作区的宿主机",
+  "8e370537f1c28370": "App only",
+  "4f368c7c0fc07437": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "/",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " online"
+  ],
+  "21e5decb8e64ab36": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "/",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " channels connected"
+  ],
+  "cee5d8fdce6f258e": "Manage channel plugins or permissions in Bot settings",
+  "a0d6f6b98a8bdd1f": [
+    "Mirror to ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "cacecce216f663de": "Unbind channel from this chat",
+  "e5e51879f9ab517f": "The next message from IM will rebind cleanly",
+  "a3456bccada46f00": "Bot 协作",
+  "1358200b05e40fd9": "Dispatched tasks",
+  "8ede93b4b85b5676": "Conversations",
+  "c6067013fe092442": "新建话题",
+  "f1d73d0752d427dd": "发起侧边话题",
+  "d5a000be3f95b665": "共享该 Bot 的记忆，不影响 IM 主会话",
+  "9f54c48b845bc07e": "Workspace files",
+  "650f79d2ed2d4b82": "定时任务",
+  "9f90d63bcad3e2a7": "管理",
+  "5e14c37f0c40a790": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "/",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " ",
+    "active"
+  ],
+  "c0b34fa612714e1c": "管理定时任务",
+  "03027d58fe8e299a": "Bots",
+  "6abb4d66d16cb132": "选择一个 Bot 开始对话",
+  "fead2da31d774527": "还没有 Bot",
+  "5c598748a74560a1": "从左侧选择一个 Bot 或群组，或创建一个新的。",
+  "540f002722b4dc19": "创建拥有独立记忆与工作空间的 Bot，并可接入飞书或 Telegram。",
+  "15803be23a4fc975": "新建 Bot",
+  "16ffdfec60df751d": "创建 Bot",
+  "f890146a188a88d1": "新建群组",
+  "4bfd3bf7360147ba": "Bot 与渠道设置",
+  "b2c2df232fc690b2": "Parent bot",
+  "f3eb63a40aa555df": ["Open parent bot: ", ["name"]],
+  "2f1a4d8fb2cd6bd3": "Bot 协作请求 · 点击返回发起会话",
+  "8087b547754022e3": "来自互联环境的 Bot 协作请求",
+  "450b3642f8e7497a": "Dispatched by this bot · Click to open parent bot",
+  "426df1de18b74783": "Could not save bot",
+  "b0b94b3c193ed2e9": "Bot updated",
+  "c0dc0dc0400d3330": "Bot created",
+  "22bce906cfb793b2": "New bot",
+  "f6baebbae1ab0b47": "运行此 Bot 与 IM 渠道的机器",
+  "bc9f4633e0fdc36c": "宿主机器",
+  "3225cee4e14e0c49": "Customize bot avatar",
+  "a9cbdb920bdeeda2": "Avatar engine",
+  "3dbbd9963e03c6a3": "随机头像",
+  "0080f8361e0dba82": "默认配色",
+  "924fa9135680abd4": "e.g. Oncall Assistant",
+  "38825c732f38b796": "Synced immediately to active chats",
+  "6dd260b8eb053dba": "Model & thinking effort",
+  "02500a14e0269413": "Permission ceiling",
+  "5cf52d04c7719d6e": "Target machine",
+  "4a105e260319a8b0": "Coding worker model mode",
+  "2768a511e9d50e90": "Optional · Also reads SOUL.md & MEMORY.md",
+  "75c31febdd7180d7": "Extra instructions",
+  "e8939001f3c5776a": "Optional role-specific instructions appended to this bot's workspace guide.",
+  "6fbb816eb0f0944c": "Save bot",
+  "8866d9e772241d4d": "Create bot",
+  "a5841f0bfcb10064": "Alert",
+  "f9486b6e65bc81f8": "Notify",
+  "7745768b62abc859": "Sleep",
+  "88d224e734dd04a6": "卵石",
+  "1854323b0bc2245b": "圆角方块",
+  "626bb49b99ec3ab9": "圆形",
+  "dc2a6d999d0f1c18": "云朵",
+  "ed0635daba421a0e": "水滴",
+  "effbee288580dcc1": "胶囊",
+  "10189e78e8143741": "六边形",
+  "be70f543a8ce23d6": "星形",
+  "871c7b644686200c": "五角星",
+  "83d2449f10971915": "斜方块",
+  "b95961eecc967da7": "四角闪星",
+  "37683224c808ac07": "四叶草",
+  "6faee4ace2aecaaf": "花朵",
+  "36973a02c5e26359": "三角形",
+  "449308cebad14a19": "五边形",
+  "d5088e807a0d4fff": "放射星",
+  "003808e1ba6b0160": "方块",
+  "88444a47ed743c5b": "涂鸦",
+  "8b3732b19225bb15": "渐变",
+  "c1686e1830394685": "人物",
+  "d24a1fc5120a3502": "方形",
+  "27164853a02e45f0": "Approval required",
+  "07a32ce4396e4397": "Configure the bot's identity, chat model, thinking effort, and how it dispatches coding tasks.",
+  "5634666c9cfc714d": [
+    "运行于 ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "f11d8c9f4a9ee220": "Avatar",
+  "72ea70b1b2a0b957": "Living",
+  "09387defcd9031a6": "Classic",
+  "2a865d3338a13120": "随机换一个",
+  "92068d6298638caa": "Move cursor or click to poke",
+  "c4b493f63f592013": "Preview state",
+  "4e3097059c78ff40": "形状",
+  "eb47c378bb8311fd": "配色",
+  "35d88199b7dd7f43": "Style",
+  "16de39446c4d4f20": "角色",
+  "8baf8bea22ea7642": "Approval required",
+  "b6b3688b79ff5a5f": "Auto-accept edits",
+  "5574c20e473ddb5b": "Full access",
+  "6848ee5c4ba6c5a9": "Dispatched coding tasks",
+  "5a9d5eba8361cd7d": "When this bot launches work in a code repository, it uses this machine and model.",
+  "3428bd37b3428473": "Coding worker model",
+  "f33c9ef945005320": "Same as bot",
+  "abf6d9a639f0797a": "Custom model",
+  "a09e056266fafc85": "无法保存群组房间",
+  "4a493e5fa8a66b50": "群组房间已更新",
+  "7cf761139392a912": "群组房间已创建",
+  "24c640222cbda0f4": "编辑多 Bot 群组",
+  "97914ecf7ce60793": "新建多 Bot 群组",
+  "01bd63ff4f324cb5": "群组名称",
+  "5d05dd84c50a8f84": "例如：线上值班室",
+  "7e804a3906657b31": "Select at least 1 bot",
+  "98ede0f36a09cb04": "成员 Bot",
+  "b4a94f153a54a6a8": "When no @mention",
+  "bb925f29fdeecec0": "Default responder",
+  "3ef8bda00bb43fbe": "Bot-to-bot @mentions",
+  "719b0c2acaaa2653": "最大自动接力跳数",
+  "4ed26aadf86dac90": "0 (Manual only)",
+  "2efd41fc5a8206a3": "可选的群组协作规则",
+  "6bc1111e24338d8a": "群组规则 (GROUP_SOUL)",
+  "3ad91d910f59c8f8": "e.g. Coordinator summarizes first, then asks @Reviewer to audit before concluding.",
+  "1ffabb22dbd93b96": "保存群组",
+  "765cff869ed51b4e": "创建群组",
+  "61af4ddcba1d1326": "Bring multiple bots into one shared conversation. Mention @BotName to route in parallel or let bots hand off to each other.",
+  "68e0659cf15860dd": "Could not send message",
+  "06b05ee387a8419e": ["删除群组 \"", ["name"], "\"？"],
+  "3e3f1452b0a1290e": "群组聊天记录将被删除，各 Bot 的工作区文件保持不变。",
+  "992b4806dd69152a": "群组",
+  "11119f783bf35035": "编辑群组",
+  "12f84c5082d21f34": "删除群组",
+  "fc2e8e2e667b0493": "发送消息… 使用 @Bot名称 可指定或并行派发多个 Bot",
+  "9957b557a1d24758": "未找到该群组",
+  "ded63faf92c25ef3": "该群组可能已被删除，或对应环境已断开连接。",
+  "181bb62686f932c9": "返回 Bot 首页",
+  "1d9dc6e01b83435d": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " 正在回复…"
+  ],
+  "3305867774a300d2": "Mention one or more bots with @Name to run them in parallel, or send a message directly to the default responder.",
+  "b506051a16983f66": [
+    "Relay #",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "c934da5324458f35": "思考中…",
+  "76c7db717571ae61": "Thinking…",
+  "1168d0b54232a485": "Failed",
+  "9e6cc970d693dbd5": "查看执行线程",
+  "698df94cfb830a1c": "Search bots",
+  "c90b580124708145": "创建 Bot 或群组",
+  "60969cdbdd3d0399": "Approve pairing",
+  "35ae25bc6d1c99aa": "Reject pairing",
+  "96341a8125fa4375": "Bots & channels settings",
+  "9326a52bb3fdeb86": "Pending pairing requests",
+  "c8e7114581bb7d31": [
+    "Code ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "cf6c5b2311f8b587": "Pending task authorizations",
+  "7f87c9c0f051be86": "No bots configured on connected environments yet.",
+  "f05da3f95ff274ad": "Set up your first bot",
+  "9188f0608a8ebb58": "No matching bots",
+  "051c299faaea96d1": "群聊",
+  "4ded69266072369e": "Working…",
+  "b6363a52eb8619d8": "Bots",
+  "8a2e151cb9d41617": "Needs input",
+  "75f16d657263dc00": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " running"
+  ],
+  "6b49f00077eb3f8e": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "/",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " ",
+    "在线"
+  ],
+  "581e542082aff7d5": ["不允许访问工作区路径“", ["path"], "”。"],
+  "de98c92500f71189": "加载工作区文件失败。",
+  "e76a4fff31f5beab": ["已保存 ", ["file"]],
+  "8726f27eeecbf46e": "此文件自打开后已发生变更。请先重新加载最新版本再保存。",
+  "4407f55854768c36": "保存工作区文件失败。",
+  "f44f9417b507052d": "查看模式",
+  "9267c11000828f1e": "重新加载文件",
+  "00c8022eef45ee69": "重新加载最新版本",
+  "c27c61d9ebfdd067": [["file"], " 的内容"],
+  "f572b07018a96ff1": "为此 Bot 编写 Markdown 指令或记忆笔记…",
+  "e09a36ef3ffd9115": "未保存",
+  "1e850b13fa5eae43": "已保存",
+  "960c52b8d97eea57": [
+    "更新于 ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "98ed9fb98a2d7d1a": "尚未创建：保存以创建",
+  "444bf7b568f507b3": "重新加载最新版本",
+  "8fc628bfd422446f": "正在加载工作区文件…",
+  "a048be9e77a0ca63": "受 SHA-256 并发校验保护",
+  "3d226371fa31a827": "按 ⌘S / Ctrl+S 保存",
+  "ff6093d17fb48a44": "此工作区文件当前为空。",
+  "f7351e7ce18e638d": "编辑文件",
+  "e13565b6fef936d1": "放弃此文件未保存的更改？",
+  "bb805a94e1909566": "放弃并关闭",
+  "e58ace32da3bf425": "放弃更改",
+  "ab4347886f19c4cf": "Could not open bot chat",
+  "bbe0206d49272e4b": ["Delete \"", ["name"], "\"?"],
+  "9bde6407dffb803c": "其渠道将断开连接，工作区也会一并清理。",
+  "897448fff5f2b568": "Could not delete bot",
+  "6e7b06c34989f02a": ["Disconnect \"", ["name"], "\"?"],
+  "8cd5acfc085443f3": "Stored channel credentials will be removed.",
+  "a8252064cb8fbfe7": "Could not remove channel",
+  "36dcca17d8bd00f2": "Connection verified",
+  "d31228d4fc7f1fb6": "Connection test failed",
+  "43296edb24538b97": "Create a bot to start chatting in T3 Bot or connect messaging channel plugins.",
+  "7548c32017003410": "No bots yet",
+  "5991e35fd9760729": "Same model",
+  "263a68303cccdf1c": ["Actions for ", ["name"]],
+  "c60de310b3db4c73": "Channels",
+  "6d523f31139ac966": "Your bots work inside T3 Bot without any external channel. Add a channel plugin whenever you want to chat from IM.",
+  "5eb3c38dc88865ab": "No external channels connected",
+  "28a6f12ccddf0941": "Pending approvals",
+  "32a98881a4f5af2f": ["Pairing code ", ["code"], " via ", ["channel"]],
+  "1cd6832bb4d6c7e7": "Persistent assistants with their own workspace (SOUL.md, IDENTITY.md, MEMORY.md) that chat directly in T3 Bot or over IM channels and dispatch coding work across machines.",
+  "c45458479459e3f9": "Chat",
+  "d90ba5c1e07608e0": "Add channel",
+  "aba29e77e52bca46": "Delete",
+  "e718eeb96bd9bc3e": [
+    "Dispatches to ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " (",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ")"
+  ],
+  "e011a44bb508c2fa": "Connect external messaging platforms through channel plugins.",
+  "b99e9f6eabb92275": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " active chats"
+  ],
+  "25a6b69df06bbf7f": "Could not save channel",
+  "9e65839c7aece410": "Channel updated",
+  "5fee85632b147be1": "Channel connected",
+  "14cc2ee03832b07a": "Edit channel",
+  "ecc6bd61b660e279": "Add channel",
+  "d27b5e66940917fd": "Channel plugin",
+  "3102db7bb1c12a63": "Save channel",
+  "9c17738a6e3d2e21": "Connect channel",
+  "edd607ff0f3db59d": "Connect an external messaging channel plugin to this bot.",
+  "8600024cb69094eb": "Switch workspace mode (T3 Bot)",
+  "d41556b5b443cc2c": "Switch workspace mode (T3 Code)",
+  "57886ae9c159ba86": "待处理",
+  "4d8b6c21ef2d02c6": "Error",
+  "6e1cf7870eb5af9c": "Paused",
+  "c07446ba3a19fb30": [
+    "由 ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " 发起"
+  ],
+  "bf46e8fef8b70c52": [
+    "From room ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "aa0beb480fc975a6": [
+    "Sent via ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "e4768b1549301dab": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " via ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "90de2dd2499ccc03": "工作区：切换 T3 Code / T3 Bot",
+  "1965e4a5e94432e2": "Bots & channels",
+  "b21b1e0ba989ba79": "bot feishu lark channel pairing allowlist avatar long connection oncall assistant",
+  "bf22bdba7a344153": "飞书 / Lark",
+  "c2e2337c8269aec5": "Long Connection WebSocket (no public webhook or port forwarding required)",
+  "919a41ec52e9da4a": "Channel name",
+  "4bee2013efaedba8": "e.g. Engineering Feishu",
+  "f192f7e4f4668515": "Leave blank to keep",
+  "8f95ab7d2499770f": "App Secret",
+  "4b7cb4af9d067cb2": "Stored encrypted",
+  "1da99fb9dab8c684": "Platform",
+  "ca441e3a3d9d1111": "Direct messages",
+  "298f5402ce9cb7d3": "Lark (International)",
+  "618c5ec1e36b5fde": "Feishu (China)",
+  "c96e019b22b8ce38": "Allowlist only",
+  "4fa8185d68804f61": "Pairing approval",
+  "c9e6cde3eac01132": "Feishu (China)",
+  "ab9948d843bc7efb": "Lark (International)",
+  "7864dab65202344e": "Pairing approval",
+  "01af3976adca51e0": "Allowlist only",
+  "20fdf6ce94f378bc": "群聊需 @提及才回复",
+  "bc48cff4dfd23ebb": "在群聊中仅当被明确 @提及 时才响应。",
+  "ebe623df77d4fc44": "Telegram",
+  "668a4e3925941a9e": "使用 Telegram Bot API 长轮询（无需公网 Webhook 地址）。",
+  "8c156b6dee413a9e": "例如：个人 Telegram",
+  "cff321791cd4c41e": "从 @BotFather 获取",
+  "d81cf5193abf0a3a": "Bot Token",
+  "ddcc7cc82926ea81": "可选 · 自动识别",
+  "fcd1ceb74fd13723": "Bot 用户名",
+  "53ee5205686a8828": "可选 · 自定义 Bot API 代理地址",
+  "43f1e517b0d8f644": "API 基础地址",
+  "74fe03928baab5e6": "在群聊中仅当被明确 @提及 或回复时才响应。",
   "6617389cf73f6aab": "请先更新当前客户端和远程机器上的 T3 Code，再连接。",
   "5c31e4dd26561ecd": "连接请求已被拒绝或已过期。请重新发起连接。",
   "9fc778a80f86bacb": "Self-hosted relay",
