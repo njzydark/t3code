@@ -1,9 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { BotIcon, CheckIcon, ChevronDownIcon, Code2Icon, SettingsIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { isHomeDraftOpen } from "../../homeDraft";
 import { shortcutLabelForCommand } from "../../keybindings";
 import { cn } from "../../lib/utils";
 import { botClients, useSidebarWorkspaceModeStore } from "../../state/bots";
@@ -20,6 +21,7 @@ export function WorkspaceModeMenu({
 }) {
   const gt = useGT();
   const navigate = useNavigate();
+  const router = useRouter();
   const mode = useSidebarWorkspaceModeStore((s) => s.mode);
   const setMode = useSidebarWorkspaceModeStore((s) => s.setMode);
   const botState = useAtomValue(botClients.aggregated);
@@ -58,6 +60,7 @@ export function WorkspaceModeMenu({
       <MenuPopup align="start" side="bottom" sideOffset={6}>
         <MenuItem
           onClick={() => {
+            if (mode === "code" && isHomeDraftOpen(router)) return;
             setMode("code");
             void navigate({ to: "/" });
           }}
