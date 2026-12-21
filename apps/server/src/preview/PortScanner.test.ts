@@ -1114,7 +1114,7 @@ effectIt.effect.each([
         FetchHttpClient.layer,
         Layer.succeed(ProcessRunner.ProcessRunner, {
           run: (input) => {
-            if (input.command === "lsof") {
+            if (isLsofProbe(input)) {
               return Effect.succeed(processOutput(`p4242\ncrspack-node\nn*:8080\n`));
             }
             const pids = input.args.at(-1)!.split(",");
@@ -1161,7 +1161,7 @@ effectIt.effect("retries failed macOS ancestor reads and batches shared parents"
         FetchHttpClient.layer,
         Layer.succeed(ProcessRunner.ProcessRunner, {
           run: (input) => {
-            if (input.command === "lsof") {
+            if (isLsofProbe(input)) {
               return Effect.succeed(
                 processOutput("p4242\ncrspack-node\nn*:8080\np4243\ncrspack-node\nn*:8081\n"),
               );
