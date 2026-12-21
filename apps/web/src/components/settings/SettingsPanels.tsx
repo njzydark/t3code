@@ -1,3 +1,4 @@
+import { telemetryDisabled } from "@t3tools/shared/telemetryPolicy";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { useAtomValue } from "@effect/atom-react";
@@ -2552,6 +2553,7 @@ function AgentFeedbackRow() {
   const m = useMessages();
   const mixed = useScopedSettingsMixed(["agentFeedback"]);
   if (
+    telemetryDisabled ||
     scope.kind === "project" ||
     scope.kind === "checkout" ||
     connectedEnvironments.length === 0 ||
