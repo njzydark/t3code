@@ -2,6 +2,7 @@ import {
   canonicalJsonDigest,
   CommandId,
   type EnvironmentId,
+  type ModelSelection,
   MessageId,
   NodeId,
   RuntimeRequestId,
@@ -1327,6 +1328,7 @@ const make = Effect.gen(function* () {
   )(function* (scope, input) {
     const parentThreadId = scope.thread.threadId;
     const parent = yield* threads.getThreadRecords(parentThreadId, ["runs"]).pipe(
+      Effect.tapError((cause) => Effect.logWarning("The calling thread was not found.", cause)),
       Effect.mapError(
         () =>
           new OrchestratorMcpFailure({

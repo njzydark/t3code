@@ -124,8 +124,7 @@ const buildHandlers = Effect.gen(function* () {
     if (scope.client?.linked === true) return false;
     if (!scope.capabilities.has("orchestration")) return false;
     if (Option.isNone(forwardingOpt) || Option.isNone(linksOpt)) return false;
-    const enabled = yield* linksOpt.value.enabled.pipe(Effect.orElseSucceed(() => false));
-    if (!enabled) return false;
+    if (linksOpt.value.disabled !== undefined) return false;
     const callerShell =
       scope.thread === undefined
         ? null
@@ -699,6 +698,9 @@ const buildHandlers = Effect.gen(function* () {
               yield* digestOpt.value
                 .digest(Digest.sha256, textEncoder.encode(approvalPayloadText))
                 .pipe(
+                  Effect.tapError((cause) =>
+                    Effect.logWarning("Failed to hash bot creation approval payload.", cause),
+                  ),
                   Effect.mapError(
                     () =>
                       new OrchestratorMcpFailure({

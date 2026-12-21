@@ -70,47 +70,52 @@ export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
   }, [closeSearch, searching, listFocused, navigation, isTabActive]);
 
   return (
-    <AppBar
-      title="T3 Code"
-      titleContent={
-        <WorkspaceBrandTitle
-          accessibilityLabel={props.accessibilityLabel}
-          onOpenEnvironments={props.onOpenEnvironments}
-        />
-      }
-      search={{
-        inputRef: searchInputRef,
-        value: search.value,
-        onChangeText: (value) => {
-          if (searching && !searchOpen) {
+    <>
+      <AppBar
+        title={botHome ? gt`T3 Bot` : "T3 Code"}
+        titleContent={
+          <WorkspaceBrandTitle
+            accessibilityLabel={props.accessibilityLabel}
+            onOpenEnvironments={props.onOpenEnvironments}
+          />
+        }
+        search={{
+          inputRef: searchInputRef,
+          value: search.value,
+          onChangeText: (value) => {
+            if (searching && !searchOpen) {
+              setSearchOpen(true);
+              search.onActiveChange?.(true);
+            }
+            onSearchQueryChange(value);
+          },
+          placeholder: search.placeholder,
+          accessibilityLabel: botHome ? search.placeholder : search.accessibilityLabel,
+          active: searching,
+          onOpen: openSearch,
+          onClose: closeSearch,
+          onSubmit: () => rememberSearch(search.value),
+          onClear: () => {
+            rememberSearch(search.value);
             setSearchOpen(true);
             search.onActiveChange?.(true);
-          }
-          onSearchQueryChange(value);
-        },
-        placeholder: search.placeholder,
-        accessibilityLabel: search.accessibilityLabel,
-        active: searching,
-        onOpen: openSearch,
-        onClose: closeSearch,
-        onSubmit: () => rememberSearch(search.value),
-        onClear: () => {
-          rememberSearch(search.value);
-          setSearchOpen(true);
-          search.onActiveChange?.(true);
-        },
-      }}
-      menus={
-        connectionState.hasConnections
-          ? [
-              {
-                title: gt`Filter threads`,
-                icon: workspaceListFilterIcon(props.filter.customized),
-                items: props.filter.items,
-              },
-            ]
-          : undefined
-      }
-    />
+          },
+        }}
+        menus={
+          botHome
+            ? [botHome.menu]
+            : connectionState.hasConnections
+              ? [
+                  {
+                    title: gt`Filter threads`,
+                    icon: workspaceListFilterIcon(props.filter.customized),
+                    items: props.filter.items,
+                  },
+                ]
+              : undefined
+        }
+      />
+      {botHome?.sheet}
+    </>
   );
 }

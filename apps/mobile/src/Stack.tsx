@@ -411,6 +411,21 @@ const SETTINGS_SCREENS = {
     linking: "settings/tools",
     options: settingsPage(),
   }),
+  BotHub: createNativeStackScreen({
+    screen: BotHubRouteScreen,
+    linking: "bots",
+    options: settingsPage(),
+  }),
+  BotRoom: createNativeStackScreen({
+    screen: BotRoomRouteScreen,
+    linking: "bots/rooms/:environmentId/:roomId",
+    options: pageRoute(),
+  }),
+  SettingsBots: createNativeStackScreen({
+    screen: SettingsBotsRouteScreen,
+    linking: "settings/bots",
+    options: settingsPage(),
+  }),
   SettingsScheduledTasks: createNativeStackScreen({
     screen: SettingsScheduledTasksRouteScreen,
     linking: "settings/scheduled-tasks",

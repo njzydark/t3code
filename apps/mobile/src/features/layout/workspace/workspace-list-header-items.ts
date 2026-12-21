@@ -15,24 +15,20 @@ function sfSymbolIcon(name: string): NativeHeaderIcon {
   return { type: "sfSymbol", name: name as never };
 }
 
-function toNativeHeaderMenuItems(
-  items: ReadonlyArray<AppBarMenuItem>,
-  showIcons: boolean,
-): NativeHeaderMenuItems {
+function toNativeHeaderMenuItems(items: ReadonlyArray<AppBarMenuItem>): NativeHeaderMenuItems {
   return items.map((item) =>
     "items" in item
       ? {
           type: "submenu" as const,
           label: item.title ?? "",
-          icon: showIcons && item.icon ? sfSymbolIcon(item.icon) : undefined,
-          items: toNativeHeaderMenuItems(item.items, showIcons),
+          icon: item.icon ? sfSymbolIcon(item.icon) : undefined,
+          items: toNativeHeaderMenuItems(item.items),
         }
       : {
           type: "action" as const,
           label: item.title,
-          icon: item.icon ? sfSymbolIcon(item.icon) : undefined,
           description: item.subtitle,
-          icon: showIcons && item.icon ? sfSymbolIcon(item.icon) : undefined,
+          icon: item.icon ? sfSymbolIcon(item.icon) : undefined,
           disabled: item.disabled,
           onPress: item.onPress,
           state: item.selected ? ("on" as const) : undefined,
@@ -61,7 +57,7 @@ export function createWorkspaceListHeaderItems(input: {
       icon: sfSymbolIcon(input.menu.icon),
       menu: {
         title: input.menu.title,
-        items: toNativeHeaderMenuItems(input.menu.items, input.menu.icon === "plus"),
+        items: toNativeHeaderMenuItems(input.menu.items),
       },
     }),
     ...(input.onOpenSettings

@@ -197,10 +197,11 @@ export function AppBar(props: AppBarProps) {
           // Header options merge, so a guard that ends must turn swipe-back on again.
           ...(props.guardBack !== undefined ? { gestureEnabled: !props.guardBack } : undefined),
           title,
+          headerTitle: props.titleContent ? () => props.titleContent : undefined,
           headerTitleMenu: props.titleMenu?.items.length
             ? titleMenu(props.titleMenu.items, headerId)
             : undefined,
-          unstable_headerSubtitle: subtitle || undefined,
+          unstable_headerSubtitle: props.titleContent ? undefined : subtitle || undefined,
           // Always set, so a header that drops the accent goes back to the system style.
           headerSubtitleStyle: props.subtitleAccent
             ? { color: colors["--color-primary-text"], fontSize: 13 }

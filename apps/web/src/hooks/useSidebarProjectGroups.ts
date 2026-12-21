@@ -167,7 +167,10 @@ export function sortLogicalProjectsByRanks<
 }
 
 export function useSidebarProjectGroups(excludedEnvironmentIds?: ReadonlySet<EnvironmentId>) {
-  const projects = useProjects();
+  const botWorkspaceKeys = useAtomValue(botClients.aggregated).workspaceProjectKeys;
+  const projects = useProjects().filter(
+    (project) => !isBotWorkspaceProject(project.environmentId, project.id, botWorkspaceKeys),
+  );
   const projectOrder = useUiStateStore((store) => store.projectOrder);
   const sortOrder = useClientSettings((s) => s.sidebarProjectSortOrder);
   const ranks = useProjectSortRanks(sortOrder, "visible");

@@ -434,10 +434,23 @@ export const layer: Layer.Layer<
             });
           }
           const message = withMessageReferences(storedMessage, loaded.session.value, false);
-          const appContext = yield* McpAppModelContext.forProvider(
-            mcpAppModelContext,
-            input.threadId,
-          );
+          const [mcpAppContext, botAppContext] = yield* Effect.all([
+            McpAppModelContext.forProvider(mcpAppModelContext, input.threadId),
+            Option.isNone(botTurnContext)
+              ? Effect.succeed([] as BotTurnContext.BotTurnAppContext)
+              : projections.getThreadShell(input.threadId).pipe(
+                  Effect.flatMap((shell) =>
+                    shell === null
+                      ? Effect.succeed([] as BotTurnContext.BotTurnAppContext)
+                      : BotTurnContext.forThread(botTurnContext, {
+                          threadId: input.threadId,
+                          projectId: shell.projectId,
+                        }),
+                  ),
+                  Effect.orElseSucceed(() => [] as BotTurnContext.BotTurnAppContext),
+                ),
+          ]);
+          const appContext = [...mcpAppContext, ...botAppContext];
           yield* loaded.session.value
             .steerTurn({
               threadId: input.threadId,

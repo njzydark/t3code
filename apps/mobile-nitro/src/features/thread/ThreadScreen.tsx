@@ -1177,10 +1177,25 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
         ) ?? null)
       : null;
 
+  const aggregatedBots = useAtomValue(botClients.aggregated);
+  const activeCollaboration =
+    aggregatedBots.collaborationsByThreadKey.get(botScopedKey(environmentId, threadId)) ?? null;
+  const collaborationSubtitle =
+    activeCollaboration === null
+      ? null
+      : activeCollaboration.callerName
+        ? activeCollaboration.callerEnvironmentLabel &&
+          activeCollaboration.callerEnvironmentId !== environmentId
+          ? m(
+              msg`Bot collaboration from ${{ caller: `${activeCollaboration.callerName} (${activeCollaboration.callerEnvironmentLabel})` }}`,
+            )
+          : m(msg`Bot collaboration from ${{ caller: activeCollaboration.callerName }}`)
+        : m(msg("Bot collaboration"));
   const title = shell?.title ?? params.title;
   // A running git action shows here, like apps/mobile's progress toast.
   const subtitle =
     gitMenu.busy ??
+    collaborationSubtitle ??
     (syncingMessages
       ? m(msg("Syncing messages…"))
       : environmentLabel !== undefined
@@ -2044,21 +2059,6 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
     pendingEntry === null &&
     !historyLoading &&
     !hasMoreHistory;
-
-  const aggregatedBots = useAtomValue(botClients.aggregated);
-  const activeCollaboration =
-    aggregatedBots.collaborationsByThreadKey.get(botScopedKey(environmentId, threadId)) ?? null;
-  const collaborationSubtitle =
-    activeCollaboration === null
-      ? null
-      : activeCollaboration.callerName
-        ? activeCollaboration.callerEnvironmentLabel &&
-          activeCollaboration.callerEnvironmentId !== environmentId
-          ? m(
-              msg`Bot collaboration from ${{ caller: `${activeCollaboration.callerName} (${activeCollaboration.callerEnvironmentLabel})` }}`,
-            )
-          : m(msg`Bot collaboration from ${{ caller: activeCollaboration.callerName }}`)
-        : m(msg("Bot collaboration"));
 
   return (
     <TimelineContext.Provider value={actions}>

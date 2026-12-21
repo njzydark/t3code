@@ -273,13 +273,12 @@ export function makeBotRoomCoordinator(input: {
   const sendUserMessage = Effect.fn("BotRoomCoordinator.sendUserMessage")(function* (
     sendInput: BotSendRoomMessageInput,
   ): Effect.fn.Return<BotSendRoomMessageResult, BotError> {
-    const roomOpt = yield* store
-      .getRoom(sendInput.roomId)
-      .pipe(
-        Effect.mapError(
-          () => new BotError({ code: "internal", message: "Failed to load bot room." }),
-        ),
-      );
+    const roomOpt = yield* store.getRoom(sendInput.roomId).pipe(
+      Effect.tapError((cause) => Effect.logWarning("Failed to load bot room.", cause)),
+      Effect.mapError(
+        () => new BotError({ code: "internal", message: "Failed to load bot room." }),
+      ),
+    );
     if (Option.isNone(roomOpt)) {
       return yield* new BotError({
         code: "not_found",
@@ -287,13 +286,12 @@ export function makeBotRoomCoordinator(input: {
       });
     }
     const room = roomOpt.value;
-    const allProfiles = yield* store
-      .listProfiles()
-      .pipe(
-        Effect.mapError(
-          () => new BotError({ code: "internal", message: "Failed to list bot profiles." }),
-        ),
-      );
+    const allProfiles = yield* store.listProfiles().pipe(
+      Effect.tapError((cause) => Effect.logWarning("Failed to list bot profiles.", cause)),
+      Effect.mapError(
+        () => new BotError({ code: "internal", message: "Failed to list bot profiles." }),
+      ),
+    );
     const memberSet = new Set(room.memberBotIds);
     const memberProfiles = allProfiles.filter((p) => memberSet.has(p.id));
     const targets = resolveRoomTargetBots({
@@ -327,13 +325,12 @@ export function makeBotRoomCoordinator(input: {
       createdAt: nowIso,
       updatedAt: nowIso,
     };
-    yield* store
-      .upsertRoomMessage(userMessage)
-      .pipe(
-        Effect.mapError(
-          () => new BotError({ code: "internal", message: "Failed to persist room message." }),
-        ),
-      );
+    yield* store.upsertRoomMessage(userMessage).pipe(
+      Effect.tapError((cause) => Effect.logWarning("Failed to persist room message.", cause)),
+      Effect.mapError(
+        () => new BotError({ code: "internal", message: "Failed to persist room message." }),
+      ),
+    );
 
     const triggeredMessages: Array<BotRoomMessage> = [];
     for (let index = 0; index < targets.length; index += 1) {

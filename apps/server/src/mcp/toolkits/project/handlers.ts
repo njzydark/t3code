@@ -1,3 +1,4 @@
+import { isBotWorkspaceThread, isBotWorkspaceProjectId } from "@t3tools/contracts";
 import {
   CommandId,
   type EnvironmentId,
@@ -703,12 +704,20 @@ const launchesThread = McpToolAccess.startsThreads(
       const run = result.projection.runs.find((run) => run.userMessageId === messageId);
       // A retry leaves the thread's group to the user. One that raced the first call only
       // shows as resumed.
-      if (caller !== undefined && !replaying && !result.resumed)
+      // Bot dispatches are tracked and woken by BotExecutionBridge. A launch group
+      // would also expose the private caller title in the target Code workspace.
+      const botDispatch = caller !== undefined && isBotWorkspaceThread(caller);
+      if (caller !== undefined && !botDispatch && !replaying && !result.resumed)
         yield* SpawnGroup.groupSpawnedThread(scope, context.threads, caller.id, (group) =>
           SpawnGroup.joinSpawnGroup(context.threads, thread.id, group),
         );
       const link = McpInvocationContext.threadLinkFor(scope, thread.id, thread.title);
-      if (input.notifyOnCompletion === true && caller !== undefined && run !== undefined)
+      if (
+        !botDispatch &&
+        input.notifyOnCompletion === true &&
+        caller !== undefined &&
+        run !== undefined
+      )
         yield* notifyWhenLaunchEnds({
           callerId: caller.id,
           threadId: thread.id,
@@ -736,6 +745,40 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
       Effect.gen(function* () {
         const { scope, threads, caller } = yield* loadCaller();
         const forwarding = yield* Effect.serviceOption(PeerForwarding.PeerForwarding);
+        const hasInitialRun =
+          launched.runId !== null ||
+          Boolean(input.message?.trim()) ||
+          (input.attachments?.length ?? 0) > 0;
+        let tracked = false;
+        if (
+          scope.thread !== undefined &&
+          hasInitialRun &&
+          input.delegatedFrom === undefined &&
+          input.workflowRun === undefined
+        ) {
+          const botsOpt = yield* Effect.serviceOption(BotService.BotService);
+          if (Option.isSome(botsOpt)) {
+            const linksOpt = yield* Effect.serviceOption(PeerLinks.PeerLinks);
+            const envLabel = Option.isSome(linksOpt)
+              ? yield* linksOpt.value.get(environmentId).pipe(
+                  Effect.map((opt) => (Option.isSome(opt) ? opt.value.label : undefined)),
+                  Effect.orElseSucceed(() => undefined),
+                )
+              : undefined;
+            tracked = yield* botsOpt.value
+              .recordRemoteDispatchedTask({
+                childThreadId: launched.threadId,
+                callerThreadId: scope.thread.threadId,
+                targetProjectId: launched.projectId,
+                targetEnvironmentId: environmentId,
+                ...(envLabel !== undefined ? { targetEnvironmentLabel: envLabel } : {}),
+                title: firstLineTitle(input.title) ?? input.title,
+                remoteRunId: launched.runId,
+              })
+              .pipe(Effect.orElseSucceed(() => false));
+          }
+        }
+        if (tracked) return launched;
         if (input.notifyOnCompletion === true && caller !== undefined && launched.runId !== null)
           yield* notifyWhenLaunchEnds(
             {
@@ -891,7 +934,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         .listPage({ cursor: input.cursor ?? 0, limit: input.limit ?? 20 })
         .pipe(Effect.mapError(unavailable));
       const visibleProjects = page.projects.filter(
-        (project) => !project.id.startsWith("bot:") && !project.id.startsWith("project:bot:"),
+        (project) => !isBotWorkspaceProjectId(project.id),
       );
       return { ...page, projects: visibleProjects.map(yield* withSavedProjectSettings) };
     }),

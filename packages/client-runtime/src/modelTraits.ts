@@ -1,4 +1,5 @@
 import type {
+  ModelCapabilities,
   ModelSelection,
   ProviderOptionChoice,
   ProviderOptionDescriptor,
@@ -226,7 +227,7 @@ export function switchBotModel(
 export function botReasoningControls(
   descriptors: ReadonlyArray<ProviderOptionDescriptor>,
   model: ModelSelection | null,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ) {
   return descriptors.filter(isReasoningControl).flatMap((descriptor) => {
     const choices =

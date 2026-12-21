@@ -61,42 +61,45 @@ function SidebarColumnHeader(
   });
 
   return (
-    <NativeStackScreenOptions
-      optionsVersion={[items, sidebar.width]}
-      options={{
-        ...getConnectionAwareBrandHeaderOptions({
-          headerWidth: sidebar.width,
-          trailingItemCount: items.length,
-          onOpenEnvironments: props.onOpenEnvironments,
-          fallbackTitleStyle: { fontSize: 18, fontWeight: "800" },
-          resolve: m,
-        }),
-        headerSearchBarOptions: {
-          ref: searchBarRef,
-          autoCapitalize: "none",
-          hideNavigationBar: false,
-          hideWhenScrolling: false,
-          obscureBackground: false,
-          placeholder: search.placeholder,
-          placement: "stacked",
-          onFocus: () => search.onActiveChange?.(true),
-          onBlur: () => {
-            if (lastNativeQueryRef.current.trim().length === 0) search.onActiveChange?.(false);
+    <>
+      <NativeStackScreenOptions
+        optionsVersion={[items, sidebar.width]}
+        options={{
+          ...getConnectionAwareBrandHeaderOptions({
+            headerWidth: sidebar.width,
+            trailingItemCount: items.length,
+            onOpenEnvironments: props.onOpenEnvironments,
+            fallbackTitleStyle: { fontSize: 18, fontWeight: "800" },
+            resolve: m,
+          }),
+          headerSearchBarOptions: {
+            ref: searchBarRef,
+            autoCapitalize: "none",
+            hideNavigationBar: false,
+            hideWhenScrolling: false,
+            obscureBackground: false,
+            placeholder: search.placeholder,
+            placement: "stacked",
+            onFocus: () => search.onActiveChange?.(true),
+            onBlur: () => {
+              if (lastNativeQueryRef.current.trim().length === 0) search.onActiveChange?.(false);
+            },
+            onCancelButtonPress: () => {
+              rememberSearch(search.value);
+              lastNativeQueryRef.current = "";
+              search.onChangeText("");
+              search.onActiveChange?.(false);
+            },
+            onChangeText: (event) => {
+              lastNativeQueryRef.current = event.nativeEvent.text;
+              search.onChangeText(event.nativeEvent.text);
+            },
+            onSearchButtonPress: () => rememberSearch(search.value),
           },
-          onCancelButtonPress: () => {
-            rememberSearch(search.value);
-            lastNativeQueryRef.current = "";
-            search.onChangeText("");
-            search.onActiveChange?.(false);
-          },
-          onChangeText: (event) => {
-            lastNativeQueryRef.current = event.nativeEvent.text;
-            search.onChangeText(event.nativeEvent.text);
-          },
-          onSearchButtonPress: () => rememberSearch(search.value),
-        },
-        unstable_headerRightItems: () => items,
-      }}
-    />
+          unstable_headerRightItems: () => items,
+        }}
+      />
+      {botHome?.sheet}
+    </>
   );
 }

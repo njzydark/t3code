@@ -42,7 +42,7 @@ export function Sheet(props: SheetProps) {
               hideBottomBorder
             />
             <ScreenContent>
-              <SheetOpenContext value={isOpen}>{props.children}</SheetOpenContext>
+              <SheetOpenContext value={effectiveOpen}>{props.children}</SheetOpenContext>
             </ScreenContent>
             <View
               pointerEvents="none"
