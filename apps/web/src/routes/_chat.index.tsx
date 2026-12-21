@@ -18,7 +18,7 @@ import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import { pickHomeProject } from "../homeDraft";
 import { useDeadlinePassed } from "../hooks/useDeadline";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
-import { botClients, isBotWorkspaceProject, useSidebarWorkspaceModeStore } from "../state/bots";
+import { botClients, useSidebarWorkspaceModeStore } from "../state/bots";
 import {
   readProject,
   useAllEnvironmentShellsBootstrapped,
@@ -79,9 +79,8 @@ function IndexDraftLanding() {
   const timedOut = useDeadlinePassed(waitingForPrimary ? deadline : null);
 
   const homeProject = pickHomeProject({
-    projects: projects.filter(
-      (project) => !isBotWorkspaceProject(project.environmentId, project.id, botWorkspaceKeys),
-    ),
+    projects,
+    botWorkspaceKeys,
     threads,
     connectedEnvironmentIds: connected,
     primary,
