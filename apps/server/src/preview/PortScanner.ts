@@ -478,11 +478,6 @@ const isServerSpawnedChild = (
 ): boolean =>
   parentPid !== null &&
   (parentPid === serverPid || (launcherPid !== undefined && parentPid === launcherPid));
-interface ProcessEnvironmentRow {
-  readonly isDevTools: boolean;
-  readonly ppid: number;
-  readonly threadId: ThreadId | null;
-}
 
 /**
  * Reads the parent pid and process group from `/proc/<pid>/stat`, whose command field can hold
@@ -500,6 +495,7 @@ const parseProcStat = (raw: string): { readonly parent: number; readonly group: 
 };
 
 interface PsEnvironmentRow {
+  readonly devTools: boolean;
   readonly parent: number;
   readonly group: number;
   readonly threadId: ThreadId | null;
@@ -519,7 +515,8 @@ const parsePsEnvironmentRows = (raw: string): ReadonlyMap<number, PsEnvironmentR
     rows.set(Number(match[1]), {
       parent: Number(match[2]),
       group: Number(match[3]),
-      threadId: value && !DEVTOOLS_PORT_ARGUMENT.test(match[4]!) ? ThreadId.make(value) : null,
+      devTools: DEVTOOLS_PORT_ARGUMENT.test(match[4]!),
+      threadId: value ? ThreadId.make(value) : null,
       mcpServer: AGENT_MCP_SERVER_ASSIGNMENT.test(match[4]!),
     });
   }
@@ -715,70 +712,6 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
   let requestedAgentScan = 1;
   let completedAgentScan = 0;
 
-  const readPsAgentThreads = Effect.fn("PortDiscovery.readPsAgentThreads")(function* (
-    pids: ReadonlyArray<number>,
-    launcherPid?: number,
-  ) {
-    const rows = new Map<number, ProcessEnvironmentRow>();
-    const visited = new Set<number>();
-    let pending = pids;
-    let failed = false;
-    // macOS loses ps environment output when a tool such as Rspack sets process.title.
-    for (let depth = 0; pending.length > 0 && depth < AGENT_ANCESTOR_LIMIT; depth += 1) {
-      for (const pid of pending) visited.add(pid);
-      const result = yield* processRunner
-        .run({
-          command: "ps",
-          args: ["-E", "-ww", "-o", "pid=,ppid=,command=", "-p", pending.join(",")],
-          timeout: Duration.millis(PS_TIMEOUT_MS),
-          maxOutputBytes: PS_MAX_OUTPUT_BYTES,
-        })
-        .pipe(Effect.option);
-      if (Option.isNone(result)) {
-        agentScanPending = true;
-        failed = true;
-        break;
-      }
-      const read = parsePsEnvironmentThreads(result.value.stdout);
-      for (const [pid, row] of read) rows.set(pid, row);
-      pending = [
-        ...new Set(
-          [...read.values()].flatMap(({ ppid, threadId }) =>
-            threadId === null && ppid > 1 && ppid !== process.pid && !visited.has(ppid)
-              ? [ppid]
-              : [],
-          ),
-        ),
-      ];
-    }
-    const threads = new Map<number, AgentListener | null>();
-    for (const pid of pids) {
-      const original = rows.get(pid);
-      if (!original) continue;
-      if (original.isDevTools) {
-        threads.set(pid, null);
-        continue;
-      }
-      let row = original;
-      const ancestors = new Set([pid]);
-      while (row.threadId === null && row.ppid !== process.pid && !ancestors.has(row.ppid)) {
-        ancestors.add(row.ppid);
-        const parent = rows.get(row.ppid);
-        if (!parent) break;
-        row = parent;
-      }
-      if (row.threadId !== null) {
-        threads.set(pid, {
-          threadId: row.threadId,
-          isAgentCli: isServerSpawnedChild(original.ppid, process.pid, launcherPid),
-        });
-      } else if (!failed) {
-        threads.set(pid, null);
-      }
-    }
-    return threads;
-  });
-
   const readAgentThreads = Effect.fn("PortDiscovery.readAgentThreads")(function* (
     pids: ReadonlyArray<number>,
   ) {
@@ -826,10 +759,45 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
           timeout: Duration.millis(PS_TIMEOUT_MS),
           maxOutputBytes: PS_MAX_OUTPUT_BYTES,
         });
-      const rows = parsePsEnvironmentRows(
-        (yield* ps(["-E", "-ww", "-o", "pid=,ppid=,pgid=,command=", "-p", unread.join(",")]))
-          .stdout,
-      );
+      const readRows = (ids: readonly number[]) =>
+        ps(["-E", "-ww", "-o", "pid=,ppid=,pgid=,command=", "-p", ids.join(",")]).pipe(
+          Effect.map((result) => parsePsEnvironmentRows(result.stdout)),
+        );
+      const rows = new Map(yield* readRows(unread));
+      // On macOS process.title can hide the environment. Only inherit the marker,
+      // keeping the listener's own process group and the upstream CLI exclusions.
+      const ancestors = new Map(rows);
+      let pending = [...rows.values()];
+      for (let depth = 1; depth < AGENT_ANCESTOR_LIMIT; depth++) {
+        const parents = new Set<number>();
+        for (const row of pending) {
+          if (
+            !row.devTools &&
+            row.threadId === null &&
+            row.parent > 1 &&
+            row.parent !== process.pid &&
+            row.parent !== launcherPid &&
+            !ancestors.has(row.parent)
+          )
+            parents.add(row.parent);
+        }
+        if (parents.size === 0) break;
+        const batch = yield* readRows([...parents]);
+        for (const [id, row] of batch) ancestors.set(id, row);
+        pending = [...batch.values()];
+      }
+      for (const [pid, listener] of rows) {
+        let row: PsEnvironmentRow | undefined = listener;
+        for (
+          let depth = 1;
+          row && !row.devTools && row.threadId === null && depth < AGENT_ANCESTOR_LIMIT;
+          depth++
+        ) {
+          if (row.parent === process.pid || row.parent === launcherPid) break;
+          row = ancestors.get(row.parent);
+        }
+        rows.set(pid, { ...listener, threadId: row && !row.devTools ? row.threadId : null });
+      }
       const readParents = (pids: ReadonlyArray<number>) =>
         pids.length === 0
           ? Effect.succeed(new Map<number, number>())
