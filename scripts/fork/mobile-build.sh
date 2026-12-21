@@ -253,8 +253,8 @@ if [[ "$platform" == ios ]]; then
       fi
       printf 'export T3CODE_IOS_BUILD_NUMBER=%q\n' "$T3CODE_IOS_BUILD_NUMBER"
     fi
-    if [[ -n "${T3CODE_UPSTREAM_BASELINE:-}" ]]; then
-      printf 'export T3CODE_UPSTREAM_BASELINE=%q\n' "$T3CODE_UPSTREAM_BASELINE"
+    if [[ -n "${T3CODE_MOBILE_UPSTREAM_BASELINE:-}" ]]; then
+      printf 'export T3CODE_MOBILE_UPSTREAM_BASELINE=%q\n' "$T3CODE_MOBILE_UPSTREAM_BASELINE"
     fi
   } > ios/.xcode.env.local
 
@@ -400,7 +400,7 @@ provenance = {
     'runtimeVersionPolicy': 'appVersion',
     'buildNumber': os.environ['MOBILE_BUILD_NUMBER'],
     'appVersion': json.loads(Path(sys.argv[4]).read_text())['version'],
-    **({'upstreamBaseline': os.environ['T3CODE_UPSTREAM_BASELINE']} if os.environ.get('T3CODE_UPSTREAM_BASELINE') else {}),
+    'upstreamBaseline': json.loads(Path(sys.argv[4]).read_text())['extra']['upstreamBaseline'],
     'repository': os.environ['GITHUB_REPOSITORY'],
     'commit': subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(),
     'workflowRef': os.environ['GITHUB_WORKFLOW_REF'],

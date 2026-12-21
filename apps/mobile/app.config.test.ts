@@ -9,6 +9,9 @@ import assetLinks from "../web/public/.well-known/assetlinks.json";
 // Keep config parsing independent of local env files and build credentials.
 vi.mock("../../scripts/lib/public-config.ts", () => ({
   loadRepoEnv: () => ({
+    T3CODE_MOBILE_VERSION: process.env.T3CODE_MOBILE_VERSION,
+    T3CODE_UPSTREAM_BASELINE: process.env.T3CODE_UPSTREAM_BASELINE,
+    T3CODE_MOBILE_UPSTREAM_BASELINE: process.env.T3CODE_MOBILE_UPSTREAM_BASELINE,
     ...(process.env.APP_VARIANT !== undefined ? { APP_VARIANT: process.env.APP_VARIANT } : {}),
     ...(process.env.T3CODE_IOS_BUNDLE_ID !== undefined
       ? { T3CODE_IOS_BUNDLE_ID: process.env.T3CODE_IOS_BUNDLE_ID }
@@ -63,6 +66,27 @@ it.each([
   ]);
   expect(assetLinks.map((link) => link.target.package_name)).toContain(identifier);
 });
+
+it("keeps the fork version and native build separate from the mobile baseline", async () => {
+  vi.stubEnv("T3CODE_MOBILE_VERSION", "2026.12.21");
+  vi.stubEnv("T3CODE_IOS_BUILD_NUMBER", "2612.21.2");
+  vi.stubEnv("T3CODE_UPSTREAM_BASELINE", "0.1.17 · main@1234567");
+  vi.stubEnv("T3CODE_MOBILE_UPSTREAM_BASELINE", " 3.0.0 · main@1234567 ");
+  const config = await loadConfig("production");
+  expect(config.version).toBe("2026.12.21");
+  expect(config.ios?.buildNumber).toBe("2612.21.2");
+  expect(config.extra?.upstreamBaseline).toBe("3.0.0 · main@1234567");
+});
+
+it.each(["production", "development"])("omits missing mobile metadata in %s", async (variant) => {
+  vi.stubEnv("T3CODE_MOBILE_VERSION", undefined);
+  vi.stubEnv("T3CODE_UPSTREAM_BASELINE", "0.1.17 · main@1234567");
+  vi.stubEnv("T3CODE_MOBILE_UPSTREAM_BASELINE", variant === "development" ? undefined : " ");
+  const config = await loadConfig(variant);
+  expect(config.extra).not.toHaveProperty("upstreamBaseline");
+  expect(config.extra?.appVariant).toBe(variant);
+});
+
 it("supports custom iOS distribution bundle and team IDs while keeping push and widgets", async () => {
   vi.stubEnv("T3CODE_IOS_BUNDLE_ID", "com.example.t3code");
   vi.stubEnv("T3CODE_IOS_TEAM_ID", "QNA45M2ZL8");

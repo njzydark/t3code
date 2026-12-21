@@ -77,6 +77,20 @@ def release_plan(day, app_version, tags, target, mobile, relay, upstream_short="
     }
 
 
+def mobile_version(commit, *, testflight=False):
+    if testflight:
+        eas = json.loads(git("show", f"{commit}:apps/mobile/eas.json"))
+        version = eas["build"]["testflight"]["env"]["T3CODE_MOBILE_VERSION"]
+    else:
+        config = git("show", f"{commit}:apps/mobile/app.config.ts")
+        # Match the production default updated by .github/scripts/set-mobile-version.cjs.
+        match = re.search(r'^[ \t]*version: repoEnv\.T3CODE_MOBILE_VERSION \?\? "([^"]+)"', config, re.M)
+        require(match, "Cannot find upstream mobile production version")
+        version = match[1]
+    require(re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,2}", version), "Invalid upstream mobile version")
+    return version
+
+
 def make_plan():
     source = git("rev-parse", "HEAD")
     require(source == os.environ["GITHUB_SHA"], "Release source differs from the workflow SHA")
@@ -85,7 +99,7 @@ def make_plan():
     upstream_date = git("show", "-s", "--format=%cs", baseline)
     app_version = json.loads(Path("apps/desktop/package.json").read_text())["version"]
     upstream_version = app_version.split("-")[0].split("+")[0]
-    upstream_baseline = f"{upstream_version} · main@{upstream_short} ({upstream_date})"
+    baseline_suffix = f" · main@{upstream_short} ({upstream_date})"
     plan = release_plan(
         datetime.now(ZoneInfo("Asia/Shanghai")).date(),
         app_version,
@@ -103,13 +117,18 @@ def make_plan():
     server = os.environ["GITHUB_SERVER_URL"]
     image = f"ghcr.io/{repository.lower()}/selfhosted-relay:{plan['version']}"
     ios_testflight = plan["mobile"] in ["ios", "all"] and os.environ.get("RELEASE_IOS_TESTFLIGHT") == "true"
+    production = ""
+    if plan["mobile"] in ["android", "all"] or (plan["mobile"] == "ios" and not ios_testflight):
+        production = mobile_version(baseline) + baseline_suffix
     plan.update({
         "commit": source,
         "upstream_base": baseline,
         "upstream_version": upstream_version,
         "upstream_short": upstream_short,
         "upstream_date": upstream_date,
-        "upstream_baseline": upstream_baseline,
+        "upstream_baseline": upstream_version + baseline_suffix,
+        "ios_baseline": mobile_version(baseline, testflight=True) + baseline_suffix if ios_testflight else production,
+        "android_baseline": production,
         "repository": repository,
         "run": f"{server}/{repository}/actions/runs/{os.environ['GITHUB_RUN_ID']}",
         "relay_images": [f"{image}-core", f"{image}-web"] if plan["relay"] else [],
@@ -149,6 +168,7 @@ def make_plan():
             "not the code signature; do not disable Gatekeeper globally."
         )
     if plan["mobile"] in ["ios", "all"]:
+        builds.append(f"- iOS upstream: `{plan['ios_baseline']}`.")
         if plan["ios_testflight"]:
             builds.append(f"- iOS (TestFlight): `{plan['mobile_version']}`; bundle build: `{plan['ios_build']}`.")
             installation.append("- The signed iOS IPA was uploaded to TestFlight; install or update from TestFlight.")
@@ -156,6 +176,7 @@ def make_plan():
             builds.append(f"- iOS: `{plan['mobile_version']}`; bundle build: `{plan['ios_build']}`.")
             installation.append("- The iOS IPA is unsigned; re-sign it, including embedded extensions/frameworks, before installing.")
     if plan["mobile"] in ["android", "all"]:
+        builds.append(f"- Android upstream: `{plan['android_baseline']}`.")
         builds.append(f"- Android: `{plan['mobile_version']}`; versionCode: `{plan['android_build']}`.")
         installation.append("- Android upgrades require the same signing key. Check the APK build/signature metadata.")
     if plan["mobile"] != "none":
@@ -175,7 +196,7 @@ def make_plan():
     installation.append("- Review compatibility, configuration changes, and the components actually tested before publishing.")
     body = f"""## Upstream baseline
 
-- Upstream version: `{plan['upstream_version']}` (`main@{plan['upstream_short']}`, {plan['upstream_date']})
+- Desktop/CLI version: `{plan['upstream_version']}` (`main@{plan['upstream_short']}`, {plan['upstream_date']})
 - Upstream commit: https://github.com/pingdotgg/t3code/commit/{baseline}
 
 ## Fork changes
@@ -213,7 +234,8 @@ def make_plan():
     (output / "fork-release.json").write_text(json.dumps(plan, indent=2) + "\n")
     (output / "release-notes.md").write_text(body)
     with open(os.environ["GITHUB_OUTPUT"], "a") as stream:
-        for key in ["tag", "version", "mobile_version", "android_build", "ios_build", "upstream_baseline"]:
+        for key in ["tag", "version", "mobile_version", "android_build", "ios_build", "upstream_baseline",
+                    "ios_baseline", "android_baseline"]:
             stream.write(f"{key}={plan[key]}\n")
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as stream:
         stream.write(body)
@@ -246,6 +268,8 @@ def verify_artifact(directory, plan):
             require(data["repository"] == plan["repository"], f"Repository mismatch: {path.name}")
             if "appVersion" in data:
                 platform = data["platform"]
+                require(platform in ("ios", "android") and data.get("upstreamBaseline") == plan[f"{platform}_baseline"],
+                        f"Mobile upstream baseline mismatch: {path.name}")
                 expected = plan["ios_build"] if platform == "ios" else plan["android_build"]
                 require(data["appVersion"] == plan["mobile_version"] and data["buildNumber"] == expected,
                         f"Mobile version mismatch: {path.name}")

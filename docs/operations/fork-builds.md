@@ -108,7 +108,7 @@ release on November 4, 2026, based on upstream `0.1.6`:
 | ------------------- | ---------------------------------------------- |
 | Release tag         | `fork-20261104.1`                              |
 | Desktop / CLI / Web | `0.1.6-fork.20261104.1.g161d82c`               |
-| Upstream baseline   | `0.1.6 · main@161d82c (2026-12-07)`            |
+| Desktop baseline    | `0.1.6 · main@161d82c (2026-12-07)`            |
 | Mobile app version  | `2026.11.4`                                    |
 | Android versionCode | `2026110401` (`YYYYMMDDNN`)                    |
 | iOS bundle build    | `2611.4.1` (`YYMM.D.N`)                        |
@@ -164,7 +164,11 @@ an incomplete draft: rerun the failed job before publishing it.
 
 The upstream `main` merge-base commit (`main@<shortsha>`) is encoded in the fork
 version suffix (`.g<shortsha>`) and surfaced in Desktop/Web and Mobile
-**Settings → About** alongside the app version.
+**Settings → About** alongside the app version. Mobile shows its own upstream
+version from that commit. Android and unsigned iOS use the production default
+in `apps/mobile/app.config.ts`. Signed TestFlight builds use the testflight
+profile in `apps/mobile/eas.json`. The fork date and native build numbers stay
+independent of these labels.
 
 Choose `all`, `desktop-all`, or one target. `desktop-all` builds both desktops
 without a separate CLI archive; the single Linux desktop target also includes

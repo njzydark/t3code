@@ -29,6 +29,7 @@ export MOBILE_VERSION_POLICY=appVersion
 export T3CODE_IOS_PERSONAL_TEAM=0
 export T3CODE_IOS_BUNDLE_ID="$bundle_id"
 export T3CODE_IOS_TEAM_ID="$team_id"
+export T3CODE_MOBILE_UPSTREAM_BASELINE="${T3CODE_MOBILE_UPSTREAM_BASELINE:-$(node -p 'require(process.argv[1]).build.testflight.env.T3CODE_MOBILE_VERSION' "$mobile/eas.json")}"
 export T3CODE_MOBILE_VERSION="${T3CODE_MOBILE_VERSION:-$default_version}"
 export T3CODE_IOS_BUILD_NUMBER="${T3CODE_IOS_BUILD_NUMBER:-$default_build}"
 export EXPO_NO_DOTENV=1
@@ -106,6 +107,7 @@ node_binary="$(node -p 'require("node:fs").realpathSync(process.execPath)')"
   printf 'export T3CODE_IOS_PERSONAL_TEAM=%q\n' "$T3CODE_IOS_PERSONAL_TEAM"
   printf 'export T3CODE_IOS_BUNDLE_ID=%q\n' "$T3CODE_IOS_BUNDLE_ID"
   printf 'export T3CODE_IOS_TEAM_ID=%q\n' "$T3CODE_IOS_TEAM_ID"
+  printf 'export T3CODE_MOBILE_UPSTREAM_BASELINE=%q\n' "$T3CODE_MOBILE_UPSTREAM_BASELINE"
   printf 'export T3CODE_MOBILE_VERSION=%q\n' "$T3CODE_MOBILE_VERSION"
   printf 'export T3CODE_IOS_BUILD_NUMBER=%q\n' "$T3CODE_IOS_BUILD_NUMBER"
   if [[ -n "${T3CODE_IOS_APP_NAME:-}" ]]; then

@@ -43,9 +43,17 @@ class ReleaseTests(unittest.TestCase):
             package.parent.mkdir(parents=True)
             package.write_text('{"version":"0.1.6"}')
             git("add", ".")
+            mobile = Path("apps/mobile")
+            mobile.mkdir()
+            (mobile / "app.config.ts").write_text('  version: repoEnv.T3CODE_MOBILE_VERSION ?? "2.6.2",')
+            (mobile / "eas.json").write_text(json.dumps({
+                "build": {"testflight": {"env": {"T3CODE_MOBILE_VERSION": "3.0.0"}}}
+            }))
+            git("add", "apps/mobile")
             git("commit", "-m", "upstream baseline")
             baseline = git("rev-parse", "HEAD")
             git("update-ref", "refs/remotes/origin/main", baseline)
+            (mobile / "app.config.ts").write_text('  version: repoEnv.T3CODE_MOBILE_VERSION ?? "2026.11.4",')
             Path("relay.txt").write_text("relay enabled\n")
             git("add", ".")
             git("commit", "-m", "previous relay feature")
@@ -60,7 +68,7 @@ class ReleaseTests(unittest.TestCase):
                 "GITHUB_SERVER_URL": "https://github.com", "GITHUB_RUN_ID": "42",
                 "GITHUB_OUTPUT": str(Path(directory) / "outputs"),
                 "GITHUB_STEP_SUMMARY": str(Path(directory) / "summary"),
-                "RELEASE_TARGET": "web", "RELEASE_MOBILE": "none", "RELEASE_RELAY": "false",
+                "RELEASE_TARGET": "web", "RELEASE_MOBILE": "all", "RELEASE_RELAY": "false",
                 "RELEASE_PUBLISH_RELAY": "false", "RELEASE_NOTES": "Reconnect no longer stalls.",
             }
             for rebased in [False, True]:
@@ -76,9 +84,14 @@ class ReleaseTests(unittest.TestCase):
                         source = git("rev-parse", "HEAD")
                         env["GITHUB_SHA"] = source
                         shutil.rmtree("release-plan")
+                    env["RELEASE_IOS_TESTFLIGHT"] = "true" if rebased else "false"
                     with patch.dict(os.environ, env), patch.object(release, "datetime", FrozenDateTime):
                         release.make_plan()
                     plan = json.loads(Path("release-plan/fork-release.json").read_text())
+                    ios_version = "3.0.0" if rebased else "2.6.2"
+                    self.assertIn(f"ios_baseline={ios_version} · main@{baseline[:7]}", Path("outputs").read_text())
+                    self.assertIn(f"android_baseline=2.6.2 · main@{baseline[:7]}", Path("outputs").read_text())
+                    self.assertEqual(plan["mobile_version"], "2026.11.4")
                     self.assertEqual(plan["commit"], source)
                     self.assertEqual(plan["upstream_base"], baseline)
                     self.assertEqual(plan["tag"], "fork-20261104.1")
@@ -204,7 +217,7 @@ class ReleaseTests(unittest.TestCase):
 
     def test_mobile_and_relay_metadata_must_match_the_release_plan(self):
         plan = release.release_plan(date(2026, 11, 3), "0.1.6", [], "all", "all", True)
-        plan.update(commit="a" * 40, repository="njzydark/t3code", relay_images=["ghcr.io/test:version-core"])
+        plan.update(ios_baseline="3.0.0 · main@1234567", commit="a" * 40, repository="njzydark/t3code", relay_images=["ghcr.io/test:version-core"])
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             binary = root / "device.ipa"
@@ -212,9 +225,13 @@ class ReleaseTests(unittest.TestCase):
             (root / "device.ipa.sha256").write_text(f"{hashlib.sha256(b'ipa').hexdigest()}  device.ipa\n")
             metadata = root / "device.ipa.provenance.json"
             data = {"commit": plan["commit"], "repository": plan["repository"], "platform": "ios",
-                    "appVersion": plan["mobile_version"], "buildNumber": plan["ios_build"]}
+                    "upstreamBaseline": plan["ios_baseline"], "appVersion": plan["mobile_version"], "buildNumber": plan["ios_build"]}
             metadata.write_text(json.dumps(data))
             release.verify_artifact(root, plan)
+            for baseline in [None, "0.1.6 · main@1234567"]:
+                metadata.write_text(json.dumps({**data, "upstreamBaseline": baseline}))
+                with self.assertRaisesRegex(ValueError, "Mobile upstream baseline mismatch"):
+                    release.verify_artifact(root, plan)
             for key, value in [("appVersion", "2.2.0"), ("buildNumber", "42")]:
                 metadata.write_text(json.dumps({**data, key: value}))
                 with self.assertRaisesRegex(ValueError, "Mobile version mismatch"):

@@ -68,6 +68,8 @@ jobs:
       android_build: ${{ steps.plan.outputs.android_build }}
       ios_build: ${{ steps.plan.outputs.ios_build }}
       upstream_baseline: ${{ steps.plan.outputs.upstream_baseline }}
+      ios_baseline: ${{ steps.plan.outputs.ios_baseline }}
+      android_baseline: ${{ steps.plan.outputs.android_baseline }}
       desktop_macos_runner: ${{ steps.runners.outputs.desktop_macos_runner }}
       ios_macos_runner: ${{ steps.runners.outputs.ios_macos_runner }}
     steps:
@@ -135,7 +137,8 @@ jobs:
       version: ${{ needs.prepare.outputs.mobile_version }}
       build_number: ${{ needs.prepare.outputs.android_build }}
       ios_build_number: ${{ needs.prepare.outputs.ios_build }}
-      upstream_baseline: ${{ needs.prepare.outputs.upstream_baseline }}
+      ios_baseline: ${{ needs.prepare.outputs.ios_baseline }}
+      android_baseline: ${{ needs.prepare.outputs.android_baseline }}
       ios_runner: ${{ needs.prepare.outputs.ios_macos_runner }}
       ios_testflight: ${{ inputs.ios_testflight }}
     secrets:
