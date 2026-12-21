@@ -254,6 +254,9 @@ const T3_CONNECT_NAME = "T3 Connect";
 
 /** @public */
 export function connectionRouteLabelText(route: ConnectionRoute, resolve: M = mSource): string {
+  const profile = Option.getOrNull(route.profile);
+  if (profile?._tag === "BearerConnectionProfile" && profile.selfHostedRelay)
+    return resolve(msg("Self-hosted relay"));
   switch (connectionRouteKind(route)) {
     case "relay":
       return T3_CONNECT_NAME;

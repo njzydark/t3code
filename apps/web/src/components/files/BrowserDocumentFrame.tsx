@@ -326,7 +326,6 @@ function FileDocument(props: {
             title={props.title}
             className="absolute inset-0 size-full border-0"
             style={{ backgroundColor: "Canvas" }}
-            sandbox="allow-scripts allow-forms allow-popups allow-downloads"
             inert={revision === next}
             aria-hidden={revision === next ? true : undefined}
             onLoad={(event) => {
@@ -391,7 +390,13 @@ function RelayDocumentFrame({
   if (document.pending) return null;
   if (document.failed)
     return <p role="alert">{gt`Unable to load ${{ title: props.title ?? "" }}`}</p>;
-  return <iframe {...props} {...document.source} />;
+  return (
+    <iframe
+      {...props}
+      {...document.source}
+      sandbox="allow-scripts allow-forms allow-popups allow-downloads"
+    />
+  );
 }
 
 /** Keep the initial URL while mounted; re-signing must not reload the page. */

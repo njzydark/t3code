@@ -1,5 +1,6 @@
 import type { ScheduledTaskWebhookEndpoint } from "@t3tools/contracts";
 import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
+import { relayRouteFromUrl } from "@t3tools/relay-transport/protocol";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 

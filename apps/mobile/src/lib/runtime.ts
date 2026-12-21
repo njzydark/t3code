@@ -12,6 +12,7 @@ import * as NativeWebSocket from "../native/nativeWebSocket";
 import * as Persistence from "../persistence/layer";
 import { disposeOnFoundationReplace, type FoundationHotModule } from "./foundation-fast-refresh";
 import { isProtectedDataAvailableSync, whenProtectedDataAvailable } from "./protectedData";
+import * as SelfHostedRelay from "./selfHostedRelay";
 
 declare const module: { readonly hot?: FoundationHotModule } | undefined;
 

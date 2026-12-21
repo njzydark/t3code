@@ -1,3 +1,4 @@
+import { relayEndpointPath } from "@t3tools/relay-transport/protocol";
 import { type AssetCreateUrlInput, type EnvironmentId, WS_METHODS } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -13,7 +14,7 @@ const requestAssetUrl = (input: AssetCreateUrlInput) => request(WS_METHODS.asset
 
 export function resolveAssetUrl(httpBaseUrl: string, relativeUrl: string): string | null {
   try {
-    return new URL(relativeUrl, httpBaseUrl).toString();
+    return relayEndpointPath(httpBaseUrl, relativeUrl);
   } catch {
     return null;
   }

@@ -52,6 +52,14 @@ describe("reuseUnchanged", () => {
     expect(pruned).not.toBe(afterModel);
     expect(pruned.aliases).toBe(beforeModel.aliases);
     expect(pruned.capabilities).toBe(beforeModel.capabilities);
+    const updated = provider("b", ["x"]);
+    const shared = reuseUnchanged(
+      { listed: previous[0], selected: previous[0] },
+      { listed: updated, selected: updated },
+    );
+    expect(shared.selected).toBe(shared.listed);
+    expect(shared.selected.checkedAt).toBe("b");
+    expect(shared.selected.models).toBe(previous[0]!.models);
   });
 });
 

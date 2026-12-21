@@ -1,4 +1,5 @@
 import type { AuthClientMetadata, AuthPairingLink } from "@t3tools/contracts";
+import { AUTH_SCOPE_OPTIONS } from "@t3tools/shared/authScopeOptions";
 import { type M, mSource, msg } from "gt-react-native";
 
 export interface ConnectDeviceApprovalPrompt {
@@ -7,7 +8,11 @@ export interface ConnectDeviceApprovalPrompt {
   readonly message: string;
 }
 
-export function describeConnectDevice(device: AuthClientMetadata | undefined, m: M): string {
+export function describeConnectDevice(
+  device: AuthClientMetadata | undefined,
+  resolve: M = mSource,
+  fallback?: string,
+): string {
   const { label, browser, os } = device ?? {};
   if (label) return [...new Set([label, os, browser].filter(Boolean))].join(" · ");
   if (browser && os) return resolve(msg`${{ browser }} on ${{ os }}`);
@@ -37,7 +42,14 @@ export function connectDeviceApprovalPrompts(
       pairingLinkId: link.id,
       title: m(msg("Approve this device?")),
       message: m(
-        msg`${{ device: describeConnectDevice(device, m) }} wants to connect to ${{ environment: input.environmentLabel }} through ${{ product: "T3 Connect" }}. It shows code ${{ code: verificationCode }}. Approve it only if that code matches.`,
+        msg`${{ device: describeConnectDevice(device, m) }} wants to connect to ${{ environment: input.environmentLabel }} through ${{ product: source === "self-hosted-relay" ? m(msg("Self-hosted relay")) : "T3 Connect" }}. It shows code ${{ code: verificationCode }}. Approve it only if that code matches. Requested access: ${{
+          scopes: (link.permissions ?? link.scopes)
+            .map((scope) => {
+              const option = AUTH_SCOPE_OPTIONS.find((option) => option.scope === scope);
+              return option ? m(option.title) : scope;
+            })
+            .join(", "),
+        }}`,
       ),
     }));
 }

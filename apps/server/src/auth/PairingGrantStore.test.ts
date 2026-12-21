@@ -133,6 +133,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("PairingGrantStor
         expect(listed?.connectDeviceRequest?.client).toEqual(client);
         expect(described).toEqual({ type: "pairingLinkUpserted", pairingLink: listed });
         expect(yield* grants.approveConnectRequest(issued.id)).toBe(true);
+        expect(yield* grants.isConnectDeviceTrusted("relay-client-metadata")).toBe(false);
         expect(yield* Queue.take(changes)).toEqual({ type: "pairingLinkRemoved", id: issued.id });
         expect(yield* Queue.size(changes)).toBe(0);
         expect(yield* grants.listActive()).toEqual([]);

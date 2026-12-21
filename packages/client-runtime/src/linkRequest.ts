@@ -20,6 +20,7 @@ import {
 } from "./connection/presentation.ts";
 import { connectionRoutes, routeHttpBaseUrl } from "./connection/routes.ts";
 import type { RelayDiscoveredEnvironment } from "./relay/discovery.ts";
+import { relayPublicBaseUrl, relayPublicPrefix } from "@t3tools/relay-transport/protocol";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
