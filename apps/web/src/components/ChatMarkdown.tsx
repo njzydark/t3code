@@ -233,6 +233,12 @@ import {
   splitMarkdownStreamBlocks,
   type MarkdownStreamBlocks,
 } from "@t3tools/shared/markdownStreamBlocks";
+import {
+  botMentionTargetsAtom,
+  hasInlineBotMention,
+  type InlineBotMentionTarget,
+} from "./bots/BotComposerMentionChip";
+
 import { MarkdownMermaidCodeBlock } from "./chat/MarkdownMermaidCodeBlock";
 import { MarkdownTable } from "./chat/MarkdownTable";
 import { MarkdownDetails } from "./chat/MarkdownDetails";
@@ -1523,10 +1529,10 @@ const CHAT_MARKDOWN_COMPONENTS = {
     );
   },
   li: function MarkdownListItem({ node: _node, children, ...props }) {
-    const { skills, threadRef, environmentId } = use(ChatMarkdownRendererContext);
+    const { skills, botMentions, threadRef, environmentId } = use(ChatMarkdownRendererContext);
     return (
       <li {...props}>
-        {renderSkillInlineMarkdownChildren(children, skills, threadRef, environmentId)}
+        {renderSkillInlineMarkdownChildren(children, skills, threadRef, environmentId, botMentions)}
       </li>
     );
   },
@@ -2376,9 +2382,13 @@ function markdownRenderer(markdown: MarkdownParseOptions) {
 
 type ChatMarkdownComponentState = ReturnType<typeof useChatMarkdownState>["componentState"];
 
-// Paragraphs and list items turn skill and model mentions in their text into chips, except in
+// Paragraphs and list items turn skill, model, and bot mentions in their text into chips, except in
 // code and links, as SkillInlineText does.
-function hastTextHasChip(node: HastElement, skills: ReadonlyArray<ProviderMentionSkill>): boolean {
+function hastTextHasChip(
+  node: HastElement,
+  skills: ReadonlyArray<ProviderMentionSkill>,
+  botMentions: ReadonlyArray<InlineBotMentionTarget>,
+): boolean {
   return node.children.some((child) =>
     child.type === "text"
       ? (skills.length > 0 && !matchInlineSkills(child.value, skills).next().done) ||

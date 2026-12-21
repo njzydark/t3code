@@ -1,3 +1,4 @@
+import { isBotWorkspaceProjectId } from "@t3tools/contracts";
 import { createBotAtoms, botScopedKey } from "@t3tools/client-runtime/state/bots";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { create } from "zustand";
@@ -18,8 +19,7 @@ export function isBotWorkspaceProject(
   workspaceProjectKeys?: ReadonlySet<string>,
 ): boolean {
   return (
-    projectId.startsWith("bot:") ||
-    projectId.startsWith("project:bot:") ||
+    isBotWorkspaceProjectId(projectId) ||
     workspaceProjectKeys?.has(botScopedKey(environmentId, projectId)) === true
   );
 }

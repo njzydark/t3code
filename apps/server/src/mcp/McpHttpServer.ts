@@ -1630,6 +1630,7 @@ export const layerOrchestratorToolkit = servedToolkitRegistration(
 
 export const layerThreadToolkit = servedToolkitRegistration(ThreadToolkit, ThreadHandlers.layer);
 const layerWorkflowToolkit = servedToolkitRegistration(WorkflowToolkit, WorkflowHandlers.layer);
+export const layerBotToolkit = servedToolkitRegistration(BotToolkit, BotHandlers.layer);
 
 export const layerMessageToolkit = servedToolkitRegistration(MessageToolkit, MessageHandlers.layer);
 

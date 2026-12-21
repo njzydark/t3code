@@ -1301,14 +1301,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     projectModelSelection: activeProjectDefaultModelSelection,
     promptInjectionState: getComposerPromptInjectionState(prompt),
     threadStarted: threadHasStarted(activeThread),
-    candidateInstanceIds: [
-      activeThreadModelSelection?.instanceId,
-      activeThread?.runtime?.providerInstanceId,
-      activeProjectDefaultModelSelection?.instanceId,
-    ],
-    lockedProvider,
-    lockedInstanceId:
-      activeThreadModelSelection?.instanceId ?? activeThread?.runtime?.providerInstanceId,
+    candidateInstanceIds: props.hideComposerControls
+      ? [activeThreadModelSelection?.instanceId, activeThread?.runtime?.providerInstanceId]
+      : [
+          activeThreadModelSelection?.instanceId,
+          activeThread?.runtime?.providerInstanceId,
+          activeProjectDefaultModelSelection?.instanceId,
+        ],
+    lockedProvider: props.hideComposerControls ? null : lockedProvider,
+    lockedInstanceId: props.hideComposerControls
+      ? activeThreadModelSelection?.instanceId
+      : (activeThreadModelSelection?.instanceId ?? activeThread?.runtime?.providerInstanceId),
   });
   const noProviderAvailable =
     selectedProviderEntry === undefined && multipleModelSelections === null;

@@ -16,7 +16,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { T, useGT, useMessages, Var } from "gt-react";
+import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { scratchProjectDefaultLabel } from "@t3tools/client-runtime/state/scratch-project-title";
 import { ChevronDownIcon } from "lucide-react";
 import {
@@ -282,6 +282,57 @@ export const ChatHeader = memo(function ChatHeader({
       closeRename();
     }
   };
+  if (activeBot) {
+    return (
+      <div
+        className={cn(
+          "flex min-w-0 flex-1 items-center justify-between gap-2 sm:gap-3",
+          rightPanelOpen ? "pr-12" : "pr-28",
+        )}
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          <BotAvatar
+            avatar={activeBot.profile.avatar}
+            className="shrink-0"
+            size={32}
+            celebrateOnIdle={false}
+            state={activeBot.avatarState}
+          />
+          <span className="truncate text-sm font-medium text-foreground">
+            {activeBot.profile.name}
+          </span>
+          {activeBot.avatarState === "alert" || activeBot.avatarState === "notify" ? (
+            <span className="inline-flex shrink-0 items-center gap-1 text-2xs font-medium text-warning-foreground">
+              <span
+                aria-hidden="true"
+                className="size-1.5 rounded-full bg-warning motion-safe:animate-status-pulse"
+              />
+              <T>Needs attention</T>
+            </span>
+          ) : activeBot.avatarState === "thinking" || activeBot.avatarState === "working" ? (
+            <span className="inline-flex shrink-0 items-center gap-1 text-2xs text-info">
+              <span
+                aria-hidden="true"
+                className="size-1.5 rounded-full bg-info motion-safe:animate-status-pulse"
+              />
+              {activeBot.avatarState === "thinking" ? m(msg("Thinking…")) : <T>Working…</T>}
+            </span>
+          ) : activeBot.avatarState === "done" ? (
+            <span className="shrink-0 text-2xs text-muted-foreground">{m(msg("Completed"))}</span>
+          ) : activeBot.avatarState === "error" ? (
+            <span className="inline-flex shrink-0 items-center gap-1 text-2xs font-medium text-destructive">
+              <span aria-hidden="true" className="size-1.5 rounded-full bg-destructive" />
+              <T>Error</T>
+            </span>
+          ) : activeBot.avatarState === "sleep" ? (
+            <span className="inline-flex shrink-0 items-center gap-1 text-2xs text-muted-foreground">
+              <T>Paused</T>
+            </span>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
   const projectLabel = activeProject ? (
     <>
       <ProjectFavicon

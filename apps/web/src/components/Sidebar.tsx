@@ -1243,10 +1243,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const showRecentSearches = searchFocused && !isSearchingThreads && recentSearches.length > 0;
   const showThreadList = !isSearchingThreads && !showRecentSearches;
   const allThreads = useQuietThreadShells(isSearchingThreads);
-  const threads =
-    excludedEnvironmentIds.size === 0
-      ? allThreads
-      : allThreads.filter((thread) => !excludedEnvironmentIds.has(thread.environmentId));
+  const botWorkspaceKeys = useAtomValue(botClients.aggregated).workspaceProjectKeys;
+  const threads = allThreads.filter(
+    (thread) =>
+      !excludedEnvironmentIds.has(thread.environmentId) &&
+      !isBotWorkspaceProject(thread.environmentId, thread.projectId, botWorkspaceKeys),
+  );
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const listedThreads =
     promotingDraftThreadKeys.length === 0
@@ -3762,7 +3764,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         >
           <BotSidebarList searchQuery={botSidebarSearch.searchQuery} />
         </SidebarContent>
-        <SidebarChromeFooter />
+        <SidebarChromeFooter isElectron={isElectron} />
       </SidebarFolderDrop>
     );
   }

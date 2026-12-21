@@ -13,6 +13,21 @@ import {
 import { ModelSelection } from "./modelSelection.ts";
 import { RuntimeMode } from "./providerPolicy.ts";
 
+export function isBotWorkspaceProjectId(projectId: string | null | undefined): boolean {
+  return projectId?.startsWith("bot:") === true || projectId?.startsWith("project:bot:") === true;
+}
+
+export function isBotWorkspaceThread(thread: {
+  readonly projectId?: string;
+  readonly id?: string;
+}): boolean {
+  return (
+    isBotWorkspaceProjectId(thread.projectId) ||
+    thread.id?.startsWith("bot-room:") === true ||
+    thread.id?.startsWith("bot-collab:") === true
+  );
+}
+
 export const BotId = TrimmedNonEmptyString.pipe(Schema.brand("BotId"));
 export type BotId = typeof BotId.Type;
 

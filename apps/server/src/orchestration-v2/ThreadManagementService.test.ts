@@ -1,3 +1,6 @@
+import * as Deferred from "effect/Deferred";
+import * as Stream from "effect/Stream";
+import * as Queue from "effect/Queue";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it, vi } from "@effect/vitest";
 import {
@@ -72,6 +75,7 @@ const makeLayer = (options?: {
   readonly worktreeRestore?: Layer.Layer<ThreadWorktreeRestore>;
   readonly agentScope?: Layer.Layer<never>;
   readonly runEffectWorker?: boolean;
+  readonly monitor?: Layer.Layer<ThreadManagementService.ExternalDelegatedWorkMonitor>;
 }) => {
   const layerDb = SqlitePersistence.layerMemory;
   const layerSettings = ServerSettings.layerTest(options?.settings);
@@ -90,7 +94,7 @@ const makeLayer = (options?: {
   const layerMgmt = Layer.fresh(ThreadManagementService.layerWithLegacyImporter).pipe(
     Layer.provide(
       options?.worktreeRestore === undefined
-        ? Layer.mergeAll(layerCore, layerReceipts, layerSettings)
+        ? Layer.mergeAll(layerCore, layerReceipts, layerSettings, options?.monitor ?? Layer.empty)
         : Layer.mergeAll(
             layerCore,
             layerReceipts,
@@ -852,3 +856,110 @@ it.effect("item, timeline and transcript reads carry a running command's live ou
     }),
   );
 });
+
+it.effect(
+  "waitForThread follows a bot wake and external work that ends without a thread event",
+  () =>
+    Effect.gen(function* () {
+      const projectId = ProjectId.make("project:bot:wait");
+      const parentId = ThreadId.make("bot-collab:wait");
+      const changes = yield* Queue.unbounded<void>();
+      const subscribed = yield* Deferred.make<void>();
+      let active = true;
+      const monitor = Layer.succeed(ThreadManagementService.ExternalDelegatedWorkMonitor, {
+        hasActiveChildren: () => Effect.sync(() => active),
+        changes: () =>
+          Stream.fromEffect(Deferred.succeed(subscribed, undefined)).pipe(
+            Stream.drain,
+            Stream.concat(Stream.fromQueue(changes)),
+          ),
+      });
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const threads = yield* ThreadManagementService.ThreadManagementService;
+        const now = yield* DateTime.now;
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make("wait:parent:create"),
+          threadId: parentId,
+          projectId,
+          title: "Parent",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          createdBy: "user",
+          creationSource: "web",
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("wait:parent:first"),
+          threadId: parentId,
+          messageId: MessageId.make("wait:parent:first"),
+          text: "Delegate work",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        const firstRun = (yield* orchestrator.getThreadProjection(parentId)).runs[0]!;
+        yield* eventSink.write({
+          events: [
+            {
+              id: EventId.make("wait:parent:run1-complete"),
+              type: "run.updated",
+              threadId: parentId,
+              runId: firstRun.id,
+              occurredAt: now,
+              payload: { ...firstRun, status: "completed", startedAt: now, completedAt: now },
+            },
+          ],
+        });
+
+        const waiter = yield* threads
+          .waitForThread({
+            projectId,
+            threadId: parentId,
+            runId: firstRun.id,
+            untilDelegatedWorkSettled: true,
+            timeoutMs: 60_000,
+          })
+          .pipe(Effect.forkChild);
+        yield* Deferred.await(subscribed);
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("bot-wake-msg:wait"),
+          threadId: parentId,
+          messageId: MessageId.make("bot-wake-msg:wait"),
+          text: "Child done",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+
+        const wake = (yield* orchestrator.getThreadProjection(parentId)).runs[1]!;
+        active = false;
+        yield* Queue.offer(changes, undefined);
+        yield* TestClock.adjust(0);
+        expect(waiter.pollUnsafe()).toBeUndefined();
+        yield* eventSink.write({
+          events: [
+            {
+              id: EventId.make("wait:parent:wake-complete"),
+              type: "run.updated",
+              threadId: parentId,
+              runId: wake.id,
+              occurredAt: now,
+              payload: { ...wake, status: "completed", startedAt: now, completedAt: now },
+            },
+          ],
+        });
+
+        const waited = yield* Fiber.join(waiter);
+        expect(waited.resultRun?.id).toBe(wake.id);
+      }).pipe(Effect.provide(makeLayer({ monitor })));
+    }),
+);

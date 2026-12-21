@@ -1574,6 +1574,9 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "bot":
+      label = resolve(msg("Bots"));
+      break;
     case "theme-read": {
       const count = selected.length;
       label = done

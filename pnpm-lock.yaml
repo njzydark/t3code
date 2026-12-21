@@ -1427,6 +1427,9 @@ importers:
       '@pierre/words':
         specifier: file:deps/pierre-words-0.2.2-t3.9-95a24f16.tgz
         version: file:apps/web/deps/pierre-words-0.2.2-t3.9-95a24f16.tgz(@pierre/highlights@0.5.1)(react@19.3.0)
+      '@t3tools/bot-avatar':
+        specifier: workspace:*
+        version: link:../../packages/bot-avatar
       '@t3tools/client-runtime':
         specifier: workspace:*
         version: link:../../packages/client-runtime
@@ -1838,6 +1841,9 @@ importers:
       '@pierre/diffs':
         specifier: 1.7.0-beta.4
         version: 1.7.0-beta.4(patch_hash=5eae399aa4f300d5c757e3bb1a3d17bb2425f338aafcd71f21cfe34cb5e63389)(@shikijs/themes@4.6.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@t3tools/bot-avatar':
+        specifier: workspace:*
+        version: link:../bot-avatar
       '@t3tools/contracts':
         specifier: workspace:*
         version: link:../contracts

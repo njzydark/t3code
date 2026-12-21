@@ -1,3 +1,4 @@
+import { isBotWorkspaceThread } from "@t3tools/contracts";
 import { resolveSidebarRowLayout, type SidebarRowLayout } from "../threadRowLayout.ts";
 import type { ProjectIconColor, ThreadGroup } from "@t3tools/contracts";
 import {
@@ -283,6 +284,8 @@ export function toggleThreadGroupCollapse(
 }
 
 type Listed = Grouped & {
+  readonly projectId?: string;
+  readonly id?: string;
   readonly archivedAt: string | null;
   readonly settledOverride: "settled" | "active" | null;
 };
@@ -293,7 +296,11 @@ type Listed = Grouped & {
  */
 function listedThreadGroups(threads: readonly Listed[]): ThreadGroup[] {
   // A member that joined from an older client may lack the icon.
-  return [...threadGroups(threads.filter((thread) => thread.archivedAt === null)).values()]
+  return [
+    ...threadGroups(
+      threads.filter((thread) => thread.archivedAt === null && !isBotWorkspaceThread(thread)),
+    ).values(),
+  ]
     .filter((members) => members.some((thread) => thread.settledOverride !== "settled"))
     .map((members) => (members.find((thread) => thread.group?.icon) ?? members[0]!).group!)
     .sort((a, b) => a.name.localeCompare(b.name));
@@ -324,7 +331,10 @@ export function threadGroupEditTargets<T extends Listed>(
   threads: readonly T[],
   groupId: string,
 ): T[] {
-  return threads.filter((thread) => thread.group?.id === groupId && thread.archivedAt === null);
+  return threads.filter(
+    (thread) =>
+      thread.group?.id === groupId && thread.archivedAt === null && !isBotWorkspaceThread(thread),
+  );
 }
 
 /** A typed group name the contract accepts, or null when nothing is left. */

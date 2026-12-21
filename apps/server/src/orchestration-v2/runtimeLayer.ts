@@ -179,6 +179,7 @@ const layerRunExecutionServiceProvided = RunExecutionService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
       DelegateLaunches.layer,
+      layerBotTurnContextProvided,
       McpAppModelContext.layer,
       PreviewAgentActivity.layer,
       layerCheckpointServiceProvided,
@@ -211,7 +212,12 @@ const layerProviderTurnStartServiceProvided = ProviderTurnStartService.layer.pip
 
 const layerProviderTurnControlServiceProvided = ProviderTurnControlService.layer.pipe(
   Layer.provide(
-    Layer.mergeAll(layerEventSink, McpAppModelContext.layer, layerProviderSessionManagerProvided),
+    Layer.mergeAll(
+      layerBotTurnContextProvided,
+      layerEventSink,
+      McpAppModelContext.layer,
+      layerProviderSessionManagerProvided,
+    ),
   ),
 );
 const layerRuntimeRequestServiceProvided = RuntimeRequestService.layer.pipe(
@@ -329,6 +335,7 @@ const layerThreadManagementProvided = ThreadManagementService.layerWithLegacyImp
       layerLegacyV1ThreadImporterProvided,
       layerCommandReceiptStoreProvided,
       layerProviderSessionManagerProvided,
+      layerExternalDelegatedWorkMonitorProvided,
     ),
   ),
 );
@@ -400,7 +407,6 @@ const layerBotProvided = BotService.layer.pipe(
       layerOrchestratorProvided,
       layerEventSink,
       layerScheduledTaskProvided,
-      ProjectionStore.layer,
       layerPeerForwardingForBots,
       PeerLinks.layer,
     ).pipe(Layer.provideMerge(layerProjectService)),

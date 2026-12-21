@@ -1,3 +1,4 @@
+import { isBotWorkspaceProjectId } from "@t3tools/contracts";
 import { createListedThreadGroupsCache } from "@t3tools/client-runtime/state/thread-groups";
 import { threadGroupHeadingPermissions } from "@t3tools/client-runtime/state/thread-list";
 import { useGT, useMessages } from "gt-react-native";
@@ -166,6 +167,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const gt = useGT();
   const rememberSearch = useRememberThreadSearch();
   const [searchActive, setSearchActive] = useState(false);
+  const workspaceMode = useAtomValue(mobileWorkspaceModeAtom);
   const rowLayout = useThreadRowLayout();
   const threadSwipes = useThreadSwipes();
   const messages = useMessages();
@@ -178,7 +180,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const { fabSize } = useAndroidControlSizing();
   const workspace = useWorkspaceTabControls();
   const listRef = useRef<LegendListRef>(null);
-  const projects = useProjects();
+  const projects = useProjects().filter((project) => !isBotWorkspaceProjectId(project.id));
   const tabActive = use(NativeWorkspaceTabActivityContext)?.active ?? true;
   const searching = props.searchQuery.trim().length > 0;
   // The workspace keeps a hidden sidebar mounted. Search results read live rows, so the held
@@ -541,7 +543,11 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     threadSwipes,
     listedThreadGroups,
   };
-  useThreadJumpShortcuts(threadListItems, handleSelectThread, props.onOpenPendingTask);
+  useThreadJumpShortcuts(
+    workspaceMode === "bot" ? [] : threadListItems,
+    handleSelectThread,
+    props.onOpenPendingTask,
+  );
   const sidebarItemsAreEqual = (previous: SidebarListItem, item: SidebarListItem): boolean => {
     if (previous.type === "list-shelf-spacer" && item.type === "list-shelf-spacer") {
       return true;
@@ -865,53 +871,59 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
       <>
         {header}
         <View ref={bindContainer} className="flex-1">
-          <SwipeableScrollGateProvider enabled={swipeEnabled}>
-            <GestureDetector gesture={sidebarScrollGesture}>
-              <AnimatedLegendList
-                ref={listRef}
-                onLayout={shelfAnchor.sync}
-                onLoad={shelfAnchor.sync}
-                renderScrollComponent={NativeScrollView}
-                itemLayoutAnimation={THREAD_LIST_ROW_LAYOUT}
-                data={listItems}
-                drawDistance={500}
-                estimatedItemSize={64}
-                maintainVisibleContentPosition={maintainVisibleContentPosition}
-                extraData={listExtraData}
-                getItemType={(item) =>
-                  item.type === "list-thread" ? `list-thread:${item.item.variant}` : item.type
-                }
-                itemsAreEqual={sidebarItemsAreEqual}
-                keyExtractor={(item) => item.key}
-                renderItem={renderListItem}
-                automaticallyAdjustsScrollIndicatorInsets
-                // The column lays the list under its bar, glass or solid; UIKit insets it past both.
-                contentInsetAdjustmentBehavior="automatic"
-                contentContainerStyle={[
-                  styles.threadListContent,
-                  {
-                    paddingBottom: iosListPaddingBottom,
-                    paddingTop: 6,
-                  },
-                ]}
-                keyboardDismissMode="on-drag"
-                keyboardShouldPersistTaps="handled"
-                {...scrollGateHandlers}
-                recycleItems
-                scrollEventThrottle={16}
-                showsVerticalScrollIndicator={false}
-                style={styles.threadList}
-                ListEmptyComponent={listEmpty}
+          {workspaceMode === "bot" ? (
+            <BotHomeView embedded visible={listActive} searchQuery={props.searchQuery} />
+          ) : (
+            <>
+              <SwipeableScrollGateProvider enabled={swipeEnabled}>
+                <GestureDetector gesture={sidebarScrollGesture}>
+                  <AnimatedLegendList
+                    ref={listRef}
+                    onLayout={shelfAnchor.sync}
+                    onLoad={shelfAnchor.sync}
+                    renderScrollComponent={NativeScrollView}
+                    itemLayoutAnimation={THREAD_LIST_ROW_LAYOUT}
+                    data={listItems}
+                    drawDistance={500}
+                    estimatedItemSize={64}
+                    maintainVisibleContentPosition={maintainVisibleContentPosition}
+                    extraData={listExtraData}
+                    getItemType={(item) =>
+                      item.type === "list-thread" ? `list-thread:${item.item.variant}` : item.type
+                    }
+                    itemsAreEqual={sidebarItemsAreEqual}
+                    keyExtractor={(item) => item.key}
+                    renderItem={renderListItem}
+                    automaticallyAdjustsScrollIndicatorInsets
+                    // The column lays the list under its bar, glass or solid; UIKit insets it past both.
+                    contentInsetAdjustmentBehavior="automatic"
+                    contentContainerStyle={[
+                      styles.threadListContent,
+                      {
+                        paddingBottom: iosListPaddingBottom,
+                        paddingTop: 6,
+                      },
+                    ]}
+                    keyboardDismissMode="on-drag"
+                    keyboardShouldPersistTaps="handled"
+                    {...scrollGateHandlers}
+                    recycleItems
+                    scrollEventThrottle={16}
+                    showsVerticalScrollIndicator={false}
+                    style={styles.threadList}
+                    ListEmptyComponent={listEmpty}
+                  />
+                </GestureDetector>
+              </SwipeableScrollGateProvider>
+              <ThreadUndoNotice
+                visible={props.visible}
+                onOpenThread={props.onOpenThread}
+                onClearanceChange={setNoticeClearance}
+                selectionBar={selectionBar}
               />
-            </GestureDetector>
-          </SwipeableScrollGateProvider>
-          {recentSearchesOverlay}
-          <ThreadUndoNotice
-            visible={props.visible}
-            onOpenThread={props.onOpenThread}
-            onClearanceChange={setNoticeClearance}
-            selectionBar={selectionBar}
-          />
+              {recentSearchesOverlay}
+            </>
+          )}
         </View>
       </>
     );

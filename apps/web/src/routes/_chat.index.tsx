@@ -80,7 +80,9 @@ function IndexDraftLanding() {
   const timedOut = useDeadlinePassed(waitingForPrimary ? deadline : null);
 
   const homeProject = pickHomeProject({
-    projects,
+    projects: projects.filter(
+      (project) => !isBotWorkspaceProject(project.environmentId, project.id, botWorkspaceKeys),
+    ),
     threads,
     connectedEnvironmentIds: connected,
     primary,

@@ -770,7 +770,12 @@ function ModelPickerContent() {
       selectModel: (key) => {
         const option = options.find((candidate) => candidate.key === key);
         if (!option || target === null) return;
-        if (key !== current?.key) applySelection(option.selection);
+        if (key !== current?.key)
+          applySelection(
+            isDraftTarget(target) && target.bot && selection
+              ? switchBotModel(selection, option.selection, option.capabilities)
+              : option.selection,
+          );
         uikit().dismissSheet();
       },
       toggleLegacy: (providerKey) => {
@@ -798,7 +803,14 @@ function ModelPickerContent() {
         });
       },
       setOption: (id, value) => {
-        if (selection) applySelection(withOption(selection, id, value));
+        if (target === null || !selection) return;
+        const nextSelection =
+          isDraftTarget(target) && target.bot
+            ? changeModelOption(selection, id, value)
+            : value === undefined
+              ? selection
+              : withOption(selection, id, value);
+        applySelection(nextSelection);
       },
       setRuntimeMode: (mode) => {
         if (target === null) return;

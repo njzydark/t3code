@@ -32,7 +32,7 @@ import { cn } from "../../lib/utils";
 import { botClients } from "../../state/bots";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { formatRelativeTimeLabel } from "../../timestampFormat";
+import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import ChatMarkdown from "../ChatMarkdown";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -244,7 +244,7 @@ export function BotWorkspaceFileDialog({
   };
 
   const byteSummary = formatBotWorkspaceBytes(draft);
-  const updatedRelative = updatedAt ? formatRelativeTimeLabel(updatedAt, loadedAtMs, messages) : "";
+  const updatedRelative = updatedAt ? formatRelativeTimeLabel(updatedAt, messages, loadedAtMs) : "";
 
   return (
     <>
