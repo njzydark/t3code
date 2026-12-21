@@ -3,10 +3,10 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { runMigrations } from "../Migrations.ts";
-import Migration0134 from "./134_AuthPairingRequestApproval.ts";
+import { checkMigrations, runMigrations } from "../Migrations.ts";
+import Migration0179 from "./179_AuthPairingRequestApproval.ts";
 
-describe("134_AuthPairingRequestApproval", () => {
+describe("179_AuthPairingRequestApproval", () => {
   it.effect("backfills only historical grants and sessions with an unambiguous Relay subject", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -46,27 +46,36 @@ describe("134_AuthPairingRequestApproval", () => {
   it.effect.each([
     { legacyId: 120, upstreamName: "PeerLinkReachabilityErrors" },
     { legacyId: 128, upstreamName: "RunRestartContinuationIndex" },
+    { legacyId: 134, upstreamName: "RefreshLinkLabelSearchText" },
+    { legacyId: 148, upstreamName: "HomeWidgets" },
+    { legacyId: 150, upstreamName: "ActiveThreadGroupIndex" },
+    { legacyId: 174, upstreamName: "DeletedThreadIndex" },
   ])(
     "upgrades databases that recorded the legacy fork migration at id $legacyId",
     ({ legacyId, upstreamName }) =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         yield* runMigrations({ toMigrationInclusive: legacyId - 1 });
-        yield* Migration0134;
+        yield* Migration0179;
         yield* sql`
           INSERT INTO effect_sql_migrations (migration_id, name)
           VALUES (${legacyId}, 'AuthPairingRequestApproval')
         `;
+        expect((yield* checkMigrations()).latest).toBe(legacyId - 1);
+        expect(
+          yield* sql`SELECT name FROM effect_sql_migrations WHERE migration_id = ${legacyId}`,
+        ).toEqual([{ name: "AuthPairingRequestApproval" }]);
         yield* runMigrations();
+        expect(yield* runMigrations()).toEqual([]);
         expect(
           yield* sql<{ readonly migration_id: number; readonly name: string }>`
             SELECT migration_id, name FROM effect_sql_migrations
-            WHERE migration_id IN (${legacyId}, 134)
+            WHERE migration_id IN (${legacyId}, 179)
             ORDER BY migration_id
           `,
         ).toEqual([
           { migration_id: legacyId, name: upstreamName },
-          { migration_id: 134, name: "AuthPairingRequestApproval" },
+          { migration_id: 179, name: "AuthPairingRequestApproval" },
         ]);
       }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );

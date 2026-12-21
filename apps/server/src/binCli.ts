@@ -24,6 +24,7 @@ import type { doctorCommand } from "./cli/doctor.ts";
 import type { environmentCommand } from "./cli/environment.ts";
 import type { feedbackCommand } from "./cli/feedback.ts";
 import type { installCommand } from "./cli/install.ts";
+import type { relayCommand } from "./cli/relay.ts";
 import type { pairCommand } from "./cli/pair.ts";
 import type { policyCommand } from "./cli/policy.ts";
 import type { projectCommand } from "./cli/project.ts";
@@ -124,6 +125,7 @@ type LoadedCliSubcommand =
   | typeof startCommand
   | typeof serveCommand
   | typeof appCommand
+  | typeof relayCommand
   | typeof pairCommand
   | typeof authCommand
   | typeof environmentCommand
@@ -197,6 +199,11 @@ function makeSubcommandEntries(
       name: "app",
       description: "Open a project in the running T3 Code desktop app.",
       load: () => import("./cli/app.ts").then((m) => m.appCommand),
+    },
+    {
+      name: "relay",
+      description: "Connect through your own encrypted relay without a T3 Connect account.",
+      load: () => import("./cli/relay.ts").then((m) => m.relayCommand),
     },
     {
       name: "pair",

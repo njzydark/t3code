@@ -8,6 +8,7 @@ import {
   type ManagedPolicySummary,
 } from "@t3tools/contracts";
 import type { Atom } from "effect/reactivity";
+import * as DateTime from "effect/DateTime";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
@@ -22,7 +23,9 @@ const serviceId = EnvironmentId.make("service");
 const state = vi.hoisted(() => ({
   primaryEnvironmentId: null as string | null,
   policiesAtom: null as unknown,
-  createPairingCredential: vi.fn(),
+  relay: null as SelfHostedRelayStatus | null,
+  create: vi.fn(),
+  pair: vi.fn(),
 }));
 
 vi.mock(import("../../state/environments"), async (original) => ({
@@ -86,6 +89,9 @@ function setup(policies: ReadonlyArray<readonly [EnvironmentId, ManagedPolicySum
     state.policiesAtom as Atom.Writable<ReadonlyMap<string, ManagedPolicySummary>>,
     new Map(policies),
   );
+  state.relay = null;
+  state.create.mockReset();
+  state.pair.mockReset();
 }
 
 const renderHeader = (environmentId: EnvironmentId) =>
@@ -216,6 +222,7 @@ describe("PairingClientsList", () => {
       defaultEndpointKey={null}
       isLoading={false}
       pairingLinks={[pairingLink]}
+      createdPairingUrls={new Map()}
       createdPairingCredentials={new Map([[pairingLink.id, "PAIRCODE"]])}
       sharedPairingLinkId={options.shareOpen ? pairingLink.id : null}
       clientSessions={[]}

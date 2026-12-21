@@ -806,7 +806,11 @@ const make = Effect.gen(function* () {
       .trustFromActiveConnectRequest({ pairingLinkId, approvedAt: now })
       .pipe(Effect.mapError((cause) => new ConnectDevicesError({ operation: "trust", cause })));
     if (!approved) {
-      return false;
+      const relayApproved = yield* pairingLinks
+        .approvePending({ id: pairingLinkId, now })
+        .pipe(Effect.mapError((cause) => new ConnectDevicesError({ operation: "trust", cause })));
+      if (relayApproved) yield* emitRemoved(pairingLinkId);
+      return relayApproved;
     }
     yield* emitRemoved(pairingLinkId);
     yield* emitConnectDevicesChanged;

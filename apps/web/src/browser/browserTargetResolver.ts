@@ -9,6 +9,7 @@ import {
   isPrivateNetworkHost,
   isWildcardHost,
 } from "@t3tools/shared/hostClassification";
+import { relayRouteFromUrl } from "@t3tools/relay-transport/protocol";
 
 import type { ConnectionTarget } from "@t3tools/client-runtime/connection";
 

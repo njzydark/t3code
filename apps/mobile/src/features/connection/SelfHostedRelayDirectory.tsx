@@ -1,12 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import type { SelfHostedRelayCandidate } from "@t3tools/client-runtime/state/selfHostedRelay";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { m } from "../../i18n/messages";
 import { useState } from "react";
 import { selfHostedRelayClients } from "../../state/selfHostedRelay";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -14,6 +13,7 @@ import { SettingsSection } from "../settings/components/SettingsSection";
 import { ListRow } from "../../components/ui/ListRow";
 
 function DiscoveredEnvironment({ candidate }: { readonly candidate: SelfHostedRelayCandidate }) {
+  const m = useMessages();
   const gt = useGT();
   const connect = useAtomCommand(selfHostedRelayClients.connect, { reportFailure: false });
   const cancel = useAtomCommand(selfHostedRelayClients.cancelConnect, { reportFailure: false });

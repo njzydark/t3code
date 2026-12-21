@@ -76,7 +76,7 @@ function reuseUnchangedValue<T>(
     let merged: Array<unknown> | undefined;
     const sameLength = before.length === next.length;
     for (let index = 0; index < next.length; index += 1) {
-      const reused = reuseUnchanged(before[index], next[index]);
+      const reused = share(before[index], next[index]);
       if (merged !== undefined) {
         merged[index] = reused;
       } else if (!sameLength || !Object.is(reused, before[index])) {
@@ -109,7 +109,7 @@ function reuseUnchangedValue<T>(
     if (!Object.hasOwn(after, key)) continue;
     afterCount += 1;
     const hasKey = Object.hasOwn(before, key);
-    const reused = hasKey ? reuseUnchanged(before[key], after[key]) : after[key];
+    const reused = hasKey ? share(before[key], after[key]) : after[key];
     if (merged !== undefined) {
       merged[key] = reused;
     } else if (!hasKey || !Object.is(reused, before[key])) {

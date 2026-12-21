@@ -468,10 +468,18 @@ export function ServerBrowserSurface(props: {
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- bounds stream startup, including access lookup and upgrades that never answer
   useEffect(() => {
-    if (!visible || control || hostSetup || accessDenied || connectionTimedOut) return;
+    if (
+      !visible ||
+      control ||
+      hostSetup ||
+      accessDenied ||
+      unavailable !== null ||
+      connectionTimedOut
+    )
+      return;
     const timer = setTimeout(() => setConnectionTimedOut(true), 30_000);
     return () => clearTimeout(timer);
-  }, [visible, control, hostSetup, accessDenied, connectionTimedOut]);
+  }, [visible, control, hostSetup, accessDenied, unavailable, connectionTimedOut]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- observes the canvas container's size, sends resizes to the stream and updates the frame cap
   useEffect(() => {
@@ -534,6 +542,7 @@ export function ServerBrowserSurface(props: {
     if (
       !visible ||
       accessDenied ||
+      connectionTimedOut ||
       hostSetup ||
       unavailable !== null ||
       !access ||
@@ -1251,7 +1260,7 @@ export function ServerBrowserSurface(props: {
           </Button>
         </div>
       ) : null}
-      {visible && accessDenied ? (
+      {visible && (accessDenied || connectionTimedOut) ? (
         // The page can be invisible beneath an empty or unreachable state; reconnect must remain reachable.
         <div className="visible absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 bg-background p-3 text-center">
           <p role="alert" className="text-xs text-muted-foreground">

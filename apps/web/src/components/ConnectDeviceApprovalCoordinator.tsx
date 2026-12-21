@@ -270,7 +270,7 @@ function ConnectDeviceRequestToasts({
     if (requests === null) return;
     // The server publishes no event when a request expires, so the toast ends itself then.
     const now = Date.now();
-    const live = connectDeviceApprovalRequests(requests).flatMap((entry) => {
+    const live = connectDeviceApprovalRequests(requests, m).flatMap((entry) => {
       const remainingMs = DateTime.toEpochMillis(entry.expiresAt) - now;
       return remainingMs > 0 ? [{ ...entry, remainingMs }] : [];
     });
@@ -280,9 +280,8 @@ function ConnectDeviceRequestToasts({
       toastManager.close(tracked.toastId);
       toasts.current.delete(id);
     }
-    for (const { id, request, remainingMs } of live) {
-      const device = describeConnectDeviceClient(request, m);
-      const renderedKey = `${request.verificationCode}:${device}`;
+    for (const { id, description, remainingMs } of live) {
+      const renderedKey = description;
       const tracked = toasts.current.get(id);
       if (tracked?.renderedKey === renderedKey) continue;
       const close = () => {

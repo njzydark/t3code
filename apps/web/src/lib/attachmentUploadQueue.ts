@@ -40,6 +40,7 @@ import { attachmentEnvironment } from "../state/attachments";
 import { readEnvironmentScope, readPreparedConnection } from "../state/session";
 import type { AttachmentUploadState, ReadyAttachmentUpload } from "./attachmentUploadState";
 import { forgetVoiceRecording, readVoiceRecording } from "./voiceRecordingStore";
+import { relayNetwork } from "./selfHostedRelay";
 
 const MAX_UPLOADS_PER_ENVIRONMENT = 3;
 const UPLOAD_STALL_TIMEOUT_MS = 5 * 60_000;
@@ -152,11 +153,16 @@ function uploadBytes(input: {
   readonly onTransportFailure: () => void;
 }): Promise<void> {
   if (relayNetwork.transport.routeForUrl(input.url)) {
-    const signal = AbortSignal.any([input.signal, AbortSignal.timeout(UPLOAD_TIMEOUT_MS)]);
+    const stalled = new AbortController();
+    const signal = AbortSignal.any([input.signal, stalled.signal]);
+    const timeout = () => stalled.abort(new DOMException("Upload timed out", "TimeoutError"));
+    let timer = setTimeout(timeout, UPLOAD_STALL_TIMEOUT_MS);
     let uploaded = 0;
     const body = input.file.stream().pipeThrough(
       new TransformStream<Uint8Array, Uint8Array>({
         transform(chunk, output) {
+          clearTimeout(timer);
+          timer = setTimeout(timeout, UPLOAD_STALL_TIMEOUT_MS);
           uploaded += chunk.length;
           input.onProgress(input.file.size === 0 ? 1 : uploaded / input.file.size);
           output.enqueue(chunk);
@@ -171,10 +177,16 @@ function uploadBytes(input: {
         body,
         signal,
       })
+      .catch((error: unknown) => {
+        if (input.signal.aborted) throw translatableError(msg("Upload cancelled"));
+        input.onTransportFailure();
+        if (stalled.signal.aborted) throw translatableError(msg("Upload timed out"));
+        throw error;
+      })
       .then(async (response) => {
         if (response.status < 200 || response.status >= 300) {
           await response.body?.cancel();
-          throw new Error(`Upload rejected (${response.status})`);
+          throw translatableError(msg`Upload rejected (${{ status: response.status }})`);
         }
         const reader = response.body?.getReader();
         if (reader) {
@@ -182,7 +194,8 @@ function uploadBytes(input: {
           reader.releaseLock();
         }
         input.onProgress(1);
-      });
+      })
+      .finally(() => clearTimeout(timer));
   }
   const xhr = new XMLHttpRequest();
   return new Promise<void>((resolve, reject) => {

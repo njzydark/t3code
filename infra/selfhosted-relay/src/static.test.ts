@@ -1,5 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Filesystem and network fixture for the standalone broker.
-// @effect-diagnostics globalFetch:off -- Exercise the standalone Node broker without the Effect HTTP runtime.
+// oxlint-disable effecttsgo/node-builtin-import -- Filesystem and network fixture for the standalone broker.
+// oxlint-disable effecttsgo/global-fetch -- Exercise the standalone Node broker without the Effect HTTP runtime.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

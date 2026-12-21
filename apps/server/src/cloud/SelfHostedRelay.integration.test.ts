@@ -1,4 +1,4 @@
-// @effect-diagnostics globalFetch:off -- Exercise an outside HTTP MCP client against the real gateway.
+// oxlint-disable effecttsgo/global-fetch -- Exercise an outside HTTP MCP client against the real gateway.
 import { expect, it } from "@effect/vitest";
 import { NodeHttpServer } from "@effect/platform-node";
 import * as Effect from "effect/Effect";

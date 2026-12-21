@@ -511,6 +511,11 @@ const migrationEntries = [
     () => import("./Migrations/177_ProviderAutoUpdateReleases.ts"),
   ],
   [178, "ScheduledTaskCreatedFrom", () => import("./Migrations/178_ScheduledTaskCreatedFrom.ts")],
+  [
+    179,
+    "AuthPairingRequestApproval",
+    () => import("./Migrations/179_AuthPairingRequestApproval.ts"),
+  ],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
@@ -600,6 +605,16 @@ export function checkMigrationHistory(
   recorded: ReadonlyArray<MigrationRow>,
   throughId = BUILD_MIGRATION_HEAD,
 ) {
+  // Earlier fork builds appended this idempotent migration at their then-current tip.
+  // Preflight must recognize it without writing before the server owns the database.
+  const tip = recorded.at(-1);
+  const legacyRelayId =
+    tip?.name === "AuthPairingRequestApproval" &&
+    [120, 128, 134, 148, 150, 174].includes(tip.id) &&
+    throughId >= tip.id
+      ? tip.id
+      : undefined;
+  const upstreamHistory = legacyRelayId === undefined ? recorded : recorded.slice(0, -1);
   const unknown = recorded.findLast(
     ({ id }) => id >= FIRST_V2_MIGRATION_ID && !manifestNames.has(id),
   );
@@ -611,7 +626,9 @@ export function checkMigrationHistory(
 
   // Preview ids move before the migrator skips everything up to the highest recorded id.
   const history =
-    throughId < FIRST_V2_MIGRATION_ID ? recorded : reconciledV2PreviewHistory(recorded);
+    throughId < FIRST_V2_MIGRATION_ID
+      ? upstreamHistory
+      : reconciledV2PreviewHistory(upstreamHistory);
   if (history === null) {
     return {
       reason:
@@ -629,7 +646,7 @@ export function checkMigrationHistory(
       };
     }
   }
-  return { history, latest, preview: history !== recorded };
+  return { history, latest, preview: history !== upstreamHistory, legacyRelayId };
 }
 
 export const checkMigrations = Effect.fn("checkMigrations")(function* (throughId?: number) {
@@ -637,7 +654,7 @@ export const checkMigrations = Effect.fn("checkMigrations")(function* (throughId
   const tables = yield* sql`
     SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'effect_sql_migrations'
   `;
-  if (tables.length === 0) return { latest: 0, preview: false };
+  if (tables.length === 0) return { latest: 0, preview: false, legacyRelayId: undefined };
   const recorded = yield* sql<MigrationRow>`
     SELECT migration_id AS id, name FROM effect_sql_migrations ORDER BY migration_id
   `;
@@ -654,7 +671,7 @@ export const checkMigrations = Effect.fn("checkMigrations")(function* (throughId
       "Database migration history diverges from this build; recorded migration ids are skipped, not reconciled by name.",
     ).pipe(Effect.annotateLogs({ divergent }));
   }
-  return { latest: result.latest, preview: result.preview };
+  return { latest: result.latest, preview: result.preview, legacyRelayId: result.legacyRelayId };
 });
 
 export const isDatabaseBusy = (cause: unknown) =>
@@ -686,43 +703,26 @@ export interface RunMigrationsOptions {
   readonly toMigrationInclusive?: number | undefined;
 }
 
-// Earlier fork releases recorded AuthPairingRequestApproval at ids 120 or 128 before upstream claimed them.
-const reconcileLegacyForkRelayMigration = Effect.fn("reconcileLegacyForkRelayMigration")(
-  function* () {
-    const sql = yield* SqlClient.SqlClient;
-    const tables = yield* sql`
-      SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'effect_sql_migrations'
-    `;
-    if (tables.length === 0) return;
-    const rows = yield* sql<{
-      readonly latestId: number | null;
-      readonly legacyCount: number;
-    }>`
-      SELECT
-        MAX(migration_id) AS latestId,
-        SUM(migration_id IN (120, 128) AND name = 'AuthPairingRequestApproval') AS legacyCount
-      FROM effect_sql_migrations
-    `;
-    const latestId = rows[0]?.latestId;
-    if ((latestId === 120 || latestId === 128) && (rows[0]?.legacyCount ?? 0) > 0) {
-      yield* sql`
-        DELETE FROM effect_sql_migrations
-        WHERE migration_id = ${latestId} AND name = 'AuthPairingRequestApproval'
-      `;
-    }
-  },
-);
-
 export const runMigrations = Effect.fn("runMigrations")(function* ({
   toMigrationInclusive,
 }: RunMigrationsOptions = {}) {
   const progress = yield* Effect.serviceOption(DatabaseMigrationProgress.DatabaseMigrationProgress);
-  const { latest: latestRecordedId, preview } = yield* checkMigrations(toMigrationInclusive);
+  const {
+    latest: latestRecordedId,
+    preview,
+    legacyRelayId,
+  } = yield* checkMigrations(toMigrationInclusive);
   // The desktop waits past its readiness budget until the finished line follows this one.
   if (preview || latestRecordedId < (toMigrationInclusive ?? BUILD_MIGRATION_HEAD)) {
     yield* Effect.log(DATABASE_MIGRATIONS_STARTED_MESSAGE);
   }
   const previewMigrations = preview ? yield* reconcileV2PreviewMigration() : [];
+  if (legacyRelayId !== undefined) {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`DELETE FROM effect_sql_migrations
+      WHERE migration_id = ${legacyRelayId} AND name = 'AuthPairingRequestApproval'
+        AND migration_id = (SELECT MAX(migration_id) FROM effect_sql_migrations)`;
+  }
   const pending = migrationEntries.filter(
     ([id]) =>
       id > latestRecordedId && (toMigrationInclusive === undefined || id <= toMigrationInclusive),

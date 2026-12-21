@@ -3,6 +3,8 @@ import {
   GitCommandError,
   OrchestrationDispatchCommandError,
 } from "@t3tools/contracts";
+import * as SelfHostedRelayHost from "./cloud/SelfHostedRelayHost.ts";
+import * as SelfHostedPush from "./relay/SelfHostedPush.ts";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- A synchronous digest inside the pure provider mapping.
 import * as NodeCrypto from "node:crypto";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
@@ -3422,6 +3424,8 @@ const layerWsRpc = (
     Layer.effectContext(
       Effect.gen(function* () {
         const currentSessionId = currentSession.sessionId;
+        const selfHostedRelayHost = yield* SelfHostedRelayHost.SelfHostedRelayHost;
+        const selfHostedPush = yield* Effect.serviceOption(SelfHostedPush.SelfHostedPush);
         const sql = yield* SqlClient.SqlClient;
         const threadManagement = yield* ThreadManagementService.ThreadManagementService;
         const intakeContext = yield* Effect.context<
@@ -3692,6 +3696,20 @@ const layerWsRpc = (
         });
 
         const handlers = RemainingWsRpcGroup.of({
+          [WS_METHODS.selfHostedRelaySubscribe]: () => selfHostedRelayHost.changes,
+          [WS_METHODS.selfHostedRelayConnect]: (input) =>
+            selfHostedRelayHost.connect(currentSession.scopes, input),
+          [WS_METHODS.selfHostedRelayDirectory]: () => selfHostedRelayHost.directory,
+          [WS_METHODS.selfHostedRelayMcpToken]: (input) =>
+            selfHostedRelayHost.mcpToken(currentSession.scopes, input),
+          [WS_METHODS.selfHostedRelayUpdate]: (input) => selfHostedRelayHost.update(input),
+          [WS_METHODS.selfHostedRelayForget]: () => selfHostedRelayHost.forget,
+          [WS_METHODS.selfHostedRelayPair]: (input) =>
+            selfHostedRelayHost.pair(currentSession.scopes, input),
+          [WS_METHODS.selfHostedRelayPush]: (input) =>
+            Option.isSome(selfHostedPush)
+              ? selfHostedPush.value.request(currentSessionId, input)
+              : Effect.succeed({ enabled: false }),
           [WS_METHODS.issuesList]: (input) => issues.list(input),
           [WS_METHODS.issuesSummaries]: (input) => issues.summaries(input),
           [WS_METHODS.issuesDetail]: (input) => issues.detail(input),

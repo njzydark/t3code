@@ -90,6 +90,7 @@ export const make = Effect.gen(function* () {
         FROM auth_pairing_links
         WHERE id = ${pairingLinkId}
           AND requires_connect_approval = 1
+          AND subject = 'cloud-connect'
           AND proof_key_thumbprint IS NOT NULL
           AND revoked_at IS NULL
           AND consumed_at IS NULL

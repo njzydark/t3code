@@ -1,9 +1,11 @@
 import { msg } from "gt-i18n";
 import { detailFromError, translatableDetail } from "../errors/translatable.ts";
-import type {
-  DesktopSshEnvironmentTarget,
-  EnvironmentId,
-  ExecutionEnvironmentDescriptor,
+import {
+  SELF_HOSTED_RELAY_CANCEL_PATH,
+  type SelfHostedRelayApproval,
+  type DesktopSshEnvironmentTarget,
+  type EnvironmentId,
+  type ExecutionEnvironmentDescriptor,
 } from "@t3tools/contracts";
 import { resolveRemotePairingTarget } from "@t3tools/shared/remote";
 import * as Clock from "effect/Clock";
@@ -154,7 +156,7 @@ function differentMachineError(label: string) {
   });
 }
 
-const preparePairingRegistration = Effect.fn(
+export const preparePairingRegistration = Effect.fn(
   "clientRuntime.connection.onboarding.preparePairingRegistration",
 )(function* (input: PairingConnectionInput) {
   const selfHostedRelay = yield* Effect.try({
@@ -293,6 +295,7 @@ const preparePairingRegistration = Effect.fn(
                     }),
                 ),
                 Effect.flatMap(exchange),
+                // oxlint-disable-next-line t3code/no-unbounded-retry -- the enclosing approval expires after ten minutes
                 Effect.retry({
                   while: (failure) => failure._tag === "EnvironmentConnectApprovalPendingError",
                   schedule: Schedule.spaced("2 seconds"),
@@ -343,7 +346,7 @@ const preparePairingRegistration = Effect.fn(
         token: access.access_token,
       }),
     });
-  }).pipe(Effect.onExit((exit) => (Exit.isSuccess(exit) ? Effect.void : cancel)));
+  }).pipe(Effect.onError(() => cancel));
 });
 
 const registerPairingConnection = Effect.fn(

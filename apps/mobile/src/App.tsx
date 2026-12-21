@@ -268,6 +268,7 @@ function installForegroundReturns(): () => void {
 }
 
 const appServiceDisposers = [
+  installSelfHostedPush(),
   installUiRuntimeMemoryWarningGc(),
   installForegroundReturns(),
   subscribeComposerDraftModelReconciliation({

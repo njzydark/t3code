@@ -1,5 +1,4 @@
-import { msg } from "gt-react";
-import { m } from "./i18n/messages";
+import { msg, mSource } from "gt-react";
 import { DEFAULT_HOSTED_APP_URL } from "@t3tools/shared/connectAuth";
 
 import { getPairingTokenFromUrl, setPairingTokenOnUrl } from "@t3tools/shared/remote";
@@ -59,7 +58,7 @@ export function readHostedPairingRequest(url: URL = new URL(window.location.href
       return {
         host: relay.relayUrl,
         token: relay.token,
-        label: m(msg("Self-hosted relay environment")),
+        label: mSource(msg("Self-hosted relay environment")),
         pairingUrl: url.href,
       } satisfies HostedPairingRequest;
   } catch {
