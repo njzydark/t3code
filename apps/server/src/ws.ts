@@ -5,6 +5,8 @@ import {
 } from "@t3tools/contracts";
 import * as SelfHostedRelayHost from "./cloud/SelfHostedRelayHost.ts";
 import * as SelfHostedPush from "./relay/SelfHostedPush.ts";
+import * as BotService from "./bot/BotService.ts";
+import { makeBotWsHandlers } from "./bot/botWsHandlers.ts";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- A synchronous digest inside the pure provider mapping.
 import * as NodeCrypto from "node:crypto";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
@@ -3711,6 +3713,7 @@ const layerWsRpc = (
             Option.isSome(selfHostedPush)
               ? selfHostedPush.value.request(currentSessionId, input)
               : Effect.succeed({ enabled: false }),
+          ...makeBotWsHandlers(bots),
           [WS_METHODS.issuesList]: (input) => issues.list(input),
           [WS_METHODS.issuesSummaries]: (input) => issues.summaries(input),
           [WS_METHODS.issuesDetail]: (input) => issues.detail(input),

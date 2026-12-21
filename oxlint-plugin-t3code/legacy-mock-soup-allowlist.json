@@ -186,6 +186,7 @@
   "apps/mobile/src/state/workspace-mode.test.ts",
   "apps/mobile/src/widgets/SubscriptionUsageCoordinator.test.tsx",
   "apps/mobile/src/widgets/useSubscriptionUsage.test.ts",
+  "apps/server/src/bot/Bot.test.ts",
   "apps/server/src/cli/config.test.ts",
   "apps/server/src/cloud/SelfHostedRelayGroup.integration.test.ts",
   "apps/server/src/cloud/SelfHostedRelayHost.test.ts",
