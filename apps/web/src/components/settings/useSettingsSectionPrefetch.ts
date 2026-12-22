@@ -2,6 +2,7 @@ import { RegistryContext } from "@effect/atom-react";
 import { useRouter } from "@tanstack/react-router";
 import { useContext } from "react";
 
+import { botClients } from "../../state/bots";
 import { peerLinkEnvironment, usePeerLinkHosts } from "../../state/peerLinks";
 import { serverEnvironment } from "../../state/server";
 import { sourceControlEnvironment } from "../../state/sourceControl";
@@ -24,6 +25,13 @@ export function useSettingsSectionPrefetch() {
     if (to === "/settings/source-control" && environment?.connection.phase === "connected") {
       const input = { environmentId: environment.environmentId, input: {} };
       registry.mount(sourceControlEnvironment.discovery(input))();
+    }
+    if (to === "/settings/bots") {
+      for (const entry of scope?.environments ?? []) {
+        if (entry.connection.phase !== "connected") continue;
+        const input = { environmentId: entry.environmentId, input: {} };
+        registry.mount(botClients.snapshot(input))();
+      }
     }
     if (to === "/settings/scheduled-tasks") {
       for (const entry of scope?.environments ?? []) {

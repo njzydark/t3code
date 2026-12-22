@@ -1,4 +1,5 @@
 import {
+  BOT_SERVER_RPC_SCOPES,
   CLIENT_GUARDED_RPC_SCOPES,
   type DeviceListInput,
   clientRpcRequiredScopes,

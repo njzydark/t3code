@@ -1,7 +1,16 @@
 import * as Dialog from "../../components/ui/Dialog";
 import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
+import {
+  botScopedKey,
+  isPermittedBotWorkspaceFilePath,
+  resolveBotAvatarState,
+} from "@t3tools/client-runtime/state/bots";
 import { type EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { botClients } from "../../state/bots";
+import { BotThreadDetailsSheet } from "../bots/BotThreadDetailsSheet";
+import { BotWorkspaceFileSheet } from "../bots/BotWorkspaceFileSheet";
+import { openSettings } from "../settings/settings-navigation";
 import { useRememberThreadProject } from "./useRememberThreadProject";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { makeTurnCommandMetadata } from "../../lib/commandMetadata";
@@ -926,6 +935,24 @@ function ThreadRouteContent(
     : null;
 
   const usesNativeHeaderGlass = NATIVE_LIQUID_GLASS_SUPPORTED;
+  const [botDetailsOpen, setBotDetailsOpen] = useState(false);
+  const [activeBotWorkspaceFile, setActiveBotWorkspaceFile] = useState<string | null>(null);
+  const aggregatedBots = useAtomValue(botClients.aggregated);
+  const matchedBot =
+    selectedThread !== null
+      ? (aggregatedBots.bots.find(
+          (entry) =>
+            entry.environmentId === selectedThread.environmentId &&
+            (entry.profile.workspaceProjectId === selectedThread.projectId ||
+              entry.bindings.some((binding) => binding.threadId === selectedThread.id)),
+        ) ?? null)
+      : null;
+  const activeCollaboration =
+    selectedThread !== null
+      ? (aggregatedBots.collaborationsByThreadKey.get(
+          botScopedKey(selectedThread.environmentId, selectedThread.id),
+        ) ?? null)
+      : null;
   const delegatedFrom = selectedThread?.delegatedFrom ?? null;
   const delegatedFromRef =
     delegatedFrom === null
@@ -935,11 +962,18 @@ function ThreadRouteContent(
   const delegatedFromThread = useQuietThreadShell(delegatedFromRef);
   // A linked environment's delegated task names its parent; other linked work its origin.
   const headerOriginLabel =
-    delegatedFrom !== null
-      ? gt`Subagent of ${{ title: delegatedFromThread?.title ?? delegatedFrom.title }}`
-      : selectedThread?.linkOrigin
-        ? gt`From ${{ origin: selectedThread.linkOrigin.label }}`
-        : null;
+    activeCollaboration !== null
+      ? activeCollaboration.callerName
+        ? activeCollaboration.callerEnvironmentLabel &&
+          activeCollaboration.callerEnvironmentId !== selectedThread?.environmentId
+          ? gt`Bot collaboration from ${{ caller: `${activeCollaboration.callerName} (${activeCollaboration.callerEnvironmentLabel})` }}`
+          : gt`Bot collaboration from ${{ caller: activeCollaboration.callerName }}`
+        : gt`Bot collaboration`
+      : delegatedFrom !== null
+        ? gt`Subagent of ${{ title: delegatedFromThread?.title ?? delegatedFrom.title }}`
+        : selectedThread?.linkOrigin
+          ? gt`From ${{ origin: selectedThread.linkOrigin.label }}`
+          : null;
   const gitStatus = useEnvironmentQuery(
     selectedThread !== null && selectedThreadCwd !== null
       ? vcsEnvironment.status({
@@ -1008,6 +1042,10 @@ function ThreadRouteContent(
   );
   const handleSelectInspectorFile = (path: string) => {
     if (selectedThread === null) {
+      return;
+    }
+    if (matchedBot !== null && isPermittedBotWorkspaceFilePath(path)) {
+      setActiveBotWorkspaceFile(path);
       return;
     }
     const params = {
@@ -1606,6 +1644,69 @@ function ThreadRouteContent(
     selectedThreadDetail.runs.findLast((run) => run.workspacePreparation !== undefined)
       ?.workspacePreparation?.type === "worktree";
   const serverConfig = routeEnvironmentRuntime?.serverConfig ?? null;
+  const botRunningCount = matchedBot
+    ? matchedBot.codingTasks.filter((task) => task.status === "running").length +
+      matchedBot.collaborations.filter((collab) => collab.status === "running").length
+    : 0;
+  const botAttentionCount = matchedBot
+    ? (selectedThread.hasPendingApprovals ||
+      selectedThread.hasPendingUserInput ||
+      requests.activePendingApproval !== null ||
+      requests.activePendingUserInput !== null
+        ? 1
+        : 0) +
+      matchedBot.pendingPairings.length +
+      matchedBot.pendingEscalations.length +
+      matchedBot.codingTasks.filter((task) => task.awaitingInput).length +
+      matchedBot.collaborations.filter((collab) => collab.awaitingInput).length
+    : 0;
+  const botConnectedChannels = matchedBot
+    ? matchedBot.channels.filter((ch) => ch.status?.state === "connected").length
+    : 0;
+  const botAvatarState = matchedBot
+    ? resolveBotAvatarState(matchedBot.profile, {
+        alert: botAttentionCount > 0,
+        notify: (selectedThread.pendingGuestMessageCount ?? 0) > 0,
+        working: botRunningCount > 0 || selectedThread.runtime?.status === "running",
+        thinking: composer.activeThreadBusy,
+        status: selectedThread.latestRun?.status,
+      })
+    : "idle";
+  const botStatusText = (() => {
+    if (!matchedBot) return "";
+    if (threadStatusLabel) return threadStatusLabel;
+    switch (botAvatarState) {
+      case "sleep":
+        return gt`Paused`;
+      case "alert":
+      case "notify":
+        return gt`Needs attention`;
+      case "done":
+        return m(msg("Completed"));
+      case "error":
+        return gt`Failed`;
+      case "thinking":
+        return m(msg("Thinking…"));
+      case "working":
+        return botRunningCount && !composer.activeThreadBusy
+          ? gt`${{ count: botRunningCount }} running`
+          : gt`Working…`;
+      case "idle":
+        if (selectedThread.latestRun?.status === "cancelled") return m(msg("Cancelled"));
+        if (selectedThread.latestRun?.status === "interrupted") return m(msg("Interrupted"));
+        return matchedBot.channels.length > 0
+          ? gt`${{ online: botConnectedChannels }}/${{ total: matchedBot.channels.length }} online`
+          : matchedBot.profile.defaultModelSelection.model;
+    }
+  })();
+  const botHeader = matchedBot
+    ? {
+        profile: matchedBot.profile,
+        avatarState: botAvatarState,
+        statusText: botStatusText,
+        onOpenDetails: () => setBotDetailsOpen(true),
+      }
+    : null;
   return (
     <>
       {inspectorHeader}
@@ -1631,6 +1732,7 @@ function ThreadRouteContent(
             <ThreadRouteHeader
               {...(selectedThreadListed ? { thread: selectedThread } : {})}
               title={selectedThread.title}
+              botHeader={botHeader}
               project={selectedThreadProject}
               statusLabel={threadStatusLabel}
               statusAccent={syncingMessages}
@@ -1743,6 +1845,47 @@ function ThreadRouteContent(
         onSubmitUserInput={requests.onSubmitUserInput}
         onDismissUserInput={requests.onDismissUserInput}
       />
+      {botDetailsOpen && matchedBot !== null ? (
+        <BotThreadDetailsSheet
+          avatarState={botAvatarState}
+          bot={matchedBot}
+          environmentId={selectedThread.environmentId}
+          environmentLabel={selectedEnvironmentConnection?.environmentLabel ?? null}
+          hasThreadCwd={selectedThreadCwd !== null}
+          onClose={() => setBotDetailsOpen(false)}
+          onOpenFilesInspector={selectedThreadCwd !== null ? handleOpenFilesInspector : undefined}
+          onOpenSettings={() => openSettings(navigation as never, "SettingsBots")}
+          onOpenThread={(targetEnvId, targetThreadId) => {
+            navigation.dispatch(
+              StackActions.push("Thread", {
+                environmentId: String(targetEnvId),
+                threadId: String(targetThreadId),
+              }),
+            );
+          }}
+          onOpenWorkspaceFile={handleSelectInspectorFile}
+          onSelectConversation={(targetThreadId) => {
+            selectDetail({
+              name: "Thread",
+              params: {
+                environmentId: String(selectedThread.environmentId),
+                threadId: String(targetThreadId),
+              },
+            });
+          }}
+          statusText={botStatusText}
+          threadId={selectedThread.id}
+        />
+      ) : null}
+      {activeBotWorkspaceFile !== null && matchedBot !== null ? (
+        <BotWorkspaceFileSheet
+          botId={matchedBot.profile.id}
+          botName={matchedBot.profile.name}
+          environmentId={selectedThread.environmentId}
+          onClose={() => setActiveBotWorkspaceFile(null)}
+          relativePath={activeBotWorkspaceFile}
+        />
+      ) : null}
     </>
   );
 }

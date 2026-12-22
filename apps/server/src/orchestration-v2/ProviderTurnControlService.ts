@@ -20,6 +20,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as BotTurnContext from "../bot/BotTurnContext.ts";
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
 import * as EventSink from "./EventSink.ts";
 import { isLaunchCompletion, withMessageReferences } from "./NotificationMailbox.ts";
@@ -118,6 +119,7 @@ export const layer: Layer.Layer<
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
     const mcpAppModelContext = yield* McpAppModelContext.McpAppModelContext;
+    const botTurnContext = yield* Effect.serviceOption(BotTurnContext.BotTurnContext);
 
     const load = Effect.fn("ProviderTurnControlService.load")(function* (input: {
       readonly threadId: ThreadId;
@@ -432,10 +434,23 @@ export const layer: Layer.Layer<
             });
           }
           const message = withMessageReferences(storedMessage, loaded.session.value, false);
-          const appContext = yield* McpAppModelContext.forProvider(
-            mcpAppModelContext,
-            input.threadId,
-          );
+          const [mcpAppContext, botAppContext] = yield* Effect.all([
+            McpAppModelContext.forProvider(mcpAppModelContext, input.threadId),
+            Option.isNone(botTurnContext)
+              ? Effect.succeed([] as BotTurnContext.BotTurnAppContext)
+              : projections.getThreadShell(input.threadId).pipe(
+                  Effect.flatMap((shell) =>
+                    shell === null
+                      ? Effect.succeed([] as BotTurnContext.BotTurnAppContext)
+                      : BotTurnContext.forThread(botTurnContext, {
+                          threadId: input.threadId,
+                          projectId: shell.projectId,
+                        }),
+                  ),
+                  Effect.orElseSucceed(() => [] as BotTurnContext.BotTurnAppContext),
+                ),
+          ]);
+          const appContext = [...mcpAppContext, ...botAppContext];
           yield* loaded.session.value
             .steerTurn({
               threadId: input.threadId,

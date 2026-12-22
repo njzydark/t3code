@@ -384,6 +384,9 @@ import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
 import { resolveScrollToEndClearance } from "./composerFooterLayout";
 import { ChatHeader } from "./chat/ChatHeader";
+import { useSidebarWorkspaceModeStore } from "../state/bots";
+import { useActiveBotContext } from "./bots/useActiveBotContext";
+import { BotCollaborationBanner } from "./bots/BotCollaborationBanner";
 import { useSideChat } from "./chat/useSideChat";
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
 import { useOpenSurfaceInMainView } from "../hooks/useOpenSurfaceInMainView";
@@ -398,6 +401,7 @@ import {
   WorkspaceTitlebarControls,
 } from "./chat/PanelLayoutControls";
 import type { ExpandedImagePreview } from "./chat/ExpandedImagePreview";
+import { BotDetailsPanel } from "./bots/BotDetailsPanel";
 import { ThreadDetailsPanel } from "./chat/ThreadDetailsPanel";
 import { NoActiveThreadState } from "./NoActiveThreadState";
 import {
@@ -2341,6 +2345,17 @@ export default function ChatView(props: ChatViewProps) {
       ? activePreviewMiniPlayer
       : null;
   const canvasPreview = useThreadPreviewCanvasSource(activeThreadRef, shownPreviewMiniPlayer);
+  const { activeCollaboration, dispatchedFromBot, matchedBotEntry, activeBotSummary } =
+    useActiveBotContext({
+      activeThread: activeThread ?? null,
+      activeThreadShell: activeThreadShell ?? null,
+      isServerThread,
+      hasPendingApprovals: pendingApprovals.length > 0,
+      hasPendingUserInputs: pendingUserInputs.length > 0,
+      isWorking,
+    });
+  const botParent =
+    dispatchedFromBot?.bot.environmentId === environmentId ? dispatchedFromBot : null;
   const detailsCardThread = embedded ? null : activeThreadRef;
   const threadPanelInlineOpen = useRightPanelStore((state) =>
     selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, detailsCardThread, "inline"),
@@ -3453,9 +3468,10 @@ export default function ChatView(props: ChatViewProps) {
   ]);
 
   usePasteToFocusComposer(embedded ? null : activeThreadId, composerRef);
-  // A delegated task is a remote thread's subagent.
+  // A delegated task is a remote thread's subagent (bot collaborations are never subagents).
   const isSubagentThread =
-    activeThread?.lineage.relationshipToParent === "subagent" || delegatedFrom !== null;
+    activeCollaboration === null &&
+    (activeThread?.lineage.relationshipToParent === "subagent" || delegatedFrom !== null);
   // Side chats do not nest or start from subagents, and older servers would fork a listed thread.
   const sideChatsOffered =
     !embedded &&
@@ -3850,6 +3866,11 @@ export default function ChatView(props: ChatViewProps) {
         />
       </>
     ) : null;
+  const onOpenHeaderOrigin = useStableCallback(() => {
+    if (originLink !== null || !botParent) return openOriginStable();
+    useSidebarWorkspaceModeStore.getState().setMode("bot");
+    onOpenRelatedThreadStable(botParent.task.rootThreadId);
+  });
   const resendAfterWorkLocally = () => {
     setWorkLocallyResendDraftId(null);
     void onComposerSendStable();
@@ -4186,9 +4207,10 @@ export default function ChatView(props: ChatViewProps) {
                   : (originEnvironmentLabel ?? activeThreadShell.linkOrigin.label)
               }
               activeProject={activeProject ?? null}
-              originTitle={originLink?.title ?? null}
-              originDescription={originLink?.description ?? null}
-              onOpenOrigin={openOriginStable}
+              originTitle={originLink?.title ?? botParent?.bot.profile.name ?? null}
+              originDescription={originLink?.description ?? botParent?.bot.profile.name ?? null}
+              onOpenOrigin={onOpenHeaderOrigin}
+              activeBot={activeBotSummary}
               rightPanelOpen={inlineRightPanelOwnsTitleBar}
               // A pop-out is pinned to its thread, so its project is a label there.
               {...(poppedOut ? {} : { onNewThreadInProject: handleNewThreadInActiveProjectStable })}
@@ -4251,6 +4273,14 @@ export default function ChatView(props: ChatViewProps) {
               }}
               className="relative flex min-h-0 flex-1 flex-col bg-background"
             >
+              {!embedded && (activeCollaboration !== null || matchedBotEntry !== null) ? (
+                <BotCollaborationBanner
+                  activeCollaboration={activeCollaboration}
+                  environmentId={activeThread.environmentId}
+                  matchedBotEntry={matchedBotEntry}
+                  threadId={activeThread.id}
+                />
+              ) : null}
               <WorkspaceMutationIdContext value={workspaceMutationId}>
                 <ThreadTimeline
                   turnNavigationRef={turnNavigationRef}
@@ -4541,6 +4571,7 @@ export default function ChatView(props: ChatViewProps) {
                                 resumeCompactionTokens={resumeCompactionTokens}
                                 keepFullHistory={keepFullHistory}
                                 onToggleKeepFullHistory={toggleKeepFullHistoryStable}
+                                hideComposerControls={activeBotSummary !== null}
                                 sideChatAvailable={sideChat.available}
                                 sideChatDisabledReason={sideChatDisabledReason}
                                 onForkLatest={onForkLatest}
@@ -4747,7 +4778,15 @@ export default function ChatView(props: ChatViewProps) {
               />
             ) : null}
 
-            {embedded ? null : (
+            {embedded ? null : matchedBotEntry !== null ? (
+              <BotDetailsPanel
+                anchor={threadPanelPopoverAnchorRef}
+                bot={matchedBotEntry}
+                environmentId={detailsEnvironmentId}
+                handle={threadPanelPopoverHandle}
+                threadId={detailsThreadId}
+              />
+            ) : (
               <>
                 <BranchRestoreConfirmHost
                   threadKey={activeThreadKey}

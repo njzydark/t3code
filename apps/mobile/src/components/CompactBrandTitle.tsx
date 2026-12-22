@@ -1,7 +1,7 @@
 import { NATIVE_WORKSPACE_COLUMNS_SUPPORTED } from "../native/NativeWorkspaceColumns";
 import Constants from "expo-constants";
 import { useGT } from "gt-react-native";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Platform, View } from "react-native";
 
 import { AppText as Text } from "./ui/AppText";
@@ -24,9 +24,14 @@ export function CompactBrandTitle(
     readonly accessibilityLabel?: string;
     /** Fills the row and hides the stage badge when the full title does not fit. */
     readonly fit?: boolean;
+    /** Optional mode suffix ("Code" by default, "Bot" in T3 Bot workspace mode). */
+    readonly mode?: "code" | "bot";
+    /** Optional trailing element (e.g. mode-switcher chevron) rendered tightly beside the wordmark. */
+    readonly trailing?: ReactNode;
   } = {},
 ) {
   const gt = useGT();
+  const suffix = props.mode === "bot" ? "Bot" : WORDMARK_SUFFIX;
   const stageLabel = resolveMobileStageLabel(Constants.expoConfig?.extra?.appVariant);
   const titleOffset = brandTitleOffset();
   const { scale } = useAndroidControlSizing();
@@ -43,7 +48,9 @@ export function CompactBrandTitle(
         props.fit && showStage ? (event) => setFullWidth(event.nativeEvent.layout.width) : undefined
       }
       aria-level={1}
-      accessibilityLabel={props.accessibilityLabel ?? gt`T3 Code, Threads`}
+      accessibilityLabel={
+        props.accessibilityLabel ?? (props.mode === "bot" ? gt`T3 Bot` : gt`T3 Code, Threads`)
+      }
       accessible
       role="heading"
       className="flex-row items-center gap-1.5"
@@ -61,7 +68,7 @@ export function CompactBrandTitle(
         className="font-t3-medium text-foreground-muted"
         style={{ fontSize: 21 * scale, letterSpacing: -0.5 * scale }}
       >
-        {WORDMARK_SUFFIX}
+        {suffix}
       </Text>
       {showStage ? (
         <View
@@ -82,6 +89,7 @@ export function CompactBrandTitle(
           </Text>
         </View>
       ) : null}
+      {props.trailing}
     </View>
   );
 

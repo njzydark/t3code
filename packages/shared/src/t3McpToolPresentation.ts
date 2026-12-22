@@ -55,6 +55,7 @@ export type T3McpToolSummaryAction =
   | "environment-link"
   | "environment-unlink"
   | "environment-update"
+  | "bot"
   | "theme-read"
   | "theme-set"
   | "widget-set"
@@ -450,6 +451,13 @@ const T3_MCP_TOOL_DEFINITIONS = {
     ["Update", "Updating", "Updated", "environment preferences"],
     "environment-update",
   ),
+  t3_bot_list: tool(["List", "Listing", "Listed", "bots"], "bot"),
+  t3_bot_create: tool(["Create", "Creating", "Created", "a bot"], "bot"),
+  t3_bot_update: tool(["Update", "Updating", "Updated", "a bot"], "bot"),
+  t3_bot_memory_read: tool(["Read", "Reading", "Read", "bot memory"], "bot"),
+  t3_bot_memory_write: tool(["Write", "Writing", "Wrote", "bot memory"], "bot"),
+  t3_bot_ask: tool(["Ask", "Asking", "Asked", "a bot"], "bot"),
+  t3_bot_peer_ask: tool(["Ask", "Asking", "Asked", "a linked bot"], "bot"),
   t3_theme_read: tool(["Read", "Reading", "Read", "themes"], "theme-read"),
   t3_theme_set: tool(["Set", "Setting", "Set", "the theme"], "theme-set"),
   t3_widget_set: tool(["Set", "Setting", "Set", "a Home Screen widget"], "widget-set"),

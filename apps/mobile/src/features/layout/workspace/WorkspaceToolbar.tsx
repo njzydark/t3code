@@ -1,4 +1,7 @@
+import { useAtomValue } from "@effect/atom-react";
 import { msg, useGT, useMessages } from "gt-react-native";
+import { mobileWorkspaceModeAtom } from "../../../state/bots";
+import { useBotHomeActions } from "../../bots/useBotHomeActions";
 import { useActiveNewTask } from "../../../state/active-new-task";
 import { Toolbar } from "../../../components/ui/Toolbar";
 import { useFocusEffect, useIsFocused, useNavigationState } from "@react-navigation/native";
@@ -38,6 +41,7 @@ export function WorkspaceToolbar(props: {
 }) {
   const gt = useGT();
   const m = useMessages();
+  const workspaceMode = useAtomValue(mobileWorkspaceModeAtom);
   const workspace = useWorkspaceTabs()!;
   const activeNewTask = useActiveNewTask();
   const deviceType = useDeviceType();
@@ -58,10 +62,15 @@ export function WorkspaceToolbar(props: {
   const settingsMenu = useSettingsEnvironmentMenu();
   // The Settings list takes the selected tab's place, so search follows it.
   const selectedTab = workspace.settingsOpen ? "settings" : workspace.state.selectedTab;
+  const botHome = useBotHomeActions(selectedTab === "threads" && workspaceMode === "bot");
   const tab = workspace.state.tabs[selectedTab];
-  const searchLabel = m(
-    SEARCH_LABELS[selectedTab === "usage" || selectedTab === "workflows" ? "threads" : selectedTab],
-  );
+  const searchLabel = botHome
+    ? gt({ context: "search field placeholder" })`Search`
+    : m(
+        SEARCH_LABELS[
+          selectedTab === "usage" || selectedTab === "workflows" ? "threads" : selectedTab
+        ],
+      );
   const { isTabActive: isListTabActive } = workspace;
   // A retained tab slot stays mounted while another is shown.
   const isTabActive = (tab: typeof selectedTab) =>
@@ -182,7 +191,7 @@ export function WorkspaceToolbar(props: {
   return (
     <>
       <NativeStackScreenOptions
-        optionsVersion={[selectedTab, tab.searchMode]}
+        optionsVersion={[selectedTab, tab.searchMode, searchLabel]}
         listeners={{ transitionEnd: restoreSearch }}
         options={{
           // Without Liquid Glass, Settings keeps its search field out instead of a search button,
@@ -242,6 +251,18 @@ export function WorkspaceToolbar(props: {
           {nativeToolbarCompose ? composeButton : null}
           {headerComposeButton}
         </Toolbar>
+      ) : botHome ? (
+        <Toolbar placement="right">
+          {searchButton}
+          {createNativeHeaderMenu(botHome.menu)}
+          {NATIVE_LIQUID_GLASS_SUPPORTED ? null : (
+            <Toolbar.Button
+              accessibilityLabel={searchLabel}
+              icon="magnifyingglass"
+              onPress={focusSearch}
+            />
+          )}
+        </Toolbar>
       ) : (
         <Toolbar placement="right">
           {searchButton}
@@ -257,6 +278,7 @@ export function WorkspaceToolbar(props: {
           )}
         </Toolbar>
       )}
+      {botHome?.sheet}
       <Toolbar placement="bottom">
         {sidebarTabs === "toolbar" ? <WorkspaceTabToolbarButtons /> : null}
         {bottomSearch && searchVisible ? <Toolbar.SearchBarSlot /> : null}

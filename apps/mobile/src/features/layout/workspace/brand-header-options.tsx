@@ -2,12 +2,12 @@ import type { NativeStackNavigationOptions } from "@react-navigation/native-stac
 import { mSource, msg } from "gt-react-native";
 import { Platform } from "react-native";
 
-import { brandTitleOffset, CompactBrandTitle } from "../../../components/CompactBrandTitle";
+import { WorkspaceBrandModeSwitcher } from "../../bots/WorkspaceBrandModeSwitcher";
 import { WorkspaceConnectionTitle } from "../../home/WorkspaceConnectionTitle";
 import type { MessageResolver } from "../../../i18n/messages";
 
 function renderCompactBrandTitle() {
-  return <CompactBrandTitle allowFontScaling={Platform.OS === "ios"} />;
+  return <WorkspaceBrandModeSwitcher allowFontScaling={Platform.OS === "ios"} />;
 }
 
 export function getCompactBrandHeaderOptions(
@@ -35,10 +35,10 @@ export function getConnectionAwareBrandHeaderOptions(opts: {
     ...getCompactBrandHeaderOptions(opts.fallbackTitleStyle, opts.resolve),
     headerTitle: () => (
       <WorkspaceConnectionTitle
-        brand={<CompactBrandTitle />}
+        keepBrandVisible
+        brand={<WorkspaceBrandModeSwitcher />}
         maxWidth={maxWidth}
         onPress={opts.onOpenEnvironments}
-        statusOffset={brandTitleOffset()}
       />
     ),
   };

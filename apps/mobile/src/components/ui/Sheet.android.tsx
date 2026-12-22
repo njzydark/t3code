@@ -1,5 +1,5 @@
 import { useGT } from "gt-react-native";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { View } from "react-native";
 import { FormSheet } from "react-native-screens";
 import { useResolveClassNames } from "uniwind";
@@ -9,12 +9,19 @@ import { RoutedFormSheetContext } from "./RoutedFormSheetContext";
 import { ScreenContent } from "./ScreenContent";
 import { SheetOpenContext } from "./SheetOpenContext";
 import type { SheetProps } from "./Sheet.types";
-export type { SheetProps } from "./Sheet.types";
+export type { SheetHeaderAction, SheetProps } from "./Sheet.types";
 
 export function Sheet(props: SheetProps) {
   const containerStyle = useResolveClassNames("bg-header");
   const gt = useGT();
-  const [isOpen, setIsOpen] = useState(true);
+  const [internalOpen, setIsOpen] = useState(true);
+  const isOpen = internalOpen && (props.isOpen ?? true);
+  const dismissedRef = useRef(false);
+  const handleDismiss = () => {
+    if (dismissedRef.current) return;
+    dismissedRef.current = true;
+    props.onClose();
+  };
   const { confirm, page } = props;
   const close = props.dismissDisabled ? undefined : () => setIsOpen(false);
   return (
@@ -26,8 +33,8 @@ export function Sheet(props: SheetProps) {
       preventNativeDismiss={props.dismissDisabled || page !== undefined}
       onNativeDismissPrevented={page?.onBack}
       nativeContainerStyle={containerStyle}
-      onDismiss={props.onClose}
-      onNativeDismiss={props.onClose}
+      onDismiss={handleDismiss}
+      onNativeDismiss={handleDismiss}
     >
       <BottomSheetContext value>
         <RoutedFormSheetContext value={false}>
@@ -39,6 +46,7 @@ export function Sheet(props: SheetProps) {
               <AppBar
                 sheet
                 title={props.title}
+                actions={props.headerActions}
                 hideBottomBorder
                 {...(confirm
                   ? { confirm, onClose: close, closeAccessibilityLabel: gt`Cancel` }

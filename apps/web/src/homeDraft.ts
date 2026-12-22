@@ -16,6 +16,7 @@ import { composerDraftHasUserContent, useComposerDraftStore } from "./composerDr
 import { getClientSettings } from "./hooks/useSettings";
 import { readNewThreadProject } from "./lib/newThreadProject";
 import { appAtomRegistry } from "./rpc/atomRegistry";
+import { botClients, isBotWorkspaceProject } from "./state/bots";
 import { readProjects, readThreadShell, readVisibleThreadShells } from "./state/entities";
 import { readEnvironment, readPrimaryEnvironmentId } from "./state/environments";
 import { environmentSummaries } from "./state/presentation";
@@ -24,6 +25,7 @@ import { resolveThreadRouteTarget } from "./threadRoutes";
 /** The project whose draft the home page opens. */
 export function pickHomeProject(input: {
   projects: ReadonlyArray<EnvironmentProject>;
+  botWorkspaceKeys: ReadonlySet<string>;
   threads: ReadonlyArray<EnvironmentThreadShell>;
   connectedEnvironmentIds: ReadonlyArray<EnvironmentId>;
   primary: {
@@ -32,7 +34,11 @@ export function pickHomeProject(input: {
   } | null;
 }): EnvironmentProject | null {
   const recentProjects = sortScopedProjectsForSidebar(
-    input.projects.filter((project) => project.archivedAt == null),
+    input.projects.filter(
+      (project) =>
+        project.archivedAt == null &&
+        !isBotWorkspaceProject(project.environmentId, project.id, input.botWorkspaceKeys),
+    ),
     input.threads,
     "updated_at",
   );
@@ -55,6 +61,7 @@ export function isHomeDraftOpen(router: AnyRouter): boolean {
   const primaryId = readPrimaryEnvironmentId();
   const homeProject = pickHomeProject({
     projects: readProjects(),
+    botWorkspaceKeys: appAtomRegistry.get(botClients.aggregated).workspaceProjectKeys,
     threads: readVisibleThreadShells(),
     connectedEnvironmentIds: appAtomRegistry.get(environmentSummaries.connectedEnvironmentIdsAtom),
     primary: primaryId === null ? null : readEnvironment(primaryId),
