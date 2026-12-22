@@ -326,6 +326,7 @@ async function install(name, version, entry) {
       hub.owner !== owner ||
       !hub.token ||
       hub.entryPath !== hubEntry ||
+      !hub.picoDiscovery ||
       hub.platform !== hubPlatform ||
       hub.emulatorExtraArgs !== emulatorExtraArgs ||
       !(await healthy(hub.port, "/readyz"))
@@ -347,6 +348,7 @@ async function install(name, version, entry) {
         const child = spawn(
           process.execPath,
           [
+            ...hubPreloadArgs,
             hubEntry,
             "--port",
             String(hubPort),
@@ -384,6 +386,7 @@ async function install(name, version, entry) {
           pid: child.pid,
           port: hubPort,
           entryPath: hubEntry,
+          picoDiscovery: true,
           platform: hubPlatform,
           emulatorExtraArgs,
         };

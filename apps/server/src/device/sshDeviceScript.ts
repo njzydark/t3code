@@ -1,3 +1,4 @@
+import { hubPreloadArgs } from "./deviceHubNodeArgs.ts";
 import { deviceToolMaintenanceScript } from "./deviceToolMaintenance.ts";
 import { AGENT_DEVICE_VERSION, DEVICE_HUB_VERSION } from "./DeviceToolchain.ts";
 import { rawAsset } from "../rawAsset.ts";
@@ -29,6 +30,7 @@ export const remoteDeviceScript = (
   `
 const owner = ${JSON.stringify(owner)};
 const mode = ${JSON.stringify(mode)};
+const hubPreloadArgs = ${JSON.stringify(hubPreloadArgs)};
 const hubVersion = ${JSON.stringify(DEVICE_HUB_VERSION)};
 const agentVersion = ${JSON.stringify(AGENT_DEVICE_VERSION)};
 ` +
