@@ -142,10 +142,29 @@ it.effect("starts the hub requiring a session token and reports the one it print
         await completeSdk(NodePath.join(home, "sdk"));
         await NodeFSP.mkdir(NodePath.dirname(entry), { recursive: true });
         await NodeFSP.writeFile(NodePath.join(install, ".install-complete"), DEVICE_HUB_VERSION);
+        const vendor = NodePath.resolve(NodePath.dirname(entry), "../../vendor/serve-emu/dist");
+        await NodeFSP.mkdir(vendor, { recursive: true });
+        await NodeFSP.writeFile(
+          NodePath.join(vendor, "emulator-grpc.js"),
+          `export function discoveryDirs() { return ["avd/running"]; }
+export class EmulatorGrpcClient {
+  streamScreenshot(format) { return format; }
+}`,
+        );
         // Stands in for the hub: it serves /readyz and prints its startup link.
         await NodeFSP.writeFile(
           entry,
           `import * as http from "node:http";
+import { discoveryDirs, EmulatorGrpcClient } from "../../vendor/serve-emu/dist/emulator-grpc.js";
+console.log("avd-dirs=" + discoveryDirs().join(","));
+const pico = new EmulatorGrpcClient({ avdName: "PICO Emulator 6.3.1" });
+const pixel = new EmulatorGrpcClient({ avdName: "Pixel_9" });
+const format = { format: 2, width: 1280, height: 1280 };
+console.log("capture=" + JSON.stringify([
+  pico.streamScreenshot(format),
+  pixel.streamScreenshot(format),
+  pico.streamScreenshot({ ...format, transport: { channel: 1 } }),
+]));
 const args = process.argv.slice(2);
 const token = args.includes("--require-token") ? "printed-token" : undefined;
 http.createServer((_request, response) => response.end("ok")).listen(Number(args[args.indexOf("--port") + 1]), "127.0.0.1", () => {
@@ -169,9 +188,15 @@ http.createServer((_request, response) => response.end("ok")).listen(Number(args
           JSON.parse(await NodeFSP.readFile(NodePath.join(state, "hub.json"), "utf8")).token,
         ).toBe("printed-token");
         expect((await NodeFSP.stat(NodePath.join(state, "hub.log"))).mode & 0o077).toBe(0);
-        expect(await NodeFSP.readFile(NodePath.join(state, "hub.log"), "utf8")).toContain(
-          `state-dir=${state}\n`,
-        );
+        const log = await NodeFSP.readFile(NodePath.join(state, "hub.log"), "utf8");
+        expect(log).toContain(`state-dir=${state}\n`);
+        expect(log).toContain("avd-dirs=avd/running,avd/pico_running\n");
+        const format = { format: 2, width: 1280, height: 1280 };
+        expect(JSON.parse(log.match(/^capture=(.+)$/m)![1]!)).toEqual([
+          { ...format, width: 0, height: 0 },
+          format,
+          { ...format, transport: { channel: 1 } },
+        ]);
       } finally {
         run("stop");
         await NodeFSP.rm(home, { recursive: true, force: true });

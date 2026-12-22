@@ -4,11 +4,15 @@ import { rawAsset } from "../rawAsset.ts";
 // console terminates the emulator; keep the workaround scoped to the hub process.
 const WINDOWS_EMULATOR_PRELOAD = rawAsset("device/windowsEmulator.raw.mjs");
 
-export const deviceHubNodeArgs = (entryPath: string, platform: NodeJS.Platform): string[] =>
-  platform === "win32"
-    ? [
-        "--import",
-        `data:text/javascript,${encodeURIComponent(WINDOWS_EMULATOR_PRELOAD)}`,
-        entryPath,
-      ]
-    : [entryPath];
+export const hubPreloadArgs = [
+  "--import",
+  `data:text/javascript,${encodeURIComponent(rawAsset("device/picoEmulator.raw.mjs"))}`,
+];
+
+export const deviceHubNodeArgs = (entryPath: string, platform: NodeJS.Platform): string[] => [
+  ...hubPreloadArgs,
+  ...(platform === "win32"
+    ? ["--import", `data:text/javascript,${encodeURIComponent(WINDOWS_EMULATOR_PRELOAD)}`]
+    : []),
+  entryPath,
+];

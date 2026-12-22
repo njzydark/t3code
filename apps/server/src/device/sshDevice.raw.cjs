@@ -298,6 +298,10 @@ async function install(name, version, entry) {
     if (!ios && !android) throw Error(platforms.map((p) => p.reason).join(" "));
     fs.mkdirSync(state, { recursive: true, mode: 0o700 });
     const hubEntry = await install("expo-device-hub", hubVersion, "dist/server/cli.mjs");
+    const preloadHash = require("node:crypto")
+      .createHash("sha256")
+      .update(JSON.stringify(hubPreloadArgs))
+      .digest("hex");
     // Only a Mac can list Apple simulators. Recording the filter replaces hubs started without it.
     const hubPlatform = process.platform === "darwin" ? undefined : "android";
     const cameraArgs = android
@@ -326,6 +330,7 @@ async function install(name, version, entry) {
       hub.owner !== owner ||
       !hub.token ||
       hub.entryPath !== hubEntry ||
+      hub.preloadHash !== preloadHash ||
       hub.platform !== hubPlatform ||
       hub.emulatorExtraArgs !== emulatorExtraArgs ||
       !(await healthy(hub.port, "/readyz"))
@@ -347,6 +352,7 @@ async function install(name, version, entry) {
         const child = spawn(
           process.execPath,
           [
+            ...hubPreloadArgs,
             hubEntry,
             "--port",
             String(hubPort),
@@ -384,6 +390,7 @@ async function install(name, version, entry) {
           pid: child.pid,
           port: hubPort,
           entryPath: hubEntry,
+          preloadHash,
           platform: hubPlatform,
           emulatorExtraArgs,
         };
