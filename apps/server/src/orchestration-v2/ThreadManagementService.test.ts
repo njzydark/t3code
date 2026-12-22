@@ -1,4 +1,3 @@
-import * as Deferred from "effect/Deferred";
 import * as Stream from "effect/Stream";
 import * as Queue from "effect/Queue";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
