@@ -23,6 +23,21 @@ if (typeof discoveryDirs === "function") {
     return dirs.concat(dirs.map(dir => joinAvdPath(dir, "..", "pico_running")));
   };
 }
+
+// PICO's Vulkan compositor returns black frames for resized readbacks.
+// Only in-band streams can change dimensions after buffer allocation.
+if (typeof EmulatorGrpcClient === "function") {
+  const AndroidClient = EmulatorGrpcClient;
+  EmulatorGrpcClient = class extends AndroidClient {
+    constructor(endpoint, ...args) {
+      super(endpoint, ...args);
+      if (/^PICO Emulator(?: |$)/i.test(endpoint.avdName)) {
+        this.streamScreenshot = (format, ...rest) =>
+          super.streamScreenshot(format.transport ? format : { ...format, width: 0, height: 0 }, ...rest);
+      }
+    }
+  };
+}
 `,
     };
   },
