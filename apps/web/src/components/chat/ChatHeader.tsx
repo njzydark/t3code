@@ -1,5 +1,6 @@
 import {
   AuthOrchestrationOperateScope,
+  type BotProfile,
   type EnvironmentId,
   type ScopedThreadRef,
   type ThreadId,
@@ -30,6 +31,8 @@ import {
 import { flushSync } from "react-dom";
 import { isTrailingDoubleClick } from "../Sidebar.logic";
 import { Badge } from "../ui/badge";
+import type { BotAvatarVisualState } from "@t3tools/client-runtime/bot-avatar";
+import { BotAvatar } from "../bots/BotAvatar";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import { toastManager } from "../ui/toast";
 import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
@@ -69,6 +72,10 @@ interface ChatHeaderProps {
   /** How it came from there, for the link's tooltip and accessible name. */
   originDescription: string | null;
   onOpenOrigin: () => void;
+  activeBot?: {
+    readonly profile: BotProfile;
+    readonly avatarState: BotAvatarVisualState;
+  } | null;
   rightPanelOpen: boolean;
   /** Omitted where the project is a plain label: a thread pop-out starts no threads. */
   onNewThreadInProject?: (() => void) | undefined;
@@ -96,6 +103,7 @@ export const ChatHeader = memo(function ChatHeader({
   originTitle,
   originDescription,
   onOpenOrigin,
+  activeBot,
   rightPanelOpen,
   onNewThreadInProject,
   onOpenProjectSettings,

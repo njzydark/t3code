@@ -1481,6 +1481,13 @@ const make = Effect.gen(function* () {
       }
       if (progress.state !== "result_available" || progress.resultRun === undefined)
         return { resultRun: undefined, runs: records.runs };
+      if (
+        progress.resultRun.status === "completed" &&
+        Option.isSome(externalDelegatedWork) &&
+        (yield* externalDelegatedWork.value.hasActiveChildren(input.threadId, all.subagents))
+      ) {
+        return { resultRun: undefined, runs: records.runs };
+      }
       // The thread-wide check would count the runs left out above, so check the kept runs from
       // the result on, as that check does.
       const resultRun = progress.resultRun;
@@ -1587,6 +1594,12 @@ const make = Effect.gen(function* () {
         );
       }),
     );
+    const externalChanges =
+      untilDelegatedWorkSettled &&
+      Option.isSome(externalDelegatedWork) &&
+      externalDelegatedWork.value.changes !== undefined
+        ? externalDelegatedWork.value.changes(input.threadId)
+        : Stream.empty;
     const wait = Stream.merge(
       Stream.mergeAll(
         (
@@ -1626,6 +1639,7 @@ const make = Effect.gen(function* () {
         Stream.switchMap((run) => Stream.fromEffect(orchestrator.awaitRestartContinuation(run))),
       ),
     ).pipe(
+      Stream.merge(externalChanges),
       Stream.merge(steerDeliverySettled),
       Stream.mapEffect(() => readRuns.pipe(Effect.flatMap(evaluate))),
       Stream.filter((current) => current.settled),

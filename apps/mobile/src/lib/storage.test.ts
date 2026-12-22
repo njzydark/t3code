@@ -267,4 +267,20 @@ describe("mobile connection storage", () => {
       expect(JSON.parse(mocks.getPreferencesJson() ?? "")).toEqual({ baseFontSize: 21 });
     }).pipe(Effect.provide(PreferencesLayer)),
   );
+
+  it.effect("persists the Bot workspace mode", () =>
+    Effect.gen(function* () {
+      yield* savePreferencesPatch({ workspaceMode: "bot" });
+      expect(yield* loadPreferences).toEqual({ workspaceMode: "bot" });
+    }).pipe(Effect.provide(PreferencesLayer)),
+  );
+  it.effect("discards an invalid stored workspace mode", () =>
+    Effect.gen(function* () {
+      mocks.setPreferencesJson(
+        JSON.stringify({ baseFontSize: 18, workspaceMode: "invalid-mode" }),
+        40,
+      );
+      expect(yield* loadPreferences).toEqual({ baseFontSize: 18 });
+    }).pipe(Effect.provide(PreferencesLayer)),
+  );
 });

@@ -1,7 +1,12 @@
 import { useGT } from "gt-react-native";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Platform, View } from "react-native";
-import { FormSheet, ScreenStack, ScreenStackHeaderRightView } from "react-native-screens";
+import {
+  FormSheet,
+  ScreenStack,
+  ScreenStackHeaderRightView,
+  type HeaderBarButtonItem,
+} from "react-native-screens";
 import { useResolveClassNames } from "uniwind";
 
 import { nativeHeaderScrollEdgeEffects } from "../../native/StackHeader";
@@ -22,7 +27,7 @@ const HEADER_PROPS = {
   translucent: true,
 } as const;
 
-export type { SheetProps } from "./Sheet.types";
+export type { SheetHeaderAction, SheetProps } from "./Sheet.types";
 import type { SheetProps } from "./Sheet.types";
 import { useControlTheme } from "./useControlTheme";
 
@@ -32,7 +37,14 @@ export function Sheet(props: SheetProps) {
   const containerStyle = useResolveClassNames("bg-sheet");
   const { colors } = useControlTheme();
   const screenId = useId();
-  const [isOpen, setIsOpen] = useState(true);
+  const [internalOpen, setIsOpen] = useState(true);
+  const isOpen = internalOpen && (props.isOpen ?? true);
+  const dismissedRef = useRef(false);
+  const handleDismiss = () => {
+    if (dismissedRef.current) return;
+    dismissedRef.current = true;
+    props.onClose();
+  };
   const close = () => {
     if (!props.dismissDisabled) setIsOpen(false);
   };
@@ -41,11 +53,30 @@ export function Sheet(props: SheetProps) {
   const closeItem = {
     type: "button" as const,
     icon: { name: "xmark" as const, type: "sfSymbol" as const },
-    accessibilityLabel: confirm ? gt`Cancel` : gt`Close ${{ title: props.title }}`,
+    accessibilityLabel: confirm
+      ? gt`Cancel`
+      : !props.title
+        ? gt`Close`
+        : gt`Close ${{ title: props.title }}`,
     identifier: `app-sheet-close-${screenId}`,
     disabled: props.dismissDisabled,
     onPress: close,
   };
+
+  const headerLeftBarButtonItems: HeaderBarButtonItem[] | undefined =
+    props.headerActions && props.headerActions.length > 0
+      ? props.headerActions.map((action, index) => ({
+          type: "button",
+          icon: {
+            name: typeof action.icon === "string" ? action.icon : action.icon.ios,
+            type: "sfSymbol",
+          },
+          accessibilityLabel: action.accessibilityLabel,
+          identifier: `app-sheet-action-${screenId}-${index}`,
+          disabled: action.disabled,
+          onPress: action.onPress,
+        }))
+      : undefined;
 
   return (
     <FormSheet
@@ -56,8 +87,8 @@ export function Sheet(props: SheetProps) {
       // The header holds the close button, so the Duo needs no rail inside this sheet.
       prefersHorizontalBars
       nativeContainerStyle={containerStyle}
-      onDismiss={props.onClose}
-      onNativeDismiss={props.onClose}
+      onDismiss={handleDismiss}
+      onNativeDismiss={handleDismiss}
     >
       {/* Flex children are not bounded by the FormSheet host, so pin to its edges. */}
       <View collapsable={false} className="absolute inset-0 bg-sheet">
@@ -74,8 +105,9 @@ export function Sheet(props: SheetProps) {
             <NativeHeader
               {...HEADER_PROPS}
               hideBackButton
+              hideShadow={props.title.length === 0}
               title={props.title}
-              headerLeftBarButtonItems={confirm ? [closeItem] : undefined}
+              headerLeftBarButtonItems={confirm ? [closeItem] : headerLeftBarButtonItems}
               headerRightBarButtonItems={
                 !confirm
                   ? [closeItem]
