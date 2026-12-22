@@ -153,10 +153,9 @@ export const appendClientAnalyticsParams = Effect.fnUntraced(function* (
  * time the URL is built and the time the socket opens.
  */
 export const currentClientAnalyticsParams = Effect.fnUntraced(function* (socketUrl: string) {
-  if (telemetryDisabled) return;
   const analytics = yield* ClientCapabilities.AnalyticsDevice;
   const url = new URL(socketUrl);
-  if (analytics.enabled?.() === false) {
+  if (telemetryDisabled || analytics.enabled?.() === false) {
     for (const name of CLIENT_ANALYTICS_PARAMS) url.searchParams.delete(name);
   } else {
     // The toggles can change after the URL is built, so the list is the current one.

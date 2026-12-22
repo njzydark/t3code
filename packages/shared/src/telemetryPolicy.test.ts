@@ -46,7 +46,7 @@ it.effect("does not export relay spans with valid credentials and an enabled pre
       tracesToken: "test-token",
     },
     { serviceName: "test", runtime: "test", serviceInstanceId: "test", client: "test" },
-    { isEnabled: () => true },
+    { consent: RelayTracing.makeConsent(() => true) },
   ).pipe(
     Layer.provide(FetchHttpClient.layer),
     Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetch)),

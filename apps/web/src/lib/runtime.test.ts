@@ -24,19 +24,17 @@ describe("web runtime relay telemetry policy", () => {
     },
     {
       surface: "desktop enabled",
-      desktopBridge: { getRelayTelemetryEnabled: () => true },
+      desktopBridge: { getRelayTelemetryEnabled: (): boolean => true },
     },
     {
       surface: "desktop enabled while this device's level is still loading",
-      desktopBridge: { getRelayTelemetryEnabled: () => true },
+      desktopBridge: { getRelayTelemetryEnabled: (): boolean => true },
       tier: null,
-      exports: false,
     },
     {
       surface: "desktop enabled with this device at Off",
-      desktopBridge: { getRelayTelemetryEnabled: () => true },
+      desktopBridge: { getRelayTelemetryEnabled: (): boolean => true },
       tier: "off" as const,
-      exports: false,
     },
     {
       surface: "desktop opt-out found in the login shell",
