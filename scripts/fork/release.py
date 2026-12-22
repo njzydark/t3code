@@ -328,7 +328,7 @@ def assemble(downloads, output):
     shutil.copyfile(plan_path, output / plan_path.name)
     with (output / "SHA256SUMS.txt").open("w") as manifest:
         for path in sorted(output.iterdir()):
-            if path.name != manifest.name:
+            if path != Path(manifest.name):
                 with path.open("rb") as stream:
                     manifest.write(f"{hashlib.file_digest(stream, 'sha256').hexdigest()}  {path.name}\n")
 

@@ -194,7 +194,11 @@ class ReleaseTests(unittest.TestCase):
                 release.assemble(downloads, output)
                 self.assertEqual((output / artifact.name).read_bytes(), artifact.read_bytes())
                 self.assertFalse((output / "old.ipa").exists())
-                self.assertIn("fork-release.json", (output / "SHA256SUMS.txt").read_text())
+                manifest = output / "SHA256SUMS.txt"
+                self.assertEqual(manifest.read_text(), "".join(
+                    f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n"
+                    for path in sorted(output.iterdir()) if path != manifest
+                ))
                 for key, value in [("commit", "b" * 40), ("repository", "other/repo"), ("version", "0.1.6")]:
                     with self.subTest(key=key):
                         provenance.write_text(json.dumps({**data, key: value}))
