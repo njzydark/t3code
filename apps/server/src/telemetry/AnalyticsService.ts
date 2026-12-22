@@ -222,7 +222,14 @@ export const make = Effect.gen(function* () {
     return AnalyticsService.of({
       status: Effect.succeed(status),
       statusChanges: Stream.make(status),
-      setTier: () => Effect.fail(new TelemetryLockedError({ lockedBy: "environment", lockDetail: "Fork", effectiveTier: "off" })),
+      setTier: () =>
+        Effect.fail(
+          new TelemetryLockedError({
+            lockedBy: "environment",
+            lockDetail: "Fork",
+            effectiveTier: "off",
+          }),
+        ),
       watchOwners: () => Effect.void,
       recordError: () => Effect.succeed(false),
       record: Effect.fn("AnalyticsService.record")(() => Effect.succeed(false)),

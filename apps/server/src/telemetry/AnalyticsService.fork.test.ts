@@ -30,9 +30,7 @@ it.effect(
         const analytics = yield* Analytics.AnalyticsService;
         expect((yield* analytics.status).effectiveTier).toBe("off");
         expect(yield* analytics.record("provider.request.completed", { tokens: 100 })).toBe(false);
-        expect(
-          yield* analytics.record("agent.feedback", { trace: "private" }),
-        ).toBe(false);
+        expect(yield* analytics.record("agent.feedback", { trace: "private" })).toBe(false);
         yield* analytics.recordOwners([{ source: "device", ownerId: "test-device" }], "client");
         yield* analytics.flush;
         const endpointCheck = yield* OtlpEndpointCheck.OtlpEndpointCheck;

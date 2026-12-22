@@ -1324,7 +1324,7 @@ export function GeneralSettingsPanel() {
       </SettingsSection>
 
       <SettingsSection id="privacy" title={gt`Privacy & telemetry`}>
-        <TelemetrySettings />
+        {!telemetryDisabled && <TelemetrySettings />}
       </SettingsSection>
     </SettingsPageContainer>
   );
